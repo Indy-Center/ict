@@ -18,6 +18,10 @@ Routing rules:
 
 - A lookup always ends in exactly one route, never a list to choose from.
 - `LowerAltitude` and `UpperAltitude` are a range: a route only applies if the flight's filed altitude falls between them.
+- RNAV routes depend on the flight plan. Check Item 18 first, then Item 10:
+  - Item 18 has a PBN D code (`D1`-`D4`): the aircraft can fly the RNAV route.
+  - Item 18 is filed without a D code: it can't, even if Item 10 has `G`.
+  - Item 18 is missing: use Item 10, where `G` means assume it can.
 - Route data comes only from the CMS API, which isn't built yet.
 - The user's `ADAR.xml` is an example of the structure only. Never use it, or values copied from it, in production, tests, fixtures or seed data, and never commit it. Until the API exists, use invented data.
 - Source fields: `ADARAutoRouteAlphas.RouteString`, `ADARDepartureList`, `ADARArrivalList`, and `ADARACClassCriteriaList` (`AircraftClassCriteriaID`, `AircraftClassCriteriaFac`).
