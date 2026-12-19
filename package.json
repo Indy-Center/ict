@@ -1,0 +1,45 @@
+{
+	"name": "ict",
+	"private": true,
+	"version": "0.0.1",
+	"type": "module",
+	"scripts": {
+		"dev": "vite dev",
+		"build": "vite build",
+		"preview": "vite preview",
+		"prepare": "svelte-kit sync || echo ''",
+		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
+		"format": "prettier --write .",
+		"format:check": "prettier --check .",
+		"test": "vitest run",
+		"test:watch": "vitest",
+		"cf-typegen": "wrangler types"
+	},
+	"devDependencies": {
+		"@sveltejs/adapter-cloudflare": "^7.2.10",
+		"@sveltejs/kit": "^2.70.4",
+		"@sveltejs/vite-plugin-svelte": "^7.3.3",
+		"@tailwindcss/vite": "^4.3.5",
+		"@testing-library/jest-dom": "^8.0.0",
+		"@testing-library/svelte": "^5.4.2",
+		"@types/node": "^26.6.12",
+		"jsdom": "^31.3.0",
+		"prettier": "^3.10.3",
+		"prettier-plugin-svelte": "^4.2.0",
+		"prettier-plugin-tailwindcss": "^0.8.1",
+		"svelte": "^5.61.1",
+		"svelte-check": "^4.8.1",
+		"tailwindcss": "^4.3.5",
+		"typescript": "^6.0.3",
+		"vite": "^8.4.4",
+		"vitest": "^5.1.2",
+		"wrangler": "^4.175.0"
+	},
+	"dependencies": {
+		"@indy-center/centerline-svelte": "^0.4.0",
+		"@indy-center/centerline-tokens": "^0.4.0",
+		"@indy-center/identity": "^1.0.0",
+		"@mdi/js": "^7.4.47"
+	}
+}
