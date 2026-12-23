@@ -1,5 +1,12 @@
 import { INDY_CENTER_APPS } from '@indy-center/centerline-svelte';
-import { mdiMap, mdiRoutes, mdiVectorPolygon } from '@mdi/js';
+import {
+	mdiBookOpenVariant,
+	mdiCardTextOutline,
+	mdiMap,
+	mdiMessageArrowRightOutline,
+	mdiRoutes,
+	mdiVectorPolygon
+} from '@mdi/js';
 
 /** One of the tools: an option on the landing page. */
 export type Tool = {
@@ -18,16 +25,31 @@ export type ToolGroup = {
 	tools: readonly Tool[];
 };
 
-// Charts is its own Indy Center app, so its address comes from Centerline.
+// Charts and Library are Indy Center apps of their own, so their addresses,
+// descriptions and icons come from Centerline's list.
 const charts = INDY_CENTER_APPS.find((app) => app.label === 'Charts');
+const library = INDY_CENTER_APPS.find((app) => app.label === 'Library');
 
+// In two rows of three, most used first: the top row is what a controller has
+// open all session.
 const controllerTools: readonly Tool[] = [
 	{
-		label: 'Airspace manager',
-		// The vNAS airspace manager, which also has the restrictions.
-		href: 'https://airspace.virtualnas.net/',
-		description: 'Airspace and restrictions, on vNAS',
-		icon: mdiVectorPolygon
+		label: 'vStrips',
+		href: 'https://strips.virtualnas.net/',
+		description: 'Flight strips, on vNAS',
+		icon: mdiCardTextOutline
+	},
+	{
+		label: 'vTDLS',
+		href: 'https://tdls.virtualnas.net/',
+		description: 'Pre-departure clearances, on vNAS',
+		icon: mdiMessageArrowRightOutline
+	},
+	{
+		label: 'Routing',
+		href: '/routing',
+		description: 'Look up the route for a flight',
+		icon: mdiRoutes
 	},
 	{
 		label: 'Charts',
@@ -36,10 +58,17 @@ const controllerTools: readonly Tool[] = [
 		icon: charts?.icon ?? mdiMap
 	},
 	{
-		label: 'Routing',
-		href: '/routing',
-		description: 'Look up the route for a flight',
-		icon: mdiRoutes
+		label: 'Airspace manager',
+		// The vNAS airspace manager, which also has the restrictions.
+		href: 'https://airspace.virtualnas.net/',
+		description: 'Airspace and restrictions, on vNAS',
+		icon: mdiVectorPolygon
+	},
+	{
+		label: 'Library',
+		href: library?.href ?? 'https://library.flyindycenter.com',
+		description: library?.description ?? 'Courses for pilots and controllers',
+		icon: library?.icon ?? mdiBookOpenVariant
 	}
 ];
 
