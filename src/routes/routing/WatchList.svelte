@@ -11,6 +11,7 @@
 	} from '@indy-center/centerline-svelte';
 	import { mdiAirplaneAlert } from '@mdi/js';
 	import { DEFAULT_VOLUME, type Volume } from '$lib/routing/alerts';
+	import { amendCommand } from '$lib/routing/crc';
 	import { formatAltitude } from '$lib/routing/flight';
 	import type { IssueKind } from '$lib/routing/review';
 	import type { Watch } from '$lib/server/watch';
@@ -80,8 +81,40 @@
 		return parts.join(' · ');
 	}
 
+	/** Connected, so it's on the scope and can be selected for CRC's `.am RTE`. */
+	const connected = (flight: Flight) => flight.status === 'ground';
+
 	const count = $derived(watch.flights.length);
 </script>
+
+<!--
+	The route to amend to, with its copy buttons: the route itself always (for the Flight Plan
+	Editor), and the CRC command once the aircraft is connected and can be selected.
+-->
+{#snippet amendTo(flight: Flight, text: string)}
+	{@const fp = `.fp ${flight.callsign}`}
+	<div class="mt-1 flex items-start gap-2">
+		<p class="min-w-0 flex-1 font-mono text-lg font-semibold break-words">{text}</p>
+		<CopyButton {text} label="{flight.callsign}'s new route" />
+	</div>
+	{#if connected(flight)}
+		<p class="text-muted-foreground mt-3 text-sm font-medium">CRC command</p>
+		<div class="mt-1 flex items-start gap-2">
+			<p class="min-w-0 flex-1 font-mono break-words">{amendCommand(text)}</p>
+			<CopyButton text={amendCommand(text)} label="{flight.callsign}'s CRC command" />
+		</div>
+		<p class="text-muted-foreground mt-1 text-sm">
+			Paste it in the Messages window and click {flight.callsign}, then
+			<span class="font-mono">.rte</span> to read the new route to the pilot.
+		</p>
+	{:else}
+		<p class="text-muted-foreground mt-1 text-sm">
+			Prefiled, so not on the scope: amend it in the Flight Plan Editor (<span class="font-mono">
+				{fp}
+			</span>).
+		</p>
+	{/if}
+{/snippet}
 
 <Panel title="Needs attention ({count})" level={2} flush>
 	{#snippet icon()}<Icon path={mdiAirplaneAlert} />{/snippet}
@@ -168,12 +201,7 @@
 										<p class="text-muted-foreground text-sm font-medium">
 											Amend the route to{rnav ? ` (${flight.rnavRoute?.needs} route)` : ''}
 										</p>
-										<div class="mt-1 flex items-start gap-2">
-											<p class="min-w-0 flex-1 font-mono text-lg font-semibold break-words">
-												{shown.text}
-											</p>
-											<CopyButton text={shown.text} label="{flight.callsign}'s new route" />
-										</div>
+										{@render amendTo(flight, shown.text)}
 										<p class="text-muted-foreground mt-2 text-sm">
 											Filed route:
 											<span class="font-mono break-words">{flight.filedRoute || 'none filed'}</span>
@@ -218,15 +246,7 @@
 											<p class="text-muted-foreground mt-3 text-sm font-medium">
 												If not, amend the route to
 											</p>
-											<div class="mt-1 flex items-start gap-2">
-												<p class="min-w-0 flex-1 font-mono text-lg font-semibold break-words">
-													{flight.route.text}
-												</p>
-												<CopyButton
-													text={flight.route.text}
-													label="{flight.callsign}'s new route"
-												/>
-											</div>
+											{@render amendTo(flight, flight.route.text)}
 										{:else}
 											<p class="mt-2 text-sm">If not, no route fits; they keep the filed route.</p>
 										{/if}
@@ -253,7 +273,15 @@
 						</div>
 					</Disclosure>
 					{#if target && !open}
-						<CopyButton text={target} label="{flight.callsign}'s new route" class="shrink-0" />
+						{#if connected(flight)}
+							<CopyButton
+								text={amendCommand(target)}
+								label="{flight.callsign}'s CRC command"
+								class="shrink-0"
+							/>
+						{:else}
+							<CopyButton text={target} label="{flight.callsign}'s new route" class="shrink-0" />
+						{/if}
 					{/if}
 				</li>
 			{/each}

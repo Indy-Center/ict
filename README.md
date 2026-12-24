@@ -8,7 +8,7 @@ Indy Center's controller tools: a SvelteKit app on Cloudflare Workers at `next.t
 ## HTTP surface
 
 - `GET /`: the landing page.
-- `GET /routing`: departures, prefiled or on the ground, that need a reroute. It watches the airports the signed-in member is controlling (from identity's live session), or all of Indy Center when they aren't. A route applies only on a full match of city pair, aircraft class, altitude and RNAV; with no match the flight isn't listed. The page refreshes every 15 seconds, A new flight flashes the tab's title and, five seconds later if it's still listed, plays a chime at the volume set on the page's Sound slider (0 turns it off).
+- `GET /routing`: departures, prefiled or on the ground, that need a reroute. It watches the airports the signed-in member is controlling (from identity's live session), or all of Indy Center when they aren't. A route applies only on a full match of city pair, aircraft class, altitude and RNAV; with no match the flight isn't listed. The page refreshes every 15 seconds, A new flight flashes the tab's title and, five seconds later if it's still listed, plays a chime at the volume set on the page's Sound slider (0 turns it off). Each row copies the new route; for a connected flight it also copies the CRC command `.am RTE <route>`, to paste in CRC's Messages window before clicking the aircraft. A prefile isn't on the scope, so it gets the route for the Flight Plan Editor (`.fp <callsign>`).
 
 `/routing` reads, server side:
 
@@ -33,6 +33,7 @@ Indy Center's controller tools: a SvelteKit app on Cloudflare Workers at `next.t
   - `pbn.ts`: RNAV eligibility: Item 10's `R`, then Item 18's `PBN/` codes; `G` without `R` asks the controller.
   - `review.ts`: whether a flight needs a reroute: whether its filed route follows the route.
   - `coverage.ts`: which airports a position covers.
+  - `crc.ts`: the CRC dot command that amends a route.
   - `flight.ts`, `types.ts`: the flight and the CMS's route and class shapes.
   - `alerts.ts`: the chime, its delay and the volume setting, in the browser.
 - `src/lib/server/`: reading the data:

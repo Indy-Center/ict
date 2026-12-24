@@ -23,12 +23,6 @@ const DEMO_FEED = {
 	pilots: [
 		// Filed PBN/: the RNAV route, outright.
 		{ callsign: 'DEMO1', groundspeed: 0, flight_plan: plan({}) },
-		// G but no R in Item 10: the conventional route, and the RNAV one once the pilot confirms.
-		{
-			callsign: 'DEMO2',
-			groundspeed: 0,
-			flight_plan: plan({ aircraft: 'B738/M-SDGW/LB1', remarks: '/V/' })
-		},
 		// G but no R, and only an RNAV route at this altitude: offered only if confirmed.
 		{
 			callsign: 'DEMO3',
@@ -67,6 +61,12 @@ const DEMO_FEED = {
 		}
 	],
 	prefiles: [
+		// G but no R in Item 10: the conventional route, and the RNAV one once the pilot confirms.
+		// Prefiled, so it gets the route to copy for the Flight Plan Editor, not the CRC command.
+		{
+			callsign: 'DEMO2',
+			flight_plan: plan({ aircraft: 'B738/M-SDGW/LB1', remarks: '/V/' })
+		},
 		// No equipment at all, and only an RNAV route at this altitude: nothing fits, so not listed.
 		{
 			callsign: 'DEMO5',

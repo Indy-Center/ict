@@ -64,18 +64,50 @@ describe('route page', () => {
 		expect(screen.getByRole('slider', { name: /Sound/ })).toHaveValue('60');
 	});
 
-	it('puts a copy button beside a closed reroute row, for the route it asks for', async () => {
+	const besideRow = (callsign: string) => {
+		const item = screen.getByText(callsign).closest('li')!;
+		return [...item.querySelectorAll('button')].filter((b) => !b.closest('details'));
+	};
+	const names = (buttons: HTMLElement[]) =>
+		buttons.map((b) => b.getAttribute('aria-label') || b.textContent?.trim());
+
+	it('puts the CRC command beside a closed row for a connected flight', async () => {
 		show({ scope: { kind: 'all' }, flights: [flagged] });
-		const item = screen.getByText('TST9').closest('li')!;
-		const beside = () => [...item.querySelectorAll('button')].filter((b) => !b.closest('details'));
-		expect(beside().map((b) => b.textContent?.trim() || b.getAttribute('aria-label'))).toEqual([
-			"Copy TST9's new route"
-		]);
+		expect(names(besideRow('TST9'))).toEqual(["Copy TST9's CRC command"]);
 		// It copies what the row asks for: the conventional route, until RNAV is confirmed.
 		const copied = vi.fn().mockResolvedValue(undefined);
 		Object.assign(navigator, { clipboard: { writeText: copied } });
-		await fireEvent.click(beside()[0]);
+		await fireEvent.click(besideRow('TST9')[0]);
+		expect(copied).toHaveBeenCalledWith('.am RTE SMPAA SMPAB');
+	});
+
+	it('puts the route, not the command, beside a closed row for a prefile', async () => {
+		show({ scope: { kind: 'all' }, flights: [{ ...flagged, status: 'prefile' }] });
+		expect(names(besideRow('TST9'))).toEqual(["Copy TST9's new route"]);
+		const copied = vi.fn().mockResolvedValue(undefined);
+		Object.assign(navigator, { clipboard: { writeText: copied } });
+		await fireEvent.click(besideRow('TST9')[0]);
 		expect(copied).toHaveBeenCalledWith('SMPAA SMPAB');
+	});
+
+	it('offers the route and the CRC command inside a connected row', async () => {
+		show({ scope: { kind: 'all' }, flights: [flagged] });
+		const row = screen.getByText('TST9').closest('details')!;
+		expect(within(row).getByRole('button', { name: "Copy TST9's new route" })).toBeInTheDocument();
+		const command = within(row).getByRole('button', { name: "Copy TST9's CRC command" });
+		const copied = vi.fn().mockResolvedValue(undefined);
+		Object.assign(navigator, { clipboard: { writeText: copied } });
+		await fireEvent.click(command);
+		expect(copied).toHaveBeenCalledWith('.am RTE SMPAA SMPAB');
+		expect(within(row).getByText(/in the Messages window and click TST9/)).toBeInTheDocument();
+	});
+
+	it('points a prefile to the Flight Plan Editor, with no CRC command', () => {
+		show({ scope: { kind: 'all' }, flights: [{ ...flagged, status: 'prefile' }] });
+		const row = screen.getByText('TST9').closest('details')!;
+		expect(within(row).queryByRole('button', { name: /CRC command/ })).not.toBeInTheDocument();
+		expect(within(row).getByText(/Flight Plan Editor/)).toBeInTheDocument();
+		expect(within(row).getByText('.fp TST9')).toBeInTheDocument();
 	});
 
 	it('hides the copy button beside the row once the row is open', async () => {
