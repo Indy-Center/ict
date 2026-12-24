@@ -96,7 +96,7 @@ describe('RNAV the pilot has to confirm', () => {
 	const both = [rnav, conventional];
 
 	it('gives a GPS pilot with no PBN/ the conventional route, and the RNAV one to confirm', () => {
-		const result = review({ remarks: '/V/', route: 'SMPXX' }, both);
+		const result = review({ aircraft: 'B738/M-SDGW/LB1', remarks: '/V/', route: 'SMPXX' }, both);
 		expect(result.route).toEqual({ id: 'TEST-CONV', text: 'SMPCA SMPCB' });
 		expect(result.rnavRoute).toEqual({
 			id: 'TEST-RNAV',
@@ -107,7 +107,10 @@ describe('RNAV the pilot has to confirm', () => {
 	});
 
 	it("doesn't push a GPS pilot off the RNAV route they filed", () => {
-		expect(review({ remarks: '/V/', route: 'SMPAA SMPAB SMPAR1' }, both).issues).toEqual([]);
+		expect(
+			review({ aircraft: 'B738/M-SDGW/LB1', remarks: '/V/', route: 'SMPAA SMPAB SMPAR1' }, both)
+				.issues
+		).toEqual([]);
 	});
 
 	it('never offers RNAV to an aircraft with no RNAV equipment', () => {
@@ -132,7 +135,7 @@ describe('RNAV the pilot has to confirm', () => {
 	});
 
 	it('offers only the RNAV route, to confirm, when there is no conventional one', () => {
-		const result = review({ remarks: '/V/', route: 'SMPXX' }, [rnav]);
+		const result = review({ aircraft: 'B738/M-SDGW/LB1', remarks: '/V/', route: 'SMPXX' }, [rnav]);
 		expect(result.route).toBeNull();
 		expect(result.rnavRoute?.id).toBe('TEST-RNAV');
 		expect(result.issues).toEqual([{ kind: 'reroute', summary: 'SMPAA SMPAB SMPAR1' }]);

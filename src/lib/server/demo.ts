@@ -23,13 +23,23 @@ const DEMO_FEED = {
 	pilots: [
 		// Filed PBN/: the RNAV route, outright.
 		{ callsign: 'DEMO1', groundspeed: 0, flight_plan: plan({}) },
-		// GPS, no PBN/: the conventional route, and the RNAV one once the pilot confirms.
-		{ callsign: 'DEMO2', groundspeed: 0, flight_plan: plan({ remarks: '/V/' }) },
-		// GPS, no PBN/, and only an RNAV route at this altitude: offered only if confirmed.
+		// G but no R in Item 10: the conventional route, and the RNAV one once the pilot confirms.
+		{
+			callsign: 'DEMO2',
+			groundspeed: 0,
+			flight_plan: plan({ aircraft: 'B738/M-SDGW/LB1', remarks: '/V/' })
+		},
+		// G but no R, and only an RNAV route at this altitude: offered only if confirmed.
 		{
 			callsign: 'DEMO3',
 			groundspeed: 0,
-			flight_plan: plan({ departure: 'KSDF', arrival: 'KATL', altitude: '37000', remarks: '/V/' })
+			flight_plan: plan({
+				aircraft: 'B738/M-SDGW/LB1',
+				departure: 'KSDF',
+				arrival: 'KATL',
+				altitude: '37000',
+				remarks: '/V/'
+			})
 		},
 		// A DC-6, no RNAV equipment: never offered RNAV.
 		{
