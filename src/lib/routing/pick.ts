@@ -38,10 +38,16 @@ function tier(route: Route): number {
 	return route.source === 'rmt' ? 2 : 1;
 }
 
-/** Preferred first: by tier, then lowest order (none last), then lowest id. */
-export function compareRoutes(a: Route, b: Route): number {
+const isRnav = (route: Route) => route.navRequirements.length > 0;
+
+/**
+ * Preferred first: by tier; then, for an aircraft that can or may fly RNAV, RNAV routes before
+ * conventional ones (the user's rule, 2026-12-24); then lowest order (none last); then lowest id.
+ */
+export function compareRoutes(a: Route, b: Route, preferRnav = false): number {
 	return (
 		tier(a) - tier(b) ||
+		(preferRnav ? Number(isRnav(b)) - Number(isRnav(a)) : 0) ||
 		(a.order ?? Infinity) - (b.order ?? Infinity) ||
 		(a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 	);
@@ -80,7 +86,9 @@ export function pickRoute(
 		if (left.length === 0) return { route: null, reason };
 	}
 
-	const [route] = [...left].sort(compareRoutes);
+	// Capable or possibly capable: every route left already passed the navigation check.
+	const preferRnav = capability.rnav1 || capability.areaNav;
+	const [route] = [...left].sort((a, b) => compareRoutes(a, b, preferRnav));
 	const verdict = eligibility(route.navRequirements, capability);
 	return { route, eligibility: verdict === 'ask' ? 'ask' : 'yes' };
 }

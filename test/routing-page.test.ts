@@ -117,6 +117,23 @@ describe('route page', () => {
 		expect(localStorage.getItem('ict:route:volume')).toBe('30');
 	});
 
+	it('asks the controller to confirm RNAV for a filed RNAV route, then clears it', async () => {
+		const asked = {
+			...flagged,
+			callsign: 'TST8',
+			filedRoute: 'SMPRA SMPRR1',
+			issues: [{ kind: 'confirm-rnav', summary: 'SMPRA SMPRR1' }]
+		};
+		show({ scope: { kind: 'all' }, flights: [asked] });
+		expect(screen.getByText('Confirm RNAV')).toBeInTheDocument();
+		expect(screen.getByText('Are you RNAV 1 capable?')).toBeInTheDocument();
+		expect(screen.getByText('If not, amend the route to')).toBeInTheDocument();
+		expect(screen.getByText('Ask: RNAV 1? If not, amend to SMPAA SMPAB')).toBeInTheDocument();
+		await fireEvent.click(screen.getByRole('button', { name: 'Pilot confirms RNAV 1' }));
+		expect(screen.getByText('The filed route is correct. No amendment.')).toBeInTheDocument();
+		expect(screen.getByText('RNAV 1 confirmed: filed route is correct')).toBeInTheDocument();
+	});
+
 	it('says when nothing needs attention, and whose airports it watches', () => {
 		show({ scope: { kind: 'session', callsigns: ['IND_TWR'], airports: ['KIND'] }, flights: [] });
 		expect(screen.getByText('Nothing needs attention')).toBeInTheDocument();

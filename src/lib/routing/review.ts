@@ -5,10 +5,12 @@ import type { AircraftClass, Route } from './types';
 /**
  * What can be wrong with a filed flight plan:
  * - `reroute`: a route applies and the filed route doesn't follow it.
+ * - `confirm-rnav`: the pilot filed the preferred RNAV route, but only Item 10's G (or an FAA
+ *   /G) says they may fly it: the controller asks. If not RNAV 1, they amend to `route`.
  *
  * A flight no route fits isn't flagged: there's nothing to amend it to.
  */
-export type IssueKind = 'reroute';
+export type IssueKind = 'reroute' | 'confirm-rnav';
 
 export type Issue = { kind: IssueKind; summary: string };
 
@@ -82,9 +84,15 @@ export function reviewFlight(
 	}
 
 	const filed = routeTokens(flight.filedRoute, flight.departure, flight.arrival);
-	const filedOne = [route, rnavRoute].some((r) => r && follows(filed, routeTokens(r.text)));
-	const target = route ?? rnavRoute;
-	if (target && !filedOne) issues.push({ kind: 'reroute', summary: target.text });
+	const filedRoute = route !== null && follows(filed, routeTokens(route.text));
+	const filedRnav = rnavRoute !== null && follows(filed, routeTokens(rnavRoute.text));
+	if (filedRnav) {
+		// Right only if they're RNAV capable, which the plan doesn't prove: ask.
+		issues.push({ kind: 'confirm-rnav', summary: rnavRoute!.text });
+	} else if (!filedRoute) {
+		const target = route ?? rnavRoute;
+		if (target) issues.push({ kind: 'reroute', summary: target.text });
+	}
 
 	return { issues, route, rnavRoute };
 }
