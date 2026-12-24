@@ -1,7 +1,7 @@
 import { watch, type Watch } from './watch';
 
 /*
- * Dev only (`npm run dev`, `/route?demo`): invented flights, one per case the watch list
+ * Dev only (`npm run dev`, `/routing?demo`): invented flights, one per case the watch list
  * handles, run through the real checks against the sample routes, so the page can be seen in
  * every state without waiting for traffic. Callsigns start DEMO; nothing here is real.
  */

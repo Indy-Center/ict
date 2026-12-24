@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
-import Page from '../src/routes/route/+page.svelte';
+import Page from '../src/routes/routing/+page.svelte';
 
 // Invented values throughout.
 function show(watch: unknown = { scope: { kind: 'all' }, flights: [] }, sample = false) {
