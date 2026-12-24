@@ -21,7 +21,7 @@ describe('tools', () => {
 			'/routing',
 			'https://charts.flyindycenter.com',
 			'https://airspace.virtualnas.net/',
-			'https://library.flyindycenter.com'
+			'https://wiki.flyindycenter.com/docs/home'
 		]);
 	});
 });

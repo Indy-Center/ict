@@ -1,4 +1,4 @@
-import { INDY_CENTER_APPS } from '@indy-center/centerline-svelte';
+import { INDY_CENTER_APPS, INDY_CENTER_FOOTER } from '@indy-center/centerline-svelte';
 import {
 	mdiBookOpenVariant,
 	mdiCardTextOutline,
@@ -25,10 +25,16 @@ export type ToolGroup = {
 	tools: readonly Tool[];
 };
 
-// Charts and Library are Indy Center apps of their own, so their addresses,
-// descriptions and icons come from Centerline's list.
+// Charts is an Indy Center app of its own, so its address, description and
+// icon come from Centerline's list.
 const charts = INDY_CENTER_APPS.find((app) => app.label === 'Charts');
-const library = INDY_CENTER_APPS.find((app) => app.label === 'Library');
+
+// "Library" here is the wiki, which calls itself Indy Library: the controller
+// documents, not the Library app's courses. Its address comes from Centerline's
+// footer links.
+const wiki = INDY_CENTER_FOOTER.flatMap((column) => column.links).find(
+	(link) => link.label === 'Wiki'
+);
 
 // In two rows of three, most used first: the top row is what a controller has
 // open all session.
@@ -66,9 +72,9 @@ const controllerTools: readonly Tool[] = [
 	},
 	{
 		label: 'Library',
-		href: library?.href ?? 'https://library.flyindycenter.com',
-		description: library?.description ?? 'Courses for pilots and controllers',
-		icon: library?.icon ?? mdiBookOpenVariant
+		href: wiki?.href ?? 'https://wiki.flyindycenter.com',
+		description: 'Resources and documentation',
+		icon: mdiBookOpenVariant
 	}
 ];
 
