@@ -83,6 +83,29 @@ describe('eligibility', () => {
 		expect(eligibility(needs('rnav-arrival'), navCapability(rNoCodes))).toBe('no');
 	});
 
+	it('asks for an FAA /G suffix as for G in Item 10, and only /G', () => {
+		const faaG = plan('B738/M-SDW/C', 'B738/G', '/V/');
+		expect(navCapability(faaG).basis).toBe('equipment');
+		expect(eligibility(needs('rnav-arrival'), navCapability(faaG))).toBe('ask');
+		expect(
+			eligibility(needs('rnav-arrival'), navCapability(plan('B77W/H-SDW/C', 'H/B77W/G', '/V/')))
+		).toBe('ask');
+		// /L is GNSS too, but the rule counts /G alone.
+		expect(
+			eligibility(needs('rnav-arrival'), navCapability(plan('B738/M-SDW/C', 'B738/L', '/V/')))
+		).toBe('no');
+	});
+
+	it('still lets Item 10 R decide before an FAA /G', () => {
+		const rNoCodes = plan('B738/M-SDRW/C', 'B738/G', '/V/');
+		expect(eligibility(needs('rnav-arrival'), navCapability(rNoCodes))).toBe('no');
+	});
+
+	it('counts R with PBN/D2, RNAV 1 by DME/DME/IRU, with no G', () => {
+		const dmeIru = plan('B738/M-SDIRW/C', 'B738/L', 'PBN/D2 /V/');
+		expect(eligibility(needs('rnav-departure', 'rnav-arrival'), navCapability(dmeIru))).toBe('yes');
+	});
+
 	it("doesn't count DME with inertial, without G or R", () => {
 		expect(eligibility(needs('rnav-arrival'), navCapability(dmeInertial))).toBe('no');
 	});
