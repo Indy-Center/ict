@@ -1,6 +1,7 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "ict",
+	"account_id": "afd63515948c9b2188ce14ef1504b2c1",
 	"main": ".svelte-kit/cloudflare/_worker.js",
 	"compatibility_date": "2025-09-01",
 	"compatibility_flags": ["nodejs_compat"],
@@ -14,6 +15,6 @@
 	"vars": {
 		"PUBLIC_IDENTITY_URL": "https://auth.flyindycenter.com"
 	},
-	// No account, route or deploy workflow yet: those are for the repo owner to add.
+	"routes": [{ "pattern": "next.tools.flyindycenter.com", "custom_domain": true }],
 	"services": [{ "binding": "IDENTITY", "service": "identity" }]
 }
