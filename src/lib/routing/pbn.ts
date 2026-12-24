@@ -11,8 +11,9 @@
  *
  *   1. Item 10 has R (PBN approved): Item 18's PBN/ codes decide. Codes that meet the
  *      requirement mean it can; anything else, PBN/ missing included, means it can't.
- *   2. No R, but G (GNSS): the controller is asked to check with the pilot ("ask").
- *   3. Neither: it can't. DME with inertial, and the old FAA suffix, don't count.
+ *   2. No R, but G (GNSS) in Item 10, or an FAA `/G` suffix: the controller is asked to check
+ *      with the pilot ("ask").
+ *   3. Neither: it can't. DME with inertial doesn't count, nor do other FAA suffixes (only /G).
  *
  * Where they are:
  *   - `aircraft` (Item 10) looks like `B738/M-SDE2E3GIJ4RW/LB1D1`: type / wake - equipment /
@@ -113,6 +114,13 @@ export function parseEquipment(aircraft: string | null | undefined): string[] {
 	return equipment.match(/[A-Z]\d?/g) ?? [];
 }
 
+/** The FAA suffix letter: `B738/G` and `H/B77W/G` give `G`. Empty when there's none. */
+export function faaSuffix(aircraftFaa: string | null | undefined): string {
+	const parts = (aircraftFaa ?? '').toUpperCase().split('/');
+	const last = parts[parts.length - 1];
+	return parts.length > 1 && last.length === 1 ? last : '';
+}
+
 export function navCapability(plan: NavFlightPlan, options: NavOptions = {}): NavCapability {
 	const { assumeFromEquipment = true, acceptDmeDmeOnly = false } = options;
 	const pbnCodes = parsePbnCodes(plan.remarks);
@@ -128,8 +136,8 @@ export function navCapability(plan: NavFlightPlan, options: NavOptions = {}): Na
 		return { rnav1, areaNav, basis: 'pbn', pbnCodes, equipment };
 	}
 
-	// 2. G without R: likely, but the controller asks.
-	if (has('G') && assumeFromEquipment) {
+	// 2. G without R, in Item 10 or as the FAA suffix: likely, but the controller asks.
+	if ((has('G') || faaSuffix(plan.aircraft_faa) === 'G') && assumeFromEquipment) {
 		return { rnav1: true, areaNav: true, basis: 'equipment', pbnCodes, equipment };
 	}
 
@@ -139,7 +147,8 @@ export function navCapability(plan: NavFlightPlan, options: NavOptions = {}): Na
 
 /**
  * - `yes`: Item 10 has R and Item 18's codes meet every requirement, or there are none.
- * - `ask`: G without R; the controller confirms RNAV with the pilot before issuing the route.
+ * - `ask`: G without R (Item 10 or FAA `/G`); the controller confirms RNAV with the pilot
+ *   before issuing the route.
  * - `no`: the requirements aren't met.
  */
 export type Eligibility = 'yes' | 'ask' | 'no';

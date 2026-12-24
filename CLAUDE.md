@@ -21,8 +21,8 @@ Routing rules:
 - The tool lives at `/routing`, the old tools.flyindycenter.com/routing path, so the wiki's links keep working. Flight plans come from the VATSIM data feed; there's no callsign lookup, only the watch list below.
 - RNAV routes depend on the flight plan, as `src/lib/routing/pbn.ts` decides. Check Item 10 first (set by the user on 2026-12-24):
   - Item 10 has `R`: Item 18's `PBN/` codes decide. Codes that meet the requirement mean it can; anything else, `PBN/` missing included, means it can't.
-  - No `R`, but `G`: the controller is prompted to ask the pilot whether they're RNAV 1 capable. The conventional route is the default, and the RNAV route shows once the controller says the pilot confirmed; with no conventional route, the RNAV one shows marked "only if the pilot confirms". A filed RNAV route isn't flagged for a reroute.
-  - Neither `R` nor `G`: it can't. DME with inertial, and the old FAA suffix, don't count.
+  - No `R`, but `G` in Item 10 or an FAA `/G` suffix (only `/G`, not `/L` or other GNSS suffixes): the controller is prompted to ask the pilot whether they're RNAV 1 capable. The conventional route is the default, and the RNAV route shows once the controller says the pilot confirmed; with no conventional route, the RNAV one shows marked "only if the pilot confirms". A filed RNAV route isn't flagged for a reroute.
+  - Neither: it can't. DME with inertial doesn't count. With `R`, `PBN/D2` (DME/DME/IRU) counts as RNAV 1.
   - The codes:
     - `rnav-departure` and `rnav-arrival` need RNAV 1: `D1`, `D2`, `D4`, `O1` or `O2`. `D3` (DME/DME only) doesn't count, and RNAV 2 (`C` codes) isn't enough.
     - `point-to-point` needs any area navigation, `C` codes included.
