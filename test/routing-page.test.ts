@@ -71,43 +71,45 @@ describe('route page', () => {
 	const names = (buttons: HTMLElement[]) =>
 		buttons.map((b) => b.getAttribute('aria-label') || b.textContent?.trim());
 
-	it('puts the CRC command beside a closed row for a connected flight', async () => {
+	it('puts the route beside a closed row, for the route it asks for', async () => {
 		show({ scope: { kind: 'all' }, flights: [flagged] });
-		expect(names(besideRow('TST9'))).toEqual(["Copy TST9's CRC command"]);
-		// It copies what the row asks for: the conventional route, until RNAV is confirmed.
-		const copied = vi.fn().mockResolvedValue(undefined);
-		Object.assign(navigator, { clipboard: { writeText: copied } });
-		await fireEvent.click(besideRow('TST9')[0]);
-		expect(copied).toHaveBeenCalledWith('.am RTE SMPAA SMPAB');
-	});
-
-	it('puts the route, not the command, beside a closed row for a prefile', async () => {
-		show({ scope: { kind: 'all' }, flights: [{ ...flagged, status: 'prefile' }] });
 		expect(names(besideRow('TST9'))).toEqual(["Copy TST9's new route"]);
+		// It copies what the row asks for: the conventional route, until RNAV is confirmed.
 		const copied = vi.fn().mockResolvedValue(undefined);
 		Object.assign(navigator, { clipboard: { writeText: copied } });
 		await fireEvent.click(besideRow('TST9')[0]);
 		expect(copied).toHaveBeenCalledWith('SMPAA SMPAB');
 	});
 
-	it('offers the route and the CRC command inside a connected row', async () => {
+	it('gives a connected flight the two CRC commands in order, .fp then .am RTE', async () => {
 		show({ scope: { kind: 'all' }, flights: [flagged] });
 		const row = screen.getByText('TST9').closest('details')!;
-		expect(within(row).getByRole('button', { name: "Copy TST9's new route" })).toBeInTheDocument();
-		const command = within(row).getByRole('button', { name: "Copy TST9's CRC command" });
 		const copied = vi.fn().mockResolvedValue(undefined);
 		Object.assign(navigator, { clipboard: { writeText: copied } });
-		await fireEvent.click(command);
-		expect(copied).toHaveBeenCalledWith('.am RTE SMPAA SMPAB');
-		expect(within(row).getByText(/in the Messages window and click TST9/)).toBeInTheDocument();
+		const steps = within(row).getAllByRole('listitem');
+		expect(steps.map((li) => li.querySelector('p')?.textContent?.trim())).toEqual([
+			'.fp TST9',
+			'.am RTE SMPAA SMPAB'
+		]);
+		await fireEvent.click(
+			within(row).getByRole('button', { name: "Copy TST9's Flight Plan Editor command" })
+		);
+		expect(copied).toHaveBeenLastCalledWith('.fp TST9');
+		await fireEvent.click(
+			within(row).getByRole('button', { name: "Copy TST9's route amendment command" })
+		);
+		expect(copied).toHaveBeenLastCalledWith('.am RTE SMPAA SMPAB');
+		// ATM gives the clearance by voice, so no .rte step.
+		expect(within(row).queryByText('.rte')).not.toBeInTheDocument();
 	});
 
-	it('gives a prefile the route only, with no CRC command', () => {
+	it('gives a prefile the route only, with no CRC commands until it connects', () => {
 		show({ scope: { kind: 'all' }, flights: [{ ...flagged, status: 'prefile' }] });
 		const row = screen.getByText('TST9').closest('details')!;
 		expect(within(row).getByRole('button', { name: "Copy TST9's new route" })).toBeInTheDocument();
-		expect(within(row).queryByRole('button', { name: /CRC command/ })).not.toBeInTheDocument();
 		expect(within(row).queryByText(/Messages window/)).not.toBeInTheDocument();
+		expect(within(row).queryByText('.fp TST9')).not.toBeInTheDocument();
+		expect(within(row).queryByRole('button', { name: /command/ })).not.toBeInTheDocument();
 	});
 
 	it('hides the copy button beside the row once the row is open', async () => {
@@ -128,7 +130,7 @@ describe('route page', () => {
 			issues: [{ kind: 'confirm-rnav', summary: 'SMPRA SMPRR1' }]
 		};
 		show({ scope: { kind: 'all' }, flights: [asked] });
-		expect(names(besideRow('TST7'))).toEqual(["Copy TST7's CRC command"]);
+		expect(names(besideRow('TST7'))).toEqual(["Copy TST7's new route"]);
 		await fireEvent.click(screen.getByRole('button', { name: 'Pilot confirms RNAV 1' }));
 		expect(besideRow('TST7')).toEqual([]);
 	});
