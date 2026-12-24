@@ -3,10 +3,10 @@ import { describe, expect, it } from 'vitest';
 import ToolCards from '../src/lib/landing/ToolCards.svelte';
 import { TOOL_GROUPS, TOOLS } from '../src/lib/tools';
 
-const labels = ['Airspace manager', 'Charts', 'Routing'];
+const labels = ['vStrips', 'vTDLS', 'Routing', 'Charts', 'Airspace manager', 'Library'];
 
 describe('tools', () => {
-	it('lists the three options in order', () => {
+	it('lists the six options in order', () => {
 		expect(TOOLS.map((tool) => tool.label)).toEqual(labels);
 	});
 
@@ -14,11 +14,14 @@ describe('tools', () => {
 		expect(TOOL_GROUPS.map((group) => group.label)).toEqual(['Controller']);
 	});
 
-	it('sends airspace to vNAS, charts to the charts app and routing to its page', () => {
+	it('sends each tool to its own site and routing to its page', () => {
 		expect(TOOLS.map((tool) => tool.href)).toEqual([
-			'https://airspace.virtualnas.net/',
+			'https://strips.virtualnas.net/',
+			'https://tdls.virtualnas.net/',
+			'/routing',
 			'https://charts.flyindycenter.com',
-			'/routing'
+			'https://airspace.virtualnas.net/',
+			'https://library.flyindycenter.com'
 		]);
 	});
 });
