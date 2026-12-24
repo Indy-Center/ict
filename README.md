@@ -8,7 +8,7 @@ Indy Center's controller tools: a SvelteKit app on Cloudflare Workers at `next.t
 ## HTTP surface
 
 - `GET /`: the landing page.
-- `GET /routing`: departures, prefiled or on the ground, that need a reroute. It watches the airports the signed-in member is controlling (from identity's live session), or all of Indy Center when they aren't. A route applies only on a full match of city pair, aircraft class, altitude and RNAV; with no match the flight isn't listed. The page refreshes every 15 seconds, A new flight flashes the tab's title and, five seconds later if it's still listed, plays a chime at the volume set on the page's Sound slider (0 turns it off). Each row copies the new route; for a connected flight it also copies the CRC command `.am RTE <route>`, to paste in CRC's Messages window before clicking the aircraft. A prefile isn't on the scope, so it gets the route for the Flight Plan Editor (`.fp <callsign>`).
+- `GET /routing`: departures, prefiled or on the ground, that need a reroute. It watches the airports the signed-in member is controlling (from identity's live session), or all of Indy Center when they aren't or are on a center position; below center, the watched airports show as chips over the list. A route applies only on a full match of city pair, aircraft class, altitude and RNAV; with no match the flight isn't listed. The page refreshes every 15 seconds. A new flight flashes the tab's title and, five seconds later if it's still listed, plays a chime at the volume set by the Sound slider in the Settings panel on the right (0 turns it off). Each row copies the new route; for a connected flight it also copies the CRC command `.am RTE <route>`, to paste in CRC's Messages window before clicking the aircraft. A prefile isn't on the scope, so it gets only the route.
 
 `/routing` reads, server side:
 
@@ -27,7 +27,7 @@ Indy Center's controller tools: a SvelteKit app on Cloudflare Workers at `next.t
 ## Project layout
 
 - `src/routes/+page.svelte`, `src/lib/tools.ts`, `src/lib/landing/`: the landing page and its list of tools.
-- `src/routes/routing/`: the watch list page, its server load and `WatchList.svelte`.
+- `src/routes/routing/`: the watch list page, its server load, `WatchList.svelte` and `Settings.svelte` (the settings column).
 - `src/lib/routing/`: the rules, with no I/O:
   - `pick.ts`: which route applies to a flight, and the preference order.
   - `pbn.ts`: RNAV eligibility: Item 10's `R`, then Item 18's `PBN/` codes; `G` without `R` asks the controller.

@@ -102,12 +102,12 @@ describe('route page', () => {
 		expect(within(row).getByText(/in the Messages window and click TST9/)).toBeInTheDocument();
 	});
 
-	it('points a prefile to the Flight Plan Editor, with no CRC command', () => {
+	it('gives a prefile the route only, with no CRC command', () => {
 		show({ scope: { kind: 'all' }, flights: [{ ...flagged, status: 'prefile' }] });
 		const row = screen.getByText('TST9').closest('details')!;
+		expect(within(row).getByRole('button', { name: "Copy TST9's new route" })).toBeInTheDocument();
 		expect(within(row).queryByRole('button', { name: /CRC command/ })).not.toBeInTheDocument();
-		expect(within(row).getByText(/Flight Plan Editor/)).toBeInTheDocument();
-		expect(within(row).getByText('.fp TST9')).toBeInTheDocument();
+		expect(within(row).queryByText(/Messages window/)).not.toBeInTheDocument();
 	});
 
 	it('hides the copy button beside the row once the row is open', async () => {
@@ -120,7 +120,7 @@ describe('route page', () => {
 		expect([...item.querySelectorAll('button')].filter((b) => !b.closest('details'))).toEqual([]);
 	});
 
-	it('gives a Confirm RNAV row no copy button beside it', () => {
+	it('gives a Confirm RNAV row a copy button beside it until the pilot confirms', async () => {
 		const asked = {
 			...flagged,
 			callsign: 'TST7',
@@ -128,8 +128,9 @@ describe('route page', () => {
 			issues: [{ kind: 'confirm-rnav', summary: 'SMPRA SMPRR1' }]
 		};
 		show({ scope: { kind: 'all' }, flights: [asked] });
-		const item = screen.getByText('TST7').closest('li')!;
-		expect([...item.querySelectorAll('button')].filter((b) => !b.closest('details'))).toEqual([]);
+		expect(names(besideRow('TST7'))).toEqual(["Copy TST7's CRC command"]);
+		await fireEvent.click(screen.getByRole('button', { name: 'Pilot confirms RNAV 1' }));
+		expect(besideRow('TST7')).toEqual([]);
 	});
 
 	it('keeps an open row open when the list refreshes', async () => {
@@ -196,23 +197,36 @@ describe('route page', () => {
 		};
 		show({ scope: { kind: 'all' }, flights: [asked] });
 		expect(screen.getByText('Confirm RNAV')).toBeInTheDocument();
-		expect(screen.getByText('Are you RNAV 1 capable?')).toBeInTheDocument();
-		expect(screen.getByText('If not, amend the route to')).toBeInTheDocument();
-		expect(screen.getByText('Ask: RNAV 1? If not, amend to SMPAA SMPAB')).toBeInTheDocument();
+		// Laid out like a reroute row: the route to amend to, the filed route, the confirm button.
+		expect(screen.getByText('Amend the route to')).toBeInTheDocument();
+		expect(screen.getByText('Amend route to SMPAA SMPAB')).toBeInTheDocument();
+		expect(screen.getByText('SMPAA SMPAB', { selector: 'p' })).toBeInTheDocument();
+		expect(screen.getByText('SMPRA SMPRR1', { selector: 'span' })).toBeInTheDocument();
 		await fireEvent.click(screen.getByRole('button', { name: 'Pilot confirms RNAV 1' }));
 		expect(screen.getByText('The filed route is correct. No amendment.')).toBeInTheDocument();
 		expect(screen.getByText('RNAV 1 confirmed: filed route is correct')).toBeInTheDocument();
 	});
 
-	it('says when nothing needs attention, and whose airports it watches', () => {
-		show({ scope: { kind: 'session', callsigns: ['IND_TWR'], airports: ['KIND'] }, flights: [] });
+	it('says when nothing needs attention, and shows the airports watched as chips', () => {
+		show({
+			scope: { kind: 'session', callsigns: ['IND_APP'], airports: ['KIND', 'KMQJ'] },
+			flights: []
+		});
 		expect(screen.getByText('Nothing needs attention')).toBeInTheDocument();
-		expect(screen.getByText(/as IND_TWR: KIND/)).toBeInTheDocument();
+		const watched = screen.getByRole('list', { name: 'Departure airports watched' });
+		expect(
+			within(watched)
+				.getAllByRole('listitem')
+				.map((li) => li.textContent?.trim())
+		).toEqual(['KIND', 'KMQJ']);
 	});
 
-	it('says it watches all of Indy Center when the member is not controlling', () => {
+	it('shows no airports when watching all of Indy Center', () => {
 		show();
-		expect(screen.getByText(/all of Indy Center/)).toBeInTheDocument();
+		expect(
+			screen.queryByRole('list', { name: 'Departure airports watched' })
+		).not.toBeInTheDocument();
+		expect(screen.queryByText(/all of Indy Center/)).not.toBeInTheDocument();
 	});
 
 	it('warns that sample routes are invented', () => {
@@ -223,5 +237,11 @@ describe('route page', () => {
 	it('says so when the list cannot load', () => {
 		show(null);
 		expect(screen.getByText(/couldn't load the flights to watch/)).toBeInTheDocument();
+	});
+
+	it('keeps the sound in a Settings panel of its own, there even when the list fails', () => {
+		show(null);
+		const settings = screen.getByRole('region', { name: 'Settings' });
+		expect(within(settings).getByRole('slider', { name: /Sound/ })).toBeInTheDocument();
 	});
 });
