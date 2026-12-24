@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import Page from '../src/routes/routing/+page.svelte';
@@ -43,7 +43,9 @@ describe('route page', () => {
 			screen.getByRole('heading', { level: 2, name: 'Needs attention (1)' })
 		).toBeInTheDocument();
 		expect(screen.getByText('Reroute')).toBeInTheDocument();
-		expect(screen.getByRole('button', { name: "Copy TST9's new route" })).toBeInTheDocument();
+		// The one inside the row; jsdom counts a closed row's content, which browsers hide.
+		const row = screen.getByText('TST9').closest('details')!;
+		expect(within(row).getByRole('button', { name: "Copy TST9's new route" })).toBeInTheDocument();
 		expect(screen.getByText('Amend the route to')).toBeInTheDocument();
 		expect(screen.getByText('Amend route to SMPAA SMPAB')).toBeInTheDocument();
 		expect(screen.getByText('SMPAA SMPAB', { selector: 'p' })).toBeInTheDocument();
@@ -60,6 +62,42 @@ describe('route page', () => {
 		// The row's one line follows it.
 		expect(screen.getByText('Amend route to SMPRA SMPRR1')).toBeInTheDocument();
 		expect(screen.getByRole('slider', { name: /Sound/ })).toHaveValue('60');
+	});
+
+	it('puts a copy button beside a closed reroute row, for the route it asks for', async () => {
+		show({ scope: { kind: 'all' }, flights: [flagged] });
+		const item = screen.getByText('TST9').closest('li')!;
+		const beside = () => [...item.querySelectorAll('button')].filter((b) => !b.closest('details'));
+		expect(beside().map((b) => b.textContent?.trim() || b.getAttribute('aria-label'))).toEqual([
+			"Copy TST9's new route"
+		]);
+		// It copies what the row asks for: the conventional route, until RNAV is confirmed.
+		const copied = vi.fn().mockResolvedValue(undefined);
+		Object.assign(navigator, { clipboard: { writeText: copied } });
+		await fireEvent.click(beside()[0]);
+		expect(copied).toHaveBeenCalledWith('SMPAA SMPAB');
+	});
+
+	it('hides the copy button beside the row once the row is open', async () => {
+		show({ scope: { kind: 'all' }, flights: [flagged] });
+		const item = screen.getByText('TST9').closest('li')!;
+		const row = item.querySelector('details')!;
+		row.open = true;
+		row.dispatchEvent(new Event('toggle'));
+		await tick();
+		expect([...item.querySelectorAll('button')].filter((b) => !b.closest('details'))).toEqual([]);
+	});
+
+	it('gives a Confirm RNAV row no copy button beside it', () => {
+		const asked = {
+			...flagged,
+			callsign: 'TST7',
+			filedRoute: 'SMPRA SMPRR1',
+			issues: [{ kind: 'confirm-rnav', summary: 'SMPRA SMPRR1' }]
+		};
+		show({ scope: { kind: 'all' }, flights: [asked] });
+		const item = screen.getByText('TST7').closest('li')!;
+		expect([...item.querySelectorAll('button')].filter((b) => !b.closest('details'))).toEqual([]);
 	});
 
 	it('keeps an open row open when the list refreshes', async () => {
