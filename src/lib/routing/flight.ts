@@ -47,6 +47,13 @@ export function parseAltitude(value: string | null | undefined): number | null {
 	return match[1] || number < 1000 ? number * 100 : number;
 }
 
+/** `FL350` at and above 18,000 feet, `11,000 ft` below. */
+export function formatAltitude(feet: number): string {
+	return feet >= 18000
+		? `FL${String(Math.round(feet / 100)).padStart(3, '0')}`
+		: `${feet.toLocaleString('en-US')} ft`;
+}
+
 /** The type alone: `B738/M-SDG/C` or `H/B77W/L` give `B738` and `B77W`. */
 function typeOf(plan: VatsimFlightPlan): string {
 	if (plan.aircraft_short) return plan.aircraft_short.toUpperCase();

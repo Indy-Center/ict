@@ -1,10 +1,24 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
-import { describe, expect, it } from 'vitest';
+import { tick } from 'svelte';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import Page from '../src/routes/routing/+page.svelte';
+import { chime } from '../src/lib/routing/alerts';
+
+// jsdom has no Web Audio: count the chimes instead of playing them.
+vi.mock('../src/lib/routing/alerts', async (original) => ({
+	...(await original<typeof import('../src/lib/routing/alerts')>()),
+	chime: vi.fn()
+}));
+
+afterEach(() => {
+	vi.useRealTimers();
+	vi.mocked(chime).mockClear();
+	localStorage.clear();
+});
 
 // Invented values throughout.
 function show(watch: unknown = { scope: { kind: 'all' }, flights: [] }, sample = false) {
-	render(Page, { props: { data: { sample, watch } as never } } as never);
+	return render(Page, { props: { data: { sample, watch } as never } } as never);
 }
 
 const flagged = {
@@ -15,13 +29,9 @@ const flagged = {
 	altitude: 36000,
 	filedRoute: 'SMPXX',
 	status: 'ground',
-	issues: [
-		{ kind: 'reroute', summary: 'SMPAA SMPAB' },
-		{ kind: 'altitude', summary: 'Westbound at FL350: use FL340 or FL360.' }
-	],
+	issues: [{ kind: 'reroute', summary: 'SMPAA SMPAB' }],
 	route: { id: 'T', text: 'SMPAA SMPAB' },
 	rnavRoute: { id: 'R', text: 'SMPRA SMPRR1', needs: 'RNAV 1' },
-	altitudeCheck: { status: 'wrong', course: 300, eastbound: false, suggestions: [35000, 37000] },
 	navBasis: 'equipment'
 };
 
@@ -33,13 +43,9 @@ describe('route page', () => {
 			screen.getByRole('heading', { level: 2, name: 'Needs attention (1)' })
 		).toBeInTheDocument();
 		expect(screen.getByText('Reroute')).toBeInTheDocument();
-		expect(screen.getByText('Altitude', { selector: 'span' })).toBeInTheDocument();
 		expect(screen.getByRole('button', { name: "Copy TST9's new route" })).toBeInTheDocument();
 		expect(screen.getByText('Amend the route to')).toBeInTheDocument();
-		expect(screen.getByText('Change the altitude to')).toBeInTheDocument();
-		expect(
-			screen.getByText('Amend route to SMPAA SMPAB · Altitude FL350 or FL370')
-		).toBeInTheDocument();
+		expect(screen.getByText('Amend route to SMPAA SMPAB')).toBeInTheDocument();
 		expect(screen.getByText('SMPAA SMPAB', { selector: 'p' })).toBeInTheDocument();
 	});
 
@@ -52,10 +58,63 @@ describe('route page', () => {
 		expect(screen.getByText('SMPRA SMPRR1', { selector: 'p' })).toBeInTheDocument();
 		expect(screen.getByText('Amend the route to (RNAV 1 route)')).toBeInTheDocument();
 		// The row's one line follows it.
-		expect(
-			screen.getByText('Amend route to SMPRA SMPRR1 · Altitude FL350 or FL370')
-		).toBeInTheDocument();
-		expect(screen.getByRole('switch', { name: 'Sound' })).toBeChecked();
+		expect(screen.getByText('Amend route to SMPRA SMPRR1')).toBeInTheDocument();
+		expect(screen.getByRole('slider', { name: /Sound/ })).toHaveValue('60');
+	});
+
+	it('keeps an open row open when the list refreshes', async () => {
+		const page = show({ scope: { kind: 'all' }, flights: [flagged] });
+		const row = screen.getByText('TST9').closest('details')!;
+		expect(row.open).toBe(false);
+		row.open = true;
+		row.dispatchEvent(new Event('toggle'));
+		await tick();
+		// The 15-second refresh: new data, same flight.
+		await page.rerender({
+			data: { sample: false, watch: { scope: { kind: 'all' }, flights: [{ ...flagged }] } }
+		} as never);
+		await tick();
+		expect(screen.getByText('TST9').closest('details')!.open).toBe(true);
+	});
+
+	it('chimes five seconds after a new flight, at the chosen volume', async () => {
+		vi.useFakeTimers();
+		localStorage.setItem('ict:route:volume', '80');
+		const empty = { scope: { kind: 'all' }, flights: [] };
+		const page = show(empty);
+		await tick();
+		await page.rerender({
+			data: { sample: false, watch: { scope: { kind: 'all' }, flights: [flagged] } }
+		} as never);
+		await tick();
+		vi.advanceTimersByTime(4999);
+		expect(chime).not.toHaveBeenCalled();
+		vi.advanceTimersByTime(1);
+		expect(chime).toHaveBeenCalledExactlyOnceWith(80);
+	});
+
+	it("doesn't chime for a flight that's gone before the delay is up", async () => {
+		vi.useFakeTimers();
+		const empty = { scope: { kind: 'all' }, flights: [] };
+		const page = show(empty);
+		await tick();
+		await page.rerender({
+			data: { sample: false, watch: { scope: { kind: 'all' }, flights: [flagged] } }
+		} as never);
+		await tick();
+		await page.rerender({ data: { sample: false, watch: empty } } as never);
+		await tick();
+		vi.advanceTimersByTime(5000);
+		expect(chime).not.toHaveBeenCalled();
+	});
+
+	it('previews the chime when the volume moves, and keeps the choice', async () => {
+		show({ scope: { kind: 'all' }, flights: [] });
+		const slider = screen.getByRole('slider', { name: /Sound/ });
+		await fireEvent.input(slider, { target: { value: '30' } });
+		await fireEvent.change(slider);
+		expect(chime).toHaveBeenCalledWith(30);
+		expect(localStorage.getItem('ict:route:volume')).toBe('30');
 	});
 
 	it('says when nothing needs attention, and whose airports it watches', () => {
