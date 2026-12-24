@@ -10,7 +10,7 @@
 		Panel
 	} from '@indy-center/centerline-svelte';
 	import { mdiAirplaneAlert } from '@mdi/js';
-	import { amendCommand } from '$lib/routing/crc';
+	import { amendCommand, loadCommand } from '$lib/routing/crc';
 	import { formatAltitude } from '$lib/routing/flight';
 	import type { IssueKind } from '$lib/routing/review';
 	import type { Watch } from '$lib/server/watch';
@@ -81,32 +81,41 @@
 		return '';
 	}
 
-	/** Connected, so it's on the scope and can be selected for CRC's `.am RTE`. */
-	const connected = (flight: Flight) => flight.status === 'ground';
-
 	const count = $derived(watch.flights.length);
 </script>
 
 <!--
-	The route to amend to, with its copy buttons: the route itself always, and the CRC command
-	once the aircraft is connected and can be selected.
+	The route to amend to, then, once the aircraft has connected, the two CRC commands that amend
+	it, in order: `.fp` loads the plan into the Flight Plan Editor, `.am RTE` sets its route.
+	Prefiles get the route only (the user's call).
 -->
 {#snippet amendTo(flight: Flight, text: string)}
 	<div class="mt-1 flex items-start gap-2">
 		<p class="min-w-0 flex-1 font-mono text-lg font-semibold break-words">{text}</p>
 		<CopyButton {text} label="{flight.callsign}'s new route" />
 	</div>
-	{#if connected(flight)}
-		<p class="text-muted-foreground mt-3 text-sm font-medium">CRC command</p>
-		<div class="mt-1 flex items-start gap-2">
-			<p class="min-w-0 flex-1 font-mono break-words">{amendCommand(text)}</p>
-			<CopyButton text={amendCommand(text)} label="{flight.callsign}'s CRC command" />
-		</div>
-		<p class="text-muted-foreground mt-1 text-sm">
-			Paste it in the Messages window and click {flight.callsign}, then
-			<span class="font-mono">.rte</span> to read the new route to the pilot.
-		</p>
+	{#if flight.status === 'ground'}
+		{@render crcSteps(flight, text)}
 	{/if}
+{/snippet}
+
+{#snippet crcSteps(flight: Flight, text: string)}
+	<p class="text-muted-foreground mt-3 text-sm font-medium">In CRC's Messages window</p>
+	<ol class="mt-1 space-y-1">
+		<li class="flex items-center gap-2">
+			<span class="text-muted-foreground w-4 text-sm">1</span>
+			<p class="min-w-0 flex-1 font-mono break-words">{loadCommand(flight.callsign)}</p>
+			<CopyButton
+				text={loadCommand(flight.callsign)}
+				label="{flight.callsign}'s Flight Plan Editor command"
+			/>
+		</li>
+		<li class="flex items-center gap-2">
+			<span class="text-muted-foreground w-4 text-sm">2</span>
+			<p class="min-w-0 flex-1 font-mono break-words">{amendCommand(text)}</p>
+			<CopyButton text={amendCommand(text)} label="{flight.callsign}'s route amendment command" />
+		</li>
+	</ol>
 {/snippet}
 
 <Panel title="Needs attention ({count})" level={2} flush>
@@ -236,16 +245,9 @@
 							</p>
 						</div>
 					</Disclosure>
+					<!-- The route the line names; the CRC commands need two steps, so they're inside. -->
 					{#if target && !open}
-						{#if connected(flight)}
-							<CopyButton
-								text={amendCommand(target)}
-								label="{flight.callsign}'s CRC command"
-								class="shrink-0"
-							/>
-						{:else}
-							<CopyButton text={target} label="{flight.callsign}'s new route" class="shrink-0" />
-						{/if}
+						<CopyButton text={target} label="{flight.callsign}'s new route" class="shrink-0" />
 					{/if}
 				</li>
 			{/each}
