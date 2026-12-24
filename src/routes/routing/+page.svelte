@@ -2,7 +2,15 @@
 	import { Alert, PageHeader } from '@indy-center/centerline-svelte';
 	import { onMount } from 'svelte';
 	import { invalidate } from '$app/navigation';
-	import { chime, setSound, soundOn, unlockSound } from '$lib/routing/alerts';
+	import {
+		CHIME_DELAY_MS,
+		DEFAULT_VOLUME,
+		chime,
+		savedVolume,
+		saveVolume,
+		unlockSound,
+		type Volume
+	} from '$lib/routing/alerts';
 	import { APP } from '$lib/tools';
 	import WatchList from './WatchList.svelte';
 
@@ -11,7 +19,7 @@
 	const TITLE = `Routing | ${APP.label} | Indy Center`;
 	const count = $derived(data.watch?.flights.length ?? 0);
 
-	let sound = $state(true);
+	let volume = $state<Volume>(DEFAULT_VOLUME);
 	/** Flashing the tab's title, while it's in the background and something new came in. */
 	let flashing = $state(false);
 	let flashOn = $state(false);
@@ -21,19 +29,26 @@
 
 	// Each flight with its issues, so a new issue on a listed flight alerts too.
 	let seen: Set<string> | undefined;
+	/** Chimes waiting out their delay, cleared when the page goes. */
+	const chimes = new Set<ReturnType<typeof setTimeout>>();
 	$effect(() => {
 		const keys = new Set(
 			(data.watch?.flights ?? []).map((f) => `${f.callsign}:${f.issues.map((i) => i.kind)}`)
 		);
-		const fresh = seen !== undefined && [...keys].some((key) => !seen!.has(key));
+		const fresh = seen === undefined ? [] : [...keys].filter((key) => !seen!.has(key));
 		seen = keys;
-		if (!fresh) return;
-		if (sound) chime();
+		if (fresh.length === 0) return;
 		if (document.hidden) flashing = true;
+		// The chime waits, and plays only if a flight that came in is still listed by then.
+		const timer = setTimeout(() => {
+			chimes.delete(timer);
+			if (fresh.some((key) => seen?.has(key))) chime(volume);
+		}, CHIME_DELAY_MS);
+		chimes.add(timer);
 	});
 
 	onMount(() => {
-		sound = soundOn();
+		volume = savedVolume();
 		unlockSound();
 		const poll = setInterval(() => invalidate('app:watch'), 15_000);
 		const flash = setInterval(() => (flashOn = flashing && !flashOn), 1000);
@@ -44,6 +59,7 @@
 		return () => {
 			clearInterval(poll);
 			clearInterval(flash);
+			for (const timer of chimes) clearTimeout(timer);
 			document.removeEventListener('visibilitychange', seenAgain);
 		};
 	});
@@ -54,7 +70,7 @@
 </svelte:head>
 
 <div class="mx-auto max-w-3xl space-y-6 px-4 py-8">
-	<PageHeader title="Routing">Departures that need a reroute or a new altitude.</PageHeader>
+	<PageHeader title="Routing">Departures that need a reroute.</PageHeader>
 
 	{#if data.sample}
 		<Alert level="caution" title="Sample routes">
@@ -63,7 +79,16 @@
 	{/if}
 
 	{#if data.watch}
-		<WatchList watch={data.watch} openAll={data.openAll} bind:sound onsound={setSound} />
+		<WatchList
+			watch={data.watch}
+			openAll={data.openAll}
+			bind:volume
+			onvolume={(picked) => {
+				saveVolume(picked);
+				// A preview at the new volume, so the member hears what they picked.
+				chime(picked);
+			}}
+		/>
 	{:else}
 		<Alert level="danger">
 			We couldn't load the flights to watch. They'll come back when the VATSIM feed and the CMS

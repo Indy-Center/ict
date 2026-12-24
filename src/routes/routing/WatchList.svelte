@@ -5,31 +5,31 @@
 		CopyButton,
 		Disclosure,
 		EmptyState,
+		Field,
 		Icon,
-		Panel,
-		Switch
+		Panel
 	} from '@indy-center/centerline-svelte';
 	import { mdiAirplaneAlert } from '@mdi/js';
-	import { formatAltitude } from '$lib/routing/altitude';
+	import { CHIME_DELAY_MS, DEFAULT_VOLUME, type Volume } from '$lib/routing/alerts';
+	import { formatAltitude } from '$lib/routing/flight';
 	import type { IssueKind } from '$lib/routing/review';
 	import type { Watch } from '$lib/server/watch';
 
 	let {
 		watch,
 		openAll = false,
-		sound = $bindable(true),
-		onsound
+		volume = $bindable<Volume>(DEFAULT_VOLUME),
+		onvolume
 	}: {
 		watch: Watch;
-		/** Every row open from the start (the dev demo's &open). */
+		/** Every row open from the start (the dev demo's `&open`). */
 		openAll?: boolean;
-		sound?: boolean;
-		onsound?: (on: boolean) => void;
+		volume?: Volume;
+		onvolume?: (volume: Volume) => void;
 	} = $props();
 
-	const LABELS: Record<IssueKind, { text: string; variant: 'orange' | 'yellow' }> = {
-		reroute: { text: 'Reroute', variant: 'orange' },
-		altitude: { text: 'Altitude', variant: 'yellow' }
+	const LABELS: Record<IssueKind, { text: string; variant: 'orange' }> = {
+		reroute: { text: 'Reroute', variant: 'orange' }
 	};
 
 	const NAV: Record<string, string> = {
@@ -42,6 +42,12 @@
 
 	/** Flights whose pilot has confirmed RNAV, so their RNAV route shows. */
 	let confirmedRnav = $state<Record<string, boolean>>({});
+
+	/**
+	 * Which rows are open, by callsign. Kept here, not passed in, so the 15-second refresh
+	 * leaves an open row open.
+	 */
+	let openRows = $state<Record<string, boolean>>({});
 
 	const has = (flight: Flight, kind: IssueKind) => flight.issues.some((i) => i.kind === kind);
 
@@ -56,9 +62,6 @@
 			else if (flight.rnavRoute) {
 				parts.push(`Amend route to ${flight.rnavRoute.text} (if ${flight.rnavRoute.needs})`);
 			}
-		}
-		if (flight.altitudeCheck?.status === 'wrong') {
-			parts.push(`Altitude ${flight.altitudeCheck.suggestions.map(formatAltitude).join(' or ')}`);
 		}
 		return parts.join(' · ');
 	}
@@ -79,20 +82,53 @@
 			{/if}
 			Prefiled and on the ground; updates every 15 seconds.
 		</p>
-		<Switch label="Sound" bind:checked={sound} onchange={() => onsound?.(sound)}>
-			A quiet chime for each new flight
-		</Switch>
+		<Field
+			label="Sound"
+			hint="Chimes {CHIME_DELAY_MS / 1000} seconds after a new flight"
+			class="sm:w-56"
+		>
+			{#snippet children(control)}
+				<!--
+					Not Centerline: it has no slider. A native range input, approved by Hayden on
+					2026-12-24, in Centerline's roles: the primary accent and the ring on focus.
+				-->
+				<span class="flex items-center gap-3">
+					<input
+						{...control}
+						type="range"
+						min="0"
+						max="100"
+						step="5"
+						bind:value={volume}
+						onchange={() => onvolume?.(volume)}
+						aria-valuetext={volume === 0 ? 'Off' : `${volume}%`}
+						class="accent-primary focus-visible:outline-ring h-11 min-w-0 flex-1 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2"
+					/>
+					<span
+						class="text-muted-foreground w-10 text-right text-sm tabular-nums"
+						aria-hidden="true"
+					>
+						{volume === 0 ? 'Off' : `${volume}%`}
+					</span>
+				</span>
+			{/snippet}
+		</Field>
 	</div>
 
 	{#if count === 0}
 		<EmptyState title="Nothing needs attention" level={3} class="py-8">
-			Every departure has its route and an altitude right for its direction.
+			Every departure has filed the route that applies to it.
 		</EmptyState>
 	{:else}
 		<ul class="divide-border divide-y">
 			{#each watch.flights as flight (flight.callsign)}
 				<li class="px-4">
-					<Disclosure open={openAll}>
+					<Disclosure
+						bind:open={
+							() => openRows[flight.callsign] ?? openAll,
+							(open) => (openRows[flight.callsign] = open)
+						}
+					>
 						{#snippet summary()}
 							<span class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
 								<span class="font-mono font-semibold">{flight.callsign}</span>
@@ -149,21 +185,6 @@
 									</div>
 								{/if}
 							{/if}
-							{#if flight.altitudeCheck?.status === 'wrong'}
-								<div class="border-border rounded-lg border p-3">
-									<p class="text-muted-foreground text-sm font-medium">Change the altitude to</p>
-									<p class="mt-1 font-mono text-lg font-semibold">
-										{flight.altitudeCheck.suggestions.map(formatAltitude).join(' or ')}
-									</p>
-									<p class="text-muted-foreground mt-2 text-sm">
-										Filed {formatAltitude(flight.altitude)}; {flight.altitudeCheck.eastbound
-											? 'eastbound'
-											: 'westbound'}
-										{String(Math.round(flight.altitudeCheck.course)).padStart(3, '0')}° magnetic.
-									</p>
-								</div>
-							{/if}
-
 							<p class="text-muted-foreground text-sm">
 								<span class="font-mono">{flight.departure} → {flight.arrival}</span>
 								· <span class="font-mono">{flight.aircraftType || 'no type'}</span>

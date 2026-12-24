@@ -1,4 +1,3 @@
-import { checkAltitude, formatAltitude, type AltitudeCheck } from './altitude';
 import type { Flight } from './flight';
 import { formatRoute, pickRoute } from './pick';
 import type { AircraftClass, Route } from './types';
@@ -6,11 +5,10 @@ import type { AircraftClass, Route } from './types';
 /**
  * What can be wrong with a filed flight plan:
  * - `reroute`: a route applies and the filed route doesn't follow it.
- * - `altitude`: the altitude is wrong for the direction of flight.
  *
  * A flight no route fits isn't flagged: there's nothing to amend it to.
  */
-export type IssueKind = 'reroute' | 'altitude';
+export type IssueKind = 'reroute';
 
 export type Issue = { kind: IssueKind; summary: string };
 
@@ -25,7 +23,6 @@ export type Review = {
 	 * equipment suggests RNAV. Null when that isn't in question or it's the same route.
 	 */
 	rnavRoute: (ReviewRoute & { needs: 'RNAV 1' | 'RNAV' }) | null;
-	altitude: AltitudeCheck | null;
 };
 
 /**
@@ -62,8 +59,7 @@ export function reviewFlight(
 	flight: Flight,
 	routes: Route[],
 	classes: AircraftClass[],
-	now: Date,
-	course: number | null
+	now: Date
 ): Review {
 	const issues: Issue[] = [];
 	const summarise = (r: Route): ReviewRoute => ({ id: r.id, text: formatRoute(r.routeString) });
@@ -89,15 +85,6 @@ export function reviewFlight(
 	const filedOne = [route, rnavRoute].some((r) => r && follows(filed, routeTokens(r.text)));
 	const target = route ?? rnavRoute;
 	if (target && !filedOne) issues.push({ kind: 'reroute', summary: target.text });
-	const altitude = checkAltitude(flight.altitude, course);
-	if (altitude.status === 'wrong') {
-		const way = altitude.eastbound ? 'Eastbound' : 'Westbound';
-		const options = altitude.suggestions.map(formatAltitude).join(' or ');
-		issues.push({
-			kind: 'altitude',
-			summary: `${way} at ${formatAltitude(flight.altitude)}: use ${options}.`
-		});
-	}
 
-	return { issues, route, rnavRoute, altitude };
+	return { issues, route, rnavRoute };
 }

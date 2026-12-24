@@ -44,17 +44,6 @@ const DEMO_FEED = {
 				altitude: '23000',
 				remarks: '/V/'
 			})
-		},
-		// The right route, the wrong altitude for an eastbound flight.
-		{
-			callsign: 'DEMO6',
-			groundspeed: 0,
-			flight_plan: plan({
-				departure: 'KCMH',
-				arrival: 'KJFK',
-				altitude: '36000',
-				route: 'SMPDP3 SMPBA SMPBB SMPBC SMPBR4'
-			})
 		}
 	],
 	prefiles: [

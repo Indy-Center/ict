@@ -1,58 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import {
-	checkAltitude,
-	magneticCourse,
-	rightForDirection,
-	trueCourse,
-	zidVariation
-} from '../src/lib/routing/altitude';
 import { buildCoverage, coveredAirports } from '../src/lib/routing/coverage';
 import { toFlight, type VatsimFlightPlan } from '../src/lib/routing/flight';
 import { follows, reviewFlight, routeTokens } from '../src/lib/routing/review';
 import type { Route } from '../src/lib/routing/types';
 
-// Invented routes and flights; real airport codes and positions only.
+// Invented routes and flights; real airport codes only.
 const now = new Date('2026-06-01T12:00:00Z');
-
-describe('altitude for direction of flight', () => {
-	it('measures the course and makes it magnetic', () => {
-		expect(trueCourse([0, 0], [0, 10])).toBeCloseTo(90, 0);
-		expect(trueCourse([10, 0], [0, 0])).toBeCloseTo(180, 0);
-		expect(zidVariation(-86.3)).toBeCloseTo(-4.3, 1);
-		// West variation makes the magnetic course larger than the true one.
-		expect(magneticCourse([39.72, -86.29], [39.72, -80])).toBeGreaterThan(
-			trueCourse([39.72, -86.29], [39.72, -80])
-		);
-	});
-
-	it('wants odd thousands eastbound and even westbound, and the 4,000 steps above FL410', () => {
-		expect(rightForDirection(35000, true)).toBe(true);
-		expect(rightForDirection(36000, false)).toBe(true);
-		expect(rightForDirection(36000, true)).toBe(false);
-		expect(rightForDirection(41000, true)).toBe(true);
-		expect(rightForDirection(45000, true)).toBe(true);
-		expect(rightForDirection(43000, false)).toBe(true);
-		expect(rightForDirection(47000, true)).toBe(false);
-		expect(rightForDirection(35500, true)).toBe(false);
-	});
-
-	it('suggests the nearest right altitudes either side', () => {
-		expect(checkAltitude(36000, 90)).toMatchObject({
-			status: 'wrong',
-			eastbound: true,
-			suggestions: [35000, 37000]
-		});
-		expect(checkAltitude(41000, 270)).toMatchObject({ suggestions: [40000, 43000] });
-		expect(checkAltitude(35000, 90).status).toBe('ok');
-	});
-
-	it("doesn't judge near north or south, low down, or without a course", () => {
-		expect(checkAltitude(36000, 2).status).toBe('not-judged');
-		expect(checkAltitude(36000, 178).status).toBe('not-judged');
-		expect(checkAltitude(2000, 90).status).toBe('not-judged');
-		expect(checkAltitude(36000, null).status).toBe('not-judged');
-	});
-});
 
 describe('following a route', () => {
 	it('reads the filed route without DCT, speeds, end airports or transition dots', () => {
@@ -100,26 +53,20 @@ const route: Route = {
 	event: null
 };
 
-function review(extra: Partial<VatsimFlightPlan>, routes = [route], course: number | null = 270) {
+function review(extra: Partial<VatsimFlightPlan>, routes = [route]) {
 	const made = toFlight('TST1', plan(extra));
 	if (!('flight' in made)) throw new Error(made.problem);
-	return reviewFlight(made.flight, routes, [], now, course);
+	return reviewFlight(made.flight, routes, [], now);
 }
 
 describe('reviewFlight', () => {
-	it('finds nothing wrong with the right route and altitude', () => {
+	it('finds nothing wrong with the right route', () => {
 		expect(review({}).issues).toEqual([]);
 	});
 
 	it('asks for a reroute when the filed route strays', () => {
 		expect(review({ route: 'SMPXX SMPAB' }).issues).toEqual([
 			{ kind: 'reroute', summary: 'SMPAA SMPAB' }
-		]);
-	});
-
-	it('flags the altitude for the direction', () => {
-		expect(review({ altitude: '35000' }).issues).toEqual([
-			{ kind: 'altitude', summary: 'Westbound at FL350: use FL340 or FL360.' }
 		]);
 	});
 

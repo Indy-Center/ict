@@ -113,8 +113,7 @@ describe('watch', () => {
 		const result = await watch(fetcher, undefined, null, new Date('2026-06-01T12:00:00Z'));
 		expect(result.scope).toEqual({ kind: 'all' });
 		expect(result.flights.map((f) => [f.callsign, f.status, f.issues.map((i) => i.kind)])).toEqual([
-			['TST2', 'ground', ['reroute']],
-			['TST6', 'prefile', ['altitude']]
+			['TST2', 'ground', ['reroute']]
 		]);
 	});
 
