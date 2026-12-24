@@ -12,6 +12,7 @@
 		type Volume
 	} from '$lib/routing/alerts';
 	import { APP } from '$lib/tools';
+	import Settings from './Settings.svelte';
 	import WatchList from './WatchList.svelte';
 
 	let { data } = $props();
@@ -69,7 +70,7 @@
 	<title>{title}</title>
 </svelte:head>
 
-<div class="mx-auto max-w-3xl space-y-6 px-4 py-8">
+<div class="mx-auto max-w-6xl space-y-6 px-4 py-8">
 	<PageHeader title="Routing">Departures that need a reroute.</PageHeader>
 
 	{#if data.sample}
@@ -78,10 +79,18 @@
 		</Alert>
 	{/if}
 
-	{#if data.watch}
-		<WatchList
-			watch={data.watch}
-			openAll={data.openAll}
+	<!-- The watch list, with the page's settings in a column on its right (below it on phones). -->
+	<div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+		{#if data.watch}
+			<WatchList watch={data.watch} openAll={data.openAll} />
+		{:else}
+			<Alert level="danger">
+				We couldn't load the flights to watch. They'll come back when the VATSIM feed and the CMS
+				answer again.
+			</Alert>
+		{/if}
+
+		<Settings
 			bind:volume
 			onvolume={(picked) => {
 				saveVolume(picked);
@@ -89,10 +98,5 @@
 				chime(picked);
 			}}
 		/>
-	{:else}
-		<Alert level="danger">
-			We couldn't load the flights to watch. They'll come back when the VATSIM feed and the CMS
-			answer again.
-		</Alert>
-	{/if}
+	</div>
 </div>
