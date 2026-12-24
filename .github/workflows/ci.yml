@@ -1,9 +1,10 @@
 name: Tests and Verification
+# No push trigger: on main, build-and-deploy.yml calls this before it deploys, so the checks
+# still run exactly once per commit.
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
+  workflow_call:
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true

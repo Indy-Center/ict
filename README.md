@@ -2,7 +2,6 @@
 
 Indy Center's controller tools: a SvelteKit app on Cloudflare Workers at `next.tools.flyindycenter.com`, used in the browser by controllers. It has a landing page linking to the vNAS tools, Charts and the Library, and a routing watch list at `/route` that flags departures needing a reroute or a new altitude.
 
-[![Tests and Verification](https://github.com/Indy-Center/ict/actions/workflows/ci.yml/badge.svg)](https://github.com/Indy-Center/ict/actions/workflows/ci.yml)
 [![Build and Deploy](https://github.com/Indy-Center/ict/actions/workflows/build-and-deploy.yml/badge.svg)](https://github.com/Indy-Center/ict/actions/workflows/build-and-deploy.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
@@ -76,11 +75,11 @@ npm run build
 npm test
 ```
 
-`.github/workflows/ci.yml` runs the same four on every pull request to `main` and every push to `main`.
+`.github/workflows/ci.yml` runs the same four on every pull request to `main`, and before every deploy.
 
 ## Deployment
 
-Pushing to `main` runs `.github/workflows/build-and-deploy.yml`, which needs a `CLOUDFLARE_WORKERS_API_KEY` repository secret with `Workers Scripts:Edit` permission. The deploy doesn't wait for CI. Manual deploy:
+Pushing to `main` runs `.github/workflows/build-and-deploy.yml`, which needs a `CLOUDFLARE_WORKERS_API_KEY` repository secret with `Workers Scripts:Edit` permission. It runs `ci.yml` first and deploys only if every check passes. Manual deploy:
 
 ```bash
 npm run build && npx wrangler deploy
