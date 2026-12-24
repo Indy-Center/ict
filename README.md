@@ -30,7 +30,7 @@ Indy Center's controller tools: a SvelteKit app on Cloudflare Workers at `next.t
 - `src/routes/routing/`: the watch list page, its server load and `WatchList.svelte`.
 - `src/lib/routing/`: the rules, with no I/O:
   - `pick.ts`: which route applies to a flight, and the preference order.
-  - `pbn.ts`: RNAV eligibility from Item 18's `PBN/` and Item 10.
+  - `pbn.ts`: RNAV eligibility: Item 10's `R`, then Item 18's `PBN/` codes; `G` without `R` asks the controller.
   - `review.ts`: whether a flight needs a reroute: whether its filed route follows the route.
   - `coverage.ts`: which airports a position covers.
   - `flight.ts`, `types.ts`: the flight and the CMS's route and class shapes.

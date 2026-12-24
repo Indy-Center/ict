@@ -7,23 +7,23 @@
  *   - `rnav-arrival`: ends with an RNAV STAR, needs RNAV 1.
  *   - `point-to-point`: goes direct between waypoints, needs any area navigation.
  *
- * A pilot says what the aircraft can do in two places in the flight plan:
+ * The rule (set by the user on 2026-12-24), Item 10 first:
  *
- *   1. `remarks` (Item 18) holds `PBN/A1B1C1D1O1S1`: two-character codes, a navigation
- *      specification letter and a sensor digit. What matters here:
- *        D1 D2 D4   RNAV 1 (D3, DME/DME only, isn't accepted by the FAA)
- *        O1 O2      RNP 1, which covers RNAV 1
- *        C1 C2 C4   RNAV 2: en route only, not enough for a SID or STAR
- *      PBN codes don't say departure or arrival: one RNAV 1 capability covers both.
+ *   1. Item 10 has R (PBN approved): Item 18's PBN/ codes decide. Codes that meet the
+ *      requirement mean it can; anything else, PBN/ missing included, means it can't.
+ *   2. No R, but G (GNSS): the controller is asked to check with the pilot ("ask").
+ *   3. Neither: it can't. DME with inertial, and the old FAA suffix, don't count.
  *
- *   2. `aircraft` (Item 10) looks like `B738/M-SDE2E3GIJ4RW/LB1D1`: type / wake - equipment /
- *      surveillance. Only G (GPS), D (DME), I (inertial) and R (PBN approved) matter. The
- *      `D1` at the end is a transponder code, not RNAV 1, so the parts are parsed, never the
- *      whole string searched.
- *
- * PBN/ is used when it's there. Some pilots leave it out, so then the equipment letters are
- * read instead, and a match is "ask" rather than "yes": GPS on board isn't an RNAV 1 approval,
- * so the controller confirms with the pilot first.
+ * Where they are:
+ *   - `aircraft` (Item 10) looks like `B738/M-SDE2E3GIJ4RW/LB1D1`: type / wake - equipment /
+ *     surveillance. The `D1` at the end is a transponder code, not RNAV 1, so the parts are
+ *     parsed, never the whole string searched.
+ *   - `remarks` (Item 18) holds `PBN/A1B1C1D1O1S1`: two-character codes, a navigation
+ *     specification letter and a sensor digit. What matters here:
+ *       D1 D2 D4   RNAV 1 (D3, DME/DME only, isn't accepted by the FAA)
+ *       O1 O2      RNP 1, which covers RNAV 1
+ *       C1 C2 C4   RNAV 2: en route only, not enough for a SID or STAR
+ *     PBN codes don't say departure or arrival: one RNAV 1 capability covers both.
  */
 
 export type NavCriteria = 'rnav-departure' | 'rnav-arrival' | 'point-to-point';
@@ -46,18 +46,17 @@ export type NavCapability = {
 	rnav1: boolean;
 	/** Has any area navigation, so can go direct between waypoints. */
 	areaNav: boolean;
-	/** Where the answer came from: filed PBN/ codes, equipment letters, or nothing usable. */
+	/**
+	 * Where the answer came from: `pbn` Item 10's R with Item 18's codes, `equipment` G
+	 * without R (so the controller asks), `none` neither.
+	 */
 	basis: 'pbn' | 'equipment' | 'none';
 	pbnCodes: string[];
 	equipment: string[];
 };
 
 export type NavOptions = {
-	/**
-	 * Real ERAM gives RNAV routes only to flights that file PBN/. On VATSIM some pilots leave
-	 * it out, so by default capability is read from the equipment letters when PBN/ is
-	 * missing. Set false to require PBN/ as the real system does.
-	 */
+	/** False leaves out the G-without-R case, the routes the controller would have to ask about. */
 	assumeFromEquipment?: boolean;
 	/** Count D3 (RNAV 1 by DME/DME only) as RNAV 1. The FAA doesn't, so false by default. */
 	acceptDmeDmeOnly?: boolean;
@@ -114,52 +113,33 @@ export function parseEquipment(aircraft: string | null | undefined): string[] {
 	return equipment.match(/[A-Z]\d?/g) ?? [];
 }
 
-/** The FAA suffix letter: `H/B77W/L` gives `L`. Empty when there's none. */
-function faaSuffix(aircraftFaa: string | null | undefined): string {
-	const parts = (aircraftFaa ?? '').toUpperCase().split('/');
-	const last = parts[parts.length - 1];
-	return parts.length > 1 && last.length === 1 ? last : '';
-}
-
 export function navCapability(plan: NavFlightPlan, options: NavOptions = {}): NavCapability {
 	const { assumeFromEquipment = true, acceptDmeDmeOnly = false } = options;
 	const pbnCodes = parsePbnCodes(plan.remarks);
 	const equipment = parseEquipment(plan.aircraft);
+	const has = (letter: string) => equipment.includes(letter);
 	const filed = (codes: string[]) => codes.some((code) => pbnCodes.includes(code));
 
-	if (pbnCodes.length > 0) {
+	// 1. R: Item 18 decides, and no codes means no.
+	if (has('R')) {
 		const rnav1 = filed(acceptDmeDmeOnly ? [...RNAV1, 'D3', 'O3'] : RNAV1);
 		// Any RNAV or RNP specification can navigate direct to a waypoint.
 		const areaNav = rnav1 || filed(RNAV2) || pbnCodes.some((code) => 'ABCDLO'.includes(code[0]));
 		return { rnav1, areaNav, basis: 'pbn', pbnCodes, equipment };
 	}
 
-	if (!assumeFromEquipment) {
-		return { rnav1: false, areaNav: false, basis: 'none', pbnCodes, equipment };
+	// 2. G without R: likely, but the controller asks.
+	if (has('G') && assumeFromEquipment) {
+		return { rnav1: true, areaNav: true, basis: 'equipment', pbnCodes, equipment };
 	}
 
-	if (equipment.length > 0) {
-		const has = (letter: string) => equipment.includes(letter);
-		// The FAA pairs RNAV 1 with GPS, or with DME and inertial.
-		const rnav1 = has('G') || (has('D') && has('I'));
-		const areaNav = rnav1 || has('I') || has('R');
-		return { rnav1, areaNav, basis: 'equipment', pbnCodes, equipment };
-	}
-
-	// Last resort: an old-style FAA suffix with no ICAO equipment at all.
-	const suffix = faaSuffix(plan.aircraft_faa) || faaSuffix(plan.aircraft);
-	const gnss = suffix !== '' && 'GLSV'.includes(suffix);
-	const rnavNoGnss = suffix !== '' && 'IZYC'.includes(suffix);
-	if (gnss || rnavNoGnss) {
-		return { rnav1: gnss, areaNav: true, basis: 'equipment', pbnCodes, equipment };
-	}
+	// 3. Neither.
 	return { rnav1: false, areaNav: false, basis: 'none', pbnCodes, equipment };
 }
 
 /**
- * - `yes`: the pilot filed PBN/ codes that meet every requirement, or there are none.
- * - `ask`: no PBN/ filed, but the equipment letters suggest the aircraft can; the controller
- *   confirms with the pilot before issuing the route.
+ * - `yes`: Item 10 has R and Item 18's codes meet every requirement, or there are none.
+ * - `ask`: G without R; the controller confirms RNAV with the pilot before issuing the route.
  * - `no`: the requirements aren't met.
  */
 export type Eligibility = 'yes' | 'ask' | 'no';

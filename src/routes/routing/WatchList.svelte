@@ -10,7 +10,7 @@
 		Panel
 	} from '@indy-center/centerline-svelte';
 	import { mdiAirplaneAlert } from '@mdi/js';
-	import { CHIME_DELAY_MS, DEFAULT_VOLUME, type Volume } from '$lib/routing/alerts';
+	import { DEFAULT_VOLUME, type Volume } from '$lib/routing/alerts';
 	import { formatAltitude } from '$lib/routing/flight';
 	import type { IssueKind } from '$lib/routing/review';
 	import type { Watch } from '$lib/server/watch';
@@ -33,8 +33,8 @@
 	};
 
 	const NAV: Record<string, string> = {
-		pbn: 'filed PBN/',
-		equipment: 'equipment only, no PBN/',
+		pbn: 'R in Item 10, PBN/ codes decide',
+		equipment: 'G but no R: ask the pilot',
 		none: 'none shown'
 	};
 
@@ -82,11 +82,7 @@
 			{/if}
 			Prefiled and on the ground; updates every 15 seconds.
 		</p>
-		<Field
-			label="Sound"
-			hint="Chimes {CHIME_DELAY_MS / 1000} seconds after a new flight"
-			class="sm:w-56"
-		>
+		<Field label="Sound" class="sm:w-56">
 			{#snippet children(control)}
 				<!--
 					Not Centerline: it has no slider. A native range input, approved by Hayden on

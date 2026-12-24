@@ -126,7 +126,7 @@ describe('pickRoute', () => {
 
 	it('flags a route the controller should confirm RNAV for', () => {
 		const rnav = route('A', { navRequirements: [{ criteria: 'rnav-arrival', priority: 1 }] });
-		const gps = flight('TST1', { remarks: '/V/' });
+		const gps = flight('TST1', { aircraft: 'B738/M-SDGW/LB1', remarks: '/V/' });
 		expect(pick([rnav], gps)).toMatchObject({ route: { id: 'A' }, eligibility: 'ask' });
 		expect(pick([rnav])).toMatchObject({ route: { id: 'A' }, eligibility: 'yes' });
 	});

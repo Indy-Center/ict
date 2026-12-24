@@ -19,11 +19,13 @@ Routing rules:
 - A lookup always ends in exactly one route, never a list to choose from.
 - `LowerAltitude` and `UpperAltitude` are a range: a route only applies if the flight's filed altitude falls between them.
 - The tool lives at `/routing`, the old tools.flyindycenter.com/routing path, so the wiki's links keep working. Flight plans come from the VATSIM data feed; there's no callsign lookup, only the watch list below.
-- RNAV routes depend on the flight plan, as `src/lib/routing/pbn.ts` decides. Check Item 18's `PBN/` first, then Item 10:
-  - `rnav-departure` and `rnav-arrival` need RNAV 1: `D1`, `D2`, `D4`, `O1` or `O2`. `D3` (DME/DME only) doesn't count, and RNAV 2 (`C` codes) isn't enough.
-  - `point-to-point` needs any area navigation, `C` codes included.
-  - `PBN/` is filed but doesn't meet the requirement: the aircraft can't, even if Item 10 has `G`.
-  - `PBN/` is missing: use Item 10, where `G`, or `D` with `I`, means it likely can, then the old FAA suffix. Then the conventional route is the default, and the RNAV route shows only once the controller says the pilot confirmed RNAV; with no conventional route, the RNAV one shows marked "only if the pilot confirms". A filed RNAV route isn't flagged for a reroute. Without RNAV equipment, RNAV routes are never offered.
+- RNAV routes depend on the flight plan, as `src/lib/routing/pbn.ts` decides. Check Item 10 first (set by the user on 2026-12-24):
+  - Item 10 has `R`: Item 18's `PBN/` codes decide. Codes that meet the requirement mean it can; anything else, `PBN/` missing included, means it can't.
+  - No `R`, but `G`: the controller is prompted to ask the pilot whether they're RNAV 1 capable. The conventional route is the default, and the RNAV route shows once the controller says the pilot confirmed; with no conventional route, the RNAV one shows marked "only if the pilot confirms". A filed RNAV route isn't flagged for a reroute.
+  - Neither `R` nor `G`: it can't. DME with inertial, and the old FAA suffix, don't count.
+  - The codes:
+    - `rnav-departure` and `rnav-arrival` need RNAV 1: `D1`, `D2`, `D4`, `O1` or `O2`. `D3` (DME/DME only) doesn't count, and RNAV 2 (`C` codes) isn't enough.
+    - `point-to-point` needs any area navigation, `C` codes included.
 - `/routing` watches departures (prefiled, or connected under 50 knots) and lists only those needing a reroute (the filed route doesn't run through the route that applies). There's no altitude-for-direction check: the user removed it on 2026-12-24. A flight no route fits isn't listed: there's nothing to amend it to. Which airports: those of the positions the signed-in member is controlling, from identity's `activeSession` (center: all of ZID; approach: its towers and the untowered fields beside them; others: their own airport), or all of ZID when they aren't controlling.
 - The chime plays five seconds after a flight is listed, only if it's still listed, at the volume on a 0-100 slider (0 is off). The slider is a native range input, not Centerline (which has none): Hayden approved that on 2026-12-24.
 - Several routes can fit. Prefer an event route inside its window, then ADAR and manual routes, then RMT, each by lowest `Order`; a remaining tie goes to the lowest id.

@@ -23,7 +23,7 @@ const airliner = plan(
 );
 const gpsNoPbn = plan('C172/L-VGD/A', 'C172/S', 'DOF/261224 /V/');
 const vhfOnly = plan('A346/H-V/N', 'H/A346/V', 'SEL/ABCD /V/');
-const dmeInertial = plan('C17/H-SDHIJ5RW/E', 'H/C17/L', 'OPR/SAMPLE /V/');
+const dmeInertial = plan('C17/H-SDHIJ5W/E', 'H/C17/L', 'OPR/SAMPLE /V/');
 const rnav2Only = plan('B190/M-SDGR/C', 'B190/G', 'PBN/B2C2 /V/');
 
 describe('parsePbnCodes', () => {
@@ -71,9 +71,20 @@ describe('eligibility', () => {
 		expect(navCapability(dmeOnly, { acceptDmeDmeOnly: true }).rnav1).toBe(true);
 	});
 
-	it('asks when there is no PBN/ but GPS, or DME and inertial', () => {
+	it('asks when Item 10 has G but no R, whatever Item 18 says', () => {
 		expect(eligibility(needs('rnav-arrival'), navCapability(gpsNoPbn))).toBe('ask');
-		expect(eligibility(needs('rnav-arrival'), navCapability(dmeInertial))).toBe('ask');
+		const filedAnyway = plan('B738/M-SDGW/LB1', 'B738/L', 'PBN/D1 /V/');
+		expect(eligibility(needs('rnav-arrival'), navCapability(filedAnyway))).toBe('ask');
+	});
+
+	it('says no with R in Item 10 but no PBN/ in Item 18', () => {
+		const rNoCodes = plan('B738/M-SDGIRW/LB1', 'B738/L', 'DOF/261224 /V/');
+		expect(navCapability(rNoCodes).basis).toBe('pbn');
+		expect(eligibility(needs('rnav-arrival'), navCapability(rNoCodes))).toBe('no');
+	});
+
+	it("doesn't count DME with inertial, without G or R", () => {
+		expect(eligibility(needs('rnav-arrival'), navCapability(dmeInertial))).toBe('no');
 	});
 
 	it('says no to an aircraft with no area navigation, but still gives it plain routes', () => {
@@ -93,9 +104,8 @@ describe('eligibility', () => {
 		expect(eligibility(needs('rnav-arrival'), capability)).toBe('no');
 	});
 
-	it('falls back to the old FAA suffix when there is no equipment', () => {
-		expect(navCapability(plan('B738/L', 'B738/L', '/V/')).rnav1).toBe(true);
-		expect(navCapability(plan('C172/A', 'C172/A', '/V/')).areaNav).toBe(false);
+	it("treats a plan with only the old FAA suffix as not RNAV: there's no Item 10 to read", () => {
+		expect(navCapability(plan('B738/L', 'B738/L', '/V/')).rnav1).toBe(false);
 		expect(navCapability(plan('B738', '', '')).areaNav).toBe(false);
 	});
 });
