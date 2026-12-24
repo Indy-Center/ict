@@ -6,7 +6,12 @@ declare global {
 			session: SessionContext | null;
 		}
 		interface Platform {
-			env: { IDENTITY?: IdentityBinding; PUBLIC_IDENTITY_URL?: string };
+			env: {
+				IDENTITY?: IdentityBinding;
+				PUBLIC_IDENTITY_URL?: string;
+				/** `cms` reads routes from the CMS route API; unset serves invented samples. */
+				ROUTES_SOURCE?: string;
+			};
 			cf: CfProperties;
 			ctx: ExecutionContext;
 		}

@@ -18,13 +18,17 @@ Routing rules:
 
 - A lookup always ends in exactly one route, never a list to choose from.
 - `LowerAltitude` and `UpperAltitude` are a range: a route only applies if the flight's filed altitude falls between them.
-- RNAV routes depend on the flight plan. Check Item 18 first, then Item 10:
-  - Item 18 has a PBN D code (`D1`-`D4`): the aircraft can fly the RNAV route.
-  - Item 18 is filed without a D code: it can't, even if Item 10 has `G`.
-  - Item 18 is missing: use Item 10, where `G` means assume it can.
-- Route data comes only from the CMS API, which isn't built yet.
-- The user's `ADAR.xml` is an example of the structure only. Never use it, or values copied from it, in production, tests, fixtures or seed data, and never commit it. Until the API exists, use invented data.
-- Source fields: `ADARAutoRouteAlphas.RouteString`, `ADARDepartureList`, `ADARArrivalList`, and `ADARACClassCriteriaList` (`AircraftClassCriteriaID`, `AircraftClassCriteriaFac`).
+- The tool lives at `/routing`, the old tools.flyindycenter.com/routing path, so the wiki's links keep working. Flight plans come from the VATSIM data feed; there's no callsign lookup, only the watch list below.
+- RNAV routes depend on the flight plan, as `src/lib/routing/pbn.ts` decides. Check Item 18's `PBN/` first, then Item 10:
+  - `rnav-departure` and `rnav-arrival` need RNAV 1: `D1`, `D2`, `D4`, `O1` or `O2`. `D3` (DME/DME only) doesn't count, and RNAV 2 (`C` codes) isn't enough.
+  - `point-to-point` needs any area navigation, `C` codes included.
+  - `PBN/` is filed but doesn't meet the requirement: the aircraft can't, even if Item 10 has `G`.
+  - `PBN/` is missing: use Item 10, where `G`, or `D` with `I`, means it likely can, then the old FAA suffix. Then the conventional route is the default, and the RNAV route shows only once the controller says the pilot confirmed RNAV; with no conventional route, the RNAV one shows marked "only if the pilot confirms". A filed RNAV route isn't flagged for a reroute. Without RNAV equipment, RNAV routes are never offered.
+- `/routing` watches departures (prefiled, or connected under 50 knots) and lists only those needing something: a reroute (the filed route doesn't run through the route that applies) or an altitude wrong for the direction of flight. A flight no route fits isn't listed: there's nothing to amend it to. Which airports: those of the positions the signed-in member is controlling, from identity's `activeSession` (center: all of ZID; approach: its towers and the untowered fields beside them; others: their own airport), or all of ZID when they aren't controlling.
+- Several routes can fit. Prefer an event route inside its window, then ADAR and manual routes, then RMT, each by lowest `Order`; a remaining tie goes to the lowest id.
+- Route data comes only from the CMS API (live since 2026-12-24). `ROUTES_SOURCE=cms` in `wrangler.jsonc` reads it; without it the app serves invented sample routes.
+- The user's `ADAR.xml` is an example of the structure only. Never use it, or values copied from it, in production, tests, fixtures or seed data, and never commit it. Tests, fixtures and samples use invented data, never values copied from the CMS either.
+- Source fields: `ADARAutoRouteAlphas.RouteString`, `ADARDepartureList`, `ADARArrivalList`, and `ADARACClassCriteriaList` (`AircraftClassCriteriaID`, `AircraftClassCriteriaFac`). The CMS serves them as `GET /api/public/v1/routes` and `/aircraft-classes`; `src/lib/routing/types.ts` has the shape. A flight fits a class on its aircraft type or its airline (`carriers`).
 
 Stack, from the tech docs' default for an app with pages: SvelteKit on Cloudflare Workers with the upstream adapter, Svelte 5, Tailwind v4, Centerline, Node 22. `charts` is the repository to copy from.
 

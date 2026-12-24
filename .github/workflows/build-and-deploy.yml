@@ -6,7 +6,12 @@ on:
       - main
 
 jobs:
+  # The checks first; a failing check skips the deploy.
+  ci:
+    uses: ./.github/workflows/ci.yml
+
   build-and-deploy:
+    needs: ci
     runs-on: ubuntu-latest
     name: Build and Deploy
     steps:
