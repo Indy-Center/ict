@@ -52,17 +52,24 @@
 
 	const has = (flight: Flight, kind: IssueKind) => flight.issues.some((i) => i.kind === kind);
 
+	/**
+	 * The route a reroute row is asking for: the RNAV one once the pilot has confirmed it (or
+	 * when there's no other), otherwise the one that needs no confirming. Null for other rows.
+	 */
+	function rerouteTo(flight: Flight): string | null {
+		if (!has(flight, 'reroute')) return null;
+		const confirmed = confirmedRnav[flight.callsign] === true;
+		if (flight.rnavRoute && (confirmed || !flight.route)) return flight.rnavRoute.text;
+		return flight.route?.text ?? null;
+	}
+
 	/** What to do, in a few words, for the row's one line. */
 	function action(flight: Flight): string {
 		const parts: string[] = [];
-		if (has(flight, 'reroute')) {
-			const confirmed = confirmedRnav[flight.callsign] === true;
-			if (flight.rnavRoute && flight.route && confirmed) {
-				parts.push(`Amend route to ${flight.rnavRoute.text}`);
-			} else if (flight.route) parts.push(`Amend route to ${flight.route.text}`);
-			else if (flight.rnavRoute) {
-				parts.push(`Amend route to ${flight.rnavRoute.text} (if ${flight.rnavRoute.needs})`);
-			}
+		const target = rerouteTo(flight);
+		if (target) {
+			const onlyIf = !flight.route && flight.rnavRoute ? ` (if ${flight.rnavRoute.needs})` : '';
+			parts.push(`Amend route to ${target}${onlyIf}`);
 		}
 		if (has(flight, 'confirm-rnav') && flight.rnavRoute) {
 			const needs = flight.rnavRoute.needs;
@@ -125,8 +132,11 @@
 	{:else}
 		<ul class="divide-border divide-y">
 			{#each watch.flights as flight (flight.callsign)}
-				<li class="px-4">
+				{@const open = openRows[flight.callsign] ?? openAll}
+				{@const target = rerouteTo(flight)}
+				<li class="flex items-start gap-2 px-4">
 					<Disclosure
+						class="min-w-0 flex-1"
 						bind:open={
 							() => openRows[flight.callsign] ?? openAll,
 							(open) => (openRows[flight.callsign] = open)
@@ -242,6 +252,9 @@
 							</p>
 						</div>
 					</Disclosure>
+					{#if target && !open}
+						<CopyButton text={target} label="{flight.callsign}'s new route" class="shrink-0" />
+					{/if}
 				</li>
 			{/each}
 		</ul>
