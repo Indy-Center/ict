@@ -13,7 +13,8 @@
 		"enabled": true
 	},
 	"vars": {
-		"PUBLIC_IDENTITY_URL": "https://auth.flyindycenter.com"
+		"PUBLIC_IDENTITY_URL": "https://auth.flyindycenter.com",
+		"ROUTES_SOURCE": "cms"
 	},
 	"routes": [{ "pattern": "next.tools.flyindycenter.com", "custom_domain": true }],
 	"services": [{ "binding": "IDENTITY", "service": "identity" }]

@@ -1,0 +1,138 @@
+import type { AircraftClass, Route } from '$lib/routing/types';
+
+/*
+ * Invented routes, served until the CMS route API is live. Every fix, procedure, id and
+ * class code here is made up (fixes start SMP, procedures end in a digit) and none comes from
+ * real ADAR data: never fly them. The page says they're samples.
+ */
+
+export const SAMPLE_CLASSES: AircraftClass[] = [
+	{
+		code: 'SMPJET',
+		label: 'Jets (sample)',
+		types: ['A320', 'A321', 'B737', 'B738', 'B739', 'CRJ9', 'E175'],
+		carriers: []
+	},
+	{ code: 'SMPPROP', label: 'Props (sample)', types: ['C172', 'BE58', 'DH8D'], carriers: [] },
+	{ code: 'SMPAIR', label: '', types: [], carriers: ['DAL', 'SWA'] }
+];
+
+const always = { lowerAltitude: 0, upperAltitude: 99900 };
+
+export const SAMPLE_ROUTES: Route[] = [
+	{
+		id: 'SAMPLE-IND-ORD-1',
+		source: 'adar',
+		routeString: '..SMPAA..SMPAB.SMPAR1.',
+		departures: ['KIND'],
+		arrivals: ['KORD', 'KMDW'],
+		...always,
+		aircraftClasses: ['SMPJET'],
+		navRequirements: [{ criteria: 'rnav-arrival', priority: 1 }],
+		order: 1,
+		event: null
+	},
+	{
+		id: 'SAMPLE-IND-ORD-2',
+		source: 'adar',
+		routeString: '..SMPAA..SMPAC..SMPAD.SMPAC2.',
+		departures: ['KIND'],
+		arrivals: ['KORD', 'KMDW'],
+		...always,
+		aircraftClasses: [],
+		navRequirements: [],
+		order: 2,
+		event: null
+	},
+	{
+		id: 'SAMPLE-IND-ORD-3',
+		source: 'rmt',
+		routeString: '..SMPAE..SMPAD..',
+		departures: ['KIND'],
+		arrivals: ['KORD'],
+		lowerAltitude: 0,
+		upperAltitude: 17000,
+		aircraftClasses: ['SMPPROP'],
+		navRequirements: [],
+		order: 1,
+		event: null
+	},
+	{
+		id: 'SAMPLE-CMH-JFK-1',
+		source: 'adar',
+		routeString: '.SMPDP3.SMPBA..SMPBB..SMPBC.SMPBR4.',
+		departures: ['KCMH', 'KLCK'],
+		arrivals: ['KJFK'],
+		...always,
+		aircraftClasses: [],
+		navRequirements: [
+			{ criteria: 'rnav-departure', priority: 1 },
+			{ criteria: 'rnav-arrival', priority: 1 }
+		],
+		order: 1,
+		event: null
+	},
+	{
+		id: 'SAMPLE-CMH-JFK-2',
+		source: 'adar',
+		routeString: '..SMPBD..SMPBE..SMPBC..',
+		departures: ['KCMH', 'KLCK'],
+		arrivals: ['KJFK'],
+		...always,
+		aircraftClasses: ['SMPAIR'],
+		navRequirements: [],
+		order: 2,
+		event: null
+	},
+	{
+		id: 'SAMPLE-CMH-JFK-3',
+		source: 'adar',
+		routeString: '..SMPBF..SMPBG..SMPBC..',
+		departures: ['KCMH', 'KLCK'],
+		arrivals: ['KJFK'],
+		...always,
+		aircraftClasses: [],
+		navRequirements: [],
+		order: 3,
+		event: null
+	},
+	{
+		id: 'SAMPLE-CMH-JFK-EVENT',
+		source: 'manual',
+		routeString: '..SMPBH..SMPBC..',
+		departures: ['KCMH'],
+		arrivals: ['KJFK'],
+		...always,
+		aircraftClasses: [],
+		navRequirements: [],
+		order: null,
+		// Over, so it's listed and never picked: shows that event times are checked.
+		event: { name: 'Sample event', start: '2026-01-10T18:00:00Z', end: '2026-01-10T23:00:00Z' }
+	},
+	{
+		id: 'SAMPLE-SDF-ATL-HIGH',
+		source: 'adar',
+		routeString: '..SMPCA.SMPCB..SMPCR5.',
+		departures: ['KSDF'],
+		arrivals: ['KATL'],
+		lowerAltitude: 24000,
+		upperAltitude: 99900,
+		aircraftClasses: [],
+		navRequirements: [{ criteria: 'point-to-point', priority: 2 }],
+		order: 1,
+		event: null
+	},
+	{
+		id: 'SAMPLE-SDF-ATL-LOW',
+		source: 'adar',
+		routeString: '..SMPCC..SMPCD..',
+		departures: ['KSDF'],
+		arrivals: ['KATL'],
+		lowerAltitude: 0,
+		upperAltitude: 23000,
+		aircraftClasses: [],
+		navRequirements: [],
+		order: 1,
+		event: null
+	}
+];

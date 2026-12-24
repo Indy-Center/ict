@@ -18,7 +18,7 @@ describe('tools', () => {
 		expect(TOOLS.map((tool) => tool.href)).toEqual([
 			'https://strips.virtualnas.net/',
 			'https://tdls.virtualnas.net/',
-			'/routing',
+			'/route',
 			'https://charts.flyindycenter.com',
 			'https://airspace.virtualnas.net/',
 			'https://library.flyindycenter.com'

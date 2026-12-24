@@ -47,8 +47,8 @@ const controllerTools: readonly Tool[] = [
 	},
 	{
 		label: 'Routing',
-		href: '/routing',
-		description: 'Look up the route for a flight',
+		href: '/route',
+		description: 'Departures that need a reroute',
 		icon: mdiRoutes
 	},
 	{
