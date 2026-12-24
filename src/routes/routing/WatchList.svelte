@@ -28,8 +28,9 @@
 		onvolume?: (volume: Volume) => void;
 	} = $props();
 
-	const LABELS: Record<IssueKind, { text: string; variant: 'orange' }> = {
-		reroute: { text: 'Reroute', variant: 'orange' }
+	const LABELS: Record<IssueKind, { text: string; variant: 'orange' | 'yellow' }> = {
+		reroute: { text: 'Reroute', variant: 'orange' },
+		'confirm-rnav': { text: 'Confirm RNAV', variant: 'yellow' }
 	};
 
 	const NAV: Record<string, string> = {
@@ -62,6 +63,12 @@
 			else if (flight.rnavRoute) {
 				parts.push(`Amend route to ${flight.rnavRoute.text} (if ${flight.rnavRoute.needs})`);
 			}
+		}
+		if (has(flight, 'confirm-rnav') && flight.rnavRoute) {
+			const needs = flight.rnavRoute.needs;
+			if (confirmedRnav[flight.callsign]) parts.push(`${needs} confirmed: filed route is correct`);
+			else if (flight.route) parts.push(`Ask: ${needs}? If not, amend to ${flight.route.text}`);
+			else parts.push(`Ask: ${needs}? Filed route needs it`);
 		}
 		return parts.join(' · ');
 	}
@@ -181,6 +188,51 @@
 									</div>
 								{/if}
 							{/if}
+							{#if has(flight, 'confirm-rnav') && flight.rnavRoute}
+								{@const confirmed = confirmedRnav[flight.callsign] === true}
+								{@const needs = flight.rnavRoute.needs}
+								<div class="border-border rounded-lg border p-3">
+									{#if confirmed}
+										<p class="text-muted-foreground text-sm font-medium">{needs} confirmed</p>
+										<p class="mt-1 font-semibold">The filed route is correct. No amendment.</p>
+									{:else}
+										<p class="text-muted-foreground text-sm font-medium">Ask the pilot</p>
+										<p class="mt-1 font-semibold">Are you {needs} capable?</p>
+									{/if}
+									<p class="text-muted-foreground mt-2 text-sm">
+										Filed route ({needs}):
+										<span class="font-mono break-words">{flight.filedRoute}</span>
+									</p>
+									{#if !confirmed}
+										{#if flight.route}
+											<p class="text-muted-foreground mt-3 text-sm font-medium">
+												If not, amend the route to
+											</p>
+											<div class="mt-1 flex items-start gap-2">
+												<p class="min-w-0 flex-1 font-mono text-lg font-semibold break-words">
+													{flight.route.text}
+												</p>
+												<CopyButton
+													text={flight.route.text}
+													label="{flight.callsign}'s new route"
+												/>
+											</div>
+										{:else}
+											<p class="mt-2 text-sm">If not, no route fits; they keep the filed route.</p>
+										{/if}
+									{/if}
+									<Button
+										size="sm"
+										variant="secondary"
+										class="mt-3"
+										pressed={confirmed}
+										onclick={() => (confirmedRnav[flight.callsign] = !confirmed)}
+									>
+										Pilot confirms {needs}
+									</Button>
+								</div>
+							{/if}
+
 							<p class="text-muted-foreground text-sm">
 								<span class="font-mono">{flight.departure} → {flight.arrival}</span>
 								· <span class="font-mono">{flight.aircraftType || 'no type'}</span>

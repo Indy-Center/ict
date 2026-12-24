@@ -106,11 +106,52 @@ describe('RNAV the pilot has to confirm', () => {
 		expect(result.issues).toEqual([{ kind: 'reroute', summary: 'SMPCA SMPCB' }]);
 	});
 
-	it("doesn't push a GPS pilot off the RNAV route they filed", () => {
+	it('asks the controller to confirm RNAV when a GPS pilot filed the RNAV route', () => {
 		expect(
 			review({ aircraft: 'B738/M-SDGW/LB1', remarks: '/V/', route: 'SMPAA SMPAB SMPAR1' }, both)
 				.issues
+		).toEqual([{ kind: 'confirm-rnav', summary: 'SMPAA SMPAB SMPAR1' }]);
+	});
+
+	it("leaves alone a GPS pilot who filed the conventional route: it's valid without asking", () => {
+		expect(
+			review({ aircraft: 'B738/M-SDGW/LB1', remarks: '/V/', route: 'SMPCA SMPCB' }, both).issues
 		).toEqual([]);
+	});
+
+	describe('when the conventional route has the lower order', () => {
+		// Like KIND to KMDW: the RNAV route comes second on order alone.
+		const later = [
+			{ ...rnav, order: 7010 },
+			{ ...conventional, order: 7000 }
+		];
+
+		it('prefers the RNAV route for an aircraft that can fly it', () => {
+			const result = review({ route: 'SMPXX' }, later);
+			expect(result.route?.id).toBe('TEST-RNAV');
+			expect(result.issues).toEqual([{ kind: 'reroute', summary: 'SMPAA SMPAB SMPAR1' }]);
+		});
+
+		it('offers it, to confirm, to an aircraft that may fly it', () => {
+			const result = review({ aircraft: 'B738/M-SDGW/LB1', remarks: '/V/', route: 'SMPXX' }, later);
+			expect(result.route?.id).toBe('TEST-CONV');
+			expect(result.rnavRoute?.id).toBe('TEST-RNAV');
+		});
+
+		it('asks about the RNAV route a GPS pilot filed, rather than amending it away', () => {
+			const result = review(
+				{ aircraft: 'B738/M-VGDW/C', remarks: 'DOF/261224 /V/', route: 'SMPAA SMPAB SMPAR1' },
+				later
+			);
+			expect(result.issues).toEqual([{ kind: 'confirm-rnav', summary: 'SMPAA SMPAB SMPAR1' }]);
+			expect(result.route?.id).toBe('TEST-CONV');
+		});
+
+		it('still gives the conventional route to an aircraft that cannot fly RNAV', () => {
+			const dc6 = review({ aircraft: 'DC6/M-SDF/C', aircraft_faa: 'DC6/A', remarks: '/V/' }, later);
+			expect(dc6.route?.id).toBe('TEST-CONV');
+			expect(dc6.rnavRoute).toBeNull();
+		});
 	});
 
 	it('never offers RNAV to an aircraft with no RNAV equipment', () => {

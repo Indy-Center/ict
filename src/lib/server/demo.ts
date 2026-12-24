@@ -41,6 +41,16 @@ const DEMO_FEED = {
 				remarks: '/V/'
 			})
 		},
+		// G but no R, and filed the RNAV route: the controller asks rather than amends.
+		{
+			callsign: 'DEMO7',
+			groundspeed: 0,
+			flight_plan: plan({
+				aircraft: 'B738/M-VGDW/C',
+				remarks: 'DOF/261224 /V/',
+				route: 'SMPAA SMPAB SMPAR1'
+			})
+		},
 		// A DC-6, no RNAV equipment: never offered RNAV.
 		{
 			callsign: 'DEMO4',
