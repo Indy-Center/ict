@@ -1,9 +1,10 @@
-import type { AircraftClass, Cdr, Route } from '$lib/routing/types';
+import type { Adr, AircraftClass, Cdr, Route } from '$lib/routing/types';
 
 /*
- * Invented routes and CDRs, served when the app isn't reading the CMS. Every fix, procedure,
- * id, CDR code and class code here is made up (fixes start SMP, procedures end in a digit) and
- * none comes from real ADAR or FAA data: never fly them. The page says they're samples.
+ * Invented routes, CDRs and ADRs, served when the app isn't reading the CMS. Every fix,
+ * procedure, id, CDR code and class code here is made up (fixes start SMP, procedures end in a
+ * digit) and none comes from real ADAR, ADR or FAA data: never fly them. The page says they're
+ * samples.
  */
 
 export const SAMPLE_CDR_FILE = { uploadedAt: '2026-01-01T00:00:00Z' };
@@ -56,6 +57,60 @@ export const SAMPLE_CDRS: Cdr[] = [
 		coordinationRequired: false,
 		navEquipment: 2
 	}
+];
+
+/** From KIND, at any altitude, for any aircraft and through one fix, but for what's given. */
+function sampleAdr(
+	id: string,
+	order: number,
+	fix: string,
+	extra: Partial<Adr>,
+	kind: Adr['transitionFixes'][number]['kind'] = 'explicit'
+): Adr {
+	return {
+		id,
+		airports: ['KIND'],
+		lowerAltitude: 0,
+		upperAltitude: 99900,
+		aircraftClasses: [],
+		navRequirements: [],
+		order,
+		autoRouteLimit: null,
+		routeString: null,
+		silentRouteString: null,
+		clearanceText: null,
+		procedure: null,
+		contentCriteria: [],
+		transitionFixes: [{ fix, kind, index: null, procedure: null }],
+		crossingLines: [],
+		...extra
+	};
+}
+
+/** Tried for a pair no sample route serves, such as KIND to KMEM. */
+export const SAMPLE_ADRS: Adr[] = [
+	// One fix, by an RNAV procedure and by conventional fixes.
+	sampleAdr('SMPADR1', 1, 'SMPGA', {
+		routeString: '.SMPDP7.SMPGA..',
+		procedure: 'SMPDP7',
+		navRequirements: [{ criteria: 'rnav-departure', priority: 1 }]
+	}),
+	sampleAdr('SMPADR2', 2, 'SMPGA', { routeString: '..SMPGB..SMPGA..' }),
+	// The transition fix goes after the route string.
+	sampleAdr('SMPADR3', 3, 'SMPGD', { routeString: '..SMPGC..' }, 'append'),
+	// Alike but for the procedure, as for two runway configurations.
+	sampleAdr('SMPADR4', 4, 'SMPGF', {
+		routeString: '.SMPDP8.SMPGE..SMPGF..',
+		procedure: 'SMPDP8'
+	}),
+	sampleAdr('SMPADR5', 4, 'SMPGF', {
+		routeString: '.SMPDP9.SMPGE..SMPGF..',
+		procedure: 'SMPDP9'
+	}),
+	// Silent: ERAM's own track, through a fix-radial-distance point.
+	sampleAdr('SMPADR6', 5, 'SMPGH', { silentRouteString: '..SMPGH045012..SMPGH..' }),
+	// Parked: no flight's altitude is in the band.
+	sampleAdr('SMPADR7', 6, 'SMPGI', { routeString: '..SMPGJ..SMPGI..', upperAltitude: 1 })
 ];
 
 export const SAMPLE_CLASSES: AircraftClass[] = [

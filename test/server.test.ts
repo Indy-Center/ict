@@ -70,6 +70,7 @@ describe('routeData', () => {
 			if (url.includes('/routes')) return Response.json({ release: {}, routes: [] });
 			if (url.includes('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [] });
 			if (url.includes('/nav-criteria')) return Response.json({ release: {}, criteria: [] });
+			if (url.includes('/adrs')) return Response.json({ release: {}, adrs: [] });
 			return Response.json([]);
 		});
 		const data = await routeData(fetcher as never, 'cms', 'KAAA', 'KBBB');
@@ -79,6 +80,7 @@ describe('routeData', () => {
 			cdrs: [],
 			cdrFile: { uploadedAt: null },
 			navCriteria: DEFAULT_NAV_CRITERIA,
+			adrs: [],
 			sample: false
 		});
 		expect(fetcher).toHaveBeenCalledWith(
@@ -98,15 +100,20 @@ describe('routeData', () => {
 		vi.resetModules();
 		const fresh = await import('../src/lib/server/routes-api');
 		return fresh.routeData(
-			(async (url: string) =>
-				url.endsWith('/nav-criteria') ? criteriaAnswer(url) : answer(url)) as typeof fetch,
+			(async (url: string) => {
+				if (url.endsWith('/nav-criteria')) return criteriaAnswer(url);
+				return url.endsWith('/adrs') ? adrAnswer() : answer(url);
+			}) as typeof fetch,
 			'cms'
 		);
 	}
 	/** What `freshRead`'s CMS says for the criteria: none uploaded, unless a test sets it. */
 	let criteriaAnswer: (url: string) => Response;
+	/** The same, for the ADRs. */
+	let adrAnswer: () => Response;
 	beforeEach(() => {
 		criteriaAnswer = () => Response.json({ release: {}, criteria: [] });
+		adrAnswer = () => Response.json({ release: {}, adrs: [] });
 	});
 	const served = { id: 'SMP-1' };
 	const invented = { code: 'SMPAAAA1' };
@@ -171,6 +178,40 @@ describe('routeData', () => {
 			return Response.json([]);
 		});
 		expect(data.navCriteria).toEqual(DEFAULT_NAV_CRITERIA);
+		expect(data.routes).toEqual([served]);
+		expect(data.cdrs).toEqual([invented]);
+		expect(error).toHaveBeenCalledOnce();
+		error.mockRestore();
+	});
+
+	it('serves invented ADRs with the sample routes, for a pair no route serves', async () => {
+		const { adrs, routes } = await routeData(vi.fn(), undefined);
+		expect(adrs.length).toBeGreaterThan(0);
+		expect(adrs.every((adr) => adr.airports.includes('KIND'))).toBe(true);
+		expect(routes.some((r) => r.departures.includes('KIND') && r.arrivals.includes('KMEM'))).toBe(
+			false
+		);
+	});
+
+	it('reads the ADRs from the CMS', async () => {
+		adrAnswer = () => Response.json({ release: {}, adrs: [{ id: 'SMPADR9' }] });
+		const data = await freshRead((url) => Response.json(url.endsWith('/routes') ? {} : []));
+		expect(data.adrs).toEqual([{ id: 'SMPADR9' }]);
+	});
+
+	it.each([
+		['fails', () => new Response('down', { status: 500 })],
+		["isn't an ADR list", () => Response.json([])]
+	])('carries on with no ADRs when their read %s, and logs it', async (_, answer) => {
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		adrAnswer = answer;
+		const data = await freshRead((url) => {
+			if (url.endsWith('/routes')) return Response.json({ routes: [served] });
+			if (url.endsWith('/cdrs'))
+				return Response.json({ file: { uploadedAt: null }, cdrs: [invented] });
+			return Response.json([]);
+		});
+		expect(data.adrs).toEqual([]);
 		expect(data.routes).toEqual([served]);
 		expect(data.cdrs).toEqual([invented]);
 		expect(error).toHaveBeenCalledOnce();
@@ -372,6 +413,7 @@ describe('watch', () => {
 		const cms = (async (url: string) => {
 			if (url.includes('vatsim')) return Response.json({ pilots, prefiles: [] });
 			if (url.endsWith('/nav-criteria')) return Response.json({ release: {}, criteria: [] });
+			if (url.endsWith('/adrs')) return Response.json({ release: {}, adrs: [] });
 			if (url.endsWith('/routes')) return Response.json({ routes: [served] });
 			if (url.endsWith('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [cdr] });
 			return Response.json(url.endsWith('/positions') ? positions : []);
@@ -410,6 +452,7 @@ describe('watch', () => {
 		const cms = (async (url: string) => {
 			if (url.includes('vatsim')) return Response.json({ pilots, prefiles: [] });
 			if (url.endsWith('/nav-criteria')) return criteria();
+			if (url.endsWith('/adrs')) return Response.json({ release: {}, adrs: [] });
 			if (url.endsWith('/routes')) return Response.json({ routes });
 			if (url.endsWith('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [] });
 			return Response.json(url.endsWith('/positions') ? positions : []);

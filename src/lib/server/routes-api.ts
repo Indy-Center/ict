@@ -1,8 +1,14 @@
 import type { Facility } from '$lib/routing/coverage';
 import { DEFAULT_NAV_CRITERIA, type NavCriteria } from '$lib/routing/pbn';
-import type { AircraftClass, Cdr, Route } from '$lib/routing/types';
+import type { Adr, AircraftClass, Cdr, Route } from '$lib/routing/types';
 import { cached } from './cache';
-import { SAMPLE_CDR_FILE, SAMPLE_CDRS, SAMPLE_CLASSES, SAMPLE_ROUTES } from './sample-routes';
+import {
+	SAMPLE_ADRS,
+	SAMPLE_CDR_FILE,
+	SAMPLE_CDRS,
+	SAMPLE_CLASSES,
+	SAMPLE_ROUTES
+} from './sample-routes';
 
 const CMS = 'https://cms.flyindycenter.com/api/public/v1';
 
@@ -13,6 +19,7 @@ const classCache = cached<AircraftClass[]>(FIVE_MINUTES);
 const facilityCache = cached<Facility[]>(FIVE_MINUTES);
 const cdrCache = cached<CdrData>(FIVE_MINUTES);
 const criteriaCache = cached<NavCriteria[]>(FIVE_MINUTES);
+const adrCache = cached<Adr[]>(FIVE_MINUTES);
 
 type CdrData = {
 	/** When the FAA's file was last uploaded to the CMS; null before that, or when unread. */
@@ -27,6 +34,8 @@ export type RouteData = {
 	cdrFile: CdrData['file'];
 	/** What each criteria a route names asks of a flight plan (ict 0017). */
 	navCriteria: NavCriteria[];
+	/** Every ADR, whatever the pair asked for: they have no arrival. */
+	adrs: Adr[];
 	/** True while the routes are invented, because the app isn't reading the CMS. */
 	sample: boolean;
 };
@@ -83,8 +92,20 @@ async function navCriteria(fetcher: typeof fetch): Promise<NavCriteria[]> {
 	return [...served, ...DEFAULT_NAV_CRITERIA.filter(({ criteria }) => !names.has(criteria))];
 }
 
+function adrData(fetcher: typeof fetch): Promise<Adr[]> {
+	return optional<Adr[]>(
+		'ADRs',
+		[],
+		adrCache('all', async () => {
+			const body = await getJson<{ adrs: Adr[] }>(fetcher, `${CMS}/adrs`);
+			if (!Array.isArray(body.adrs)) throw new Error('CMS sent no ADR list');
+			return body.adrs;
+		})
+	);
+}
+
 /**
- * Routes, CDRs, the navigation criteria and every aircraft class. Routes and CDRs are those for
+ * Routes, CDRs, ADRs, the navigation criteria and every aircraft class. Routes and CDRs are those for
  * one airport pair, or with no pair all of them.
  * `ROUTES_SOURCE=cms` reads the CMS; anything else serves the invented sample data.
  */
@@ -111,19 +132,21 @@ export async function routeData(
 			cdrs: SAMPLE_CDRS.filter(cdrPair),
 			cdrFile: SAMPLE_CDR_FILE,
 			navCriteria: DEFAULT_NAV_CRITERIA,
+			adrs: SAMPLE_ADRS,
 			sample: true
 		};
 	}
 
 	const query = departure && arrival ? `?${new URLSearchParams({ departure, arrival })}` : '';
-	const [routes, all, coded, criteria] = await Promise.all([
+	const [routes, all, coded, criteria, adrs] = await Promise.all([
 		routeCache(query || 'all', async () => {
 			const body = await getJson<{ routes: Route[] }>(fetcher, `${CMS}/routes${query}`);
 			return body.routes;
 		}),
 		classes(fetcher),
 		cdrData(fetcher),
-		navCriteria(fetcher)
+		navCriteria(fetcher),
+		adrData(fetcher)
 	]);
 	return {
 		routes,
@@ -131,6 +154,7 @@ export async function routeData(
 		cdrs: coded.cdrs.filter(cdrPair),
 		cdrFile: coded.file,
 		navCriteria: criteria,
+		adrs,
 		sample: false
 	};
 }
