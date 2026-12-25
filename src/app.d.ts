@@ -4,6 +4,8 @@ declare global {
 	namespace App {
 		interface Locals {
 			session: SessionContext | null;
+			/** Identity couldn't be asked, so `session` is null without the member being signed out. */
+			sessionFailed?: boolean;
 		}
 		interface Platform {
 			env: {

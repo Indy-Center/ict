@@ -1,3 +1,4 @@
+import type { SessionContext } from '@indy-center/identity';
 import { watch, type Watch } from './watch';
 
 /*
@@ -82,10 +83,39 @@ const DEMO_FEED = {
 	]
 };
 
-export function demoWatch(fetcher: typeof fetch): Promise<Watch> {
-	const demoFetch = ((input: RequestInfo | URL, init?: RequestInit) =>
-		String(input).includes('data.vatsim.net')
-			? Promise.resolve(Response.json(DEMO_FEED))
-			: fetcher(input, init)) as typeof fetch;
-	return watch(demoFetch, undefined, null, new Date(), 'demo');
+/** An invented controller on one position, in vNAS's shape. */
+const controller = (cid: string, callsign: string) => ({
+	artccId: 'ZID',
+	isActive: true,
+	isObserver: false,
+	primaryPositionId: 'demo',
+	vatsimData: { cid, callsign },
+	positions: [
+		{
+			positionId: 'demo',
+			facilityId: /_(CTR|TMU)$/.test(callsign) ? 'ZID' : callsign.split('_')[0],
+			defaultCallsign: callsign,
+			isActive: true
+		}
+	]
+});
+
+/**
+ * As this position sees it, with IND's tower online: traffic management, which sees everything,
+ * when none is named, and `none` for a member who isn't on a position.
+ */
+export function demoWatch(fetcher: typeof fetch, callsign = ''): Promise<Watch> {
+	const now = new Date();
+	const demoFetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+		const url = String(input);
+		if (url.includes('data.vatsim.net')) return Promise.resolve(Response.json(DEMO_FEED));
+		if (url.includes('vnas.vatsim.net')) {
+			const controllers = [controller('2', 'IND_TWR')];
+			return Promise.resolve(Response.json({ updatedAt: now.toISOString(), controllers }));
+		}
+		return fetcher(input, init);
+	}) as typeof fetch;
+	const activeSession =
+		callsign === 'none' ? null : controller('1', callsign.toUpperCase() || 'ZID_TMU');
+	return watch(demoFetch, undefined, { activeSession } as unknown as SessionContext, now, 'demo');
 }

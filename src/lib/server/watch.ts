@@ -1,10 +1,19 @@
-import type { SessionContext } from '@indy-center/identity';
-import { buildCoverage, coveredAirports, type WorkedPosition } from '$lib/routing/coverage';
+import type { OnlineController, SessionContext } from '@indy-center/identity';
+import {
+	ARTCC,
+	buildCoverage,
+	coveredAirports,
+	isRamp,
+	levelOf,
+	staffedBelow,
+	type Staffing
+} from '$lib/routing/coverage';
 import { toFlight } from '$lib/routing/flight';
 import { navCapability } from '$lib/routing/pbn';
 import { reviewFlight, type Issue, type Review } from '$lib/routing/review';
 import { facilities, routeData } from './routes-api';
 import { readFeed } from './vatsim';
+import { readControllers } from './vnas';
 
 /** Faster than this on the ground means the flight is moving: it's past clearance. */
 const TAXI_SPEED = 50;
@@ -28,27 +37,76 @@ export type WatchedFlight = {
 };
 
 export type Watch = {
-	/** Whose airports: the controller's, or all of Indy Center when they aren't controlling. */
-	scope: { kind: 'session'; callsigns: string[]; airports: string[] } | { kind: 'all' };
+	/**
+	 * Whose airports. `session`: a cab's or TRACON's own. `all`: a center's, all of Indy Center.
+	 * `pick`: a position that's no cab, TRACON or center (traffic management), so the page lets
+	 * them choose. `offline`: the member isn't on a position, so there's nothing to show.
+	 * `unused`: a ramp, or a position outside Indy Center, which has no use for the tool.
+	 *
+	 * `staffed` are the airports among them staffed at a level below. `flights` has their flights
+	 * too: the page leaves them out unless the member asks to see them.
+	 */
+	scope:
+		| {
+				kind: 'session';
+				level: 'cab' | 'tracon';
+				callsigns: string[];
+				airports: string[];
+				staffed: string[];
+		  }
+		| { kind: 'all'; staffed: string[] }
+		| { kind: 'pick'; airports: string[] }
+		| { kind: 'unused'; reason: 'ramp' | 'outside'; callsign: string }
+		| { kind: 'offline' };
 	flights: WatchedFlight[];
 };
 
-/** What identity says the member is working, empty when they aren't controlling. */
-export function workedPositions(session: SessionContext | null): WorkedPosition[] {
-	const active = session?.activeSession;
-	if (!active || active.isObserver) return [];
+/**
+ * What a controller is working, null when they aren't on a position. An observer's is the
+ * position they opened to observe, which vNAS lists as theirs but not active.
+ */
+export function staffing(active: OnlineController | null | undefined): Staffing | null {
+	if (!active) return null;
 	const working = active.positions.filter((p) => p.isActive);
-	const positions = working.length
-		? working
-		: active.positions.filter((p) => p.positionId === active.primaryPositionId);
-	return positions.map((p) => ({
-		facilityId: p.facilityId,
-		positionType: p.positionType ?? '',
-		callsign: p.callsign ?? p.defaultCallsign ?? ''
-	}));
+	const signedOn = active.positions.find((p) => p.positionId === active.primaryPositionId);
+	const main = signedOn ?? working[0];
+	if (!main) return null;
+	const primary = toWorked(main);
+	const positions = working.length ? working.map(toWorked) : [primary];
+	return { level: levelOf(primary), primary, positions };
 }
 
-/** Departures from the covered airports that need a reroute. */
+function toWorked(position: OnlineController['positions'][number]) {
+	return {
+		facilityId: position.facilityId,
+		callsign: position.callsign ?? position.defaultCallsign ?? ''
+	};
+}
+
+/**
+ * Everyone else controlling in Indy Center. Nobody when vNAS can't say: a flight listed for two
+ * controllers is better than one listed for neither.
+ */
+async function othersOnline(
+	fetcher: typeof fetch,
+	self: OnlineController,
+	now: Date,
+	feedKey?: string
+): Promise<Staffing[]> {
+	try {
+		const online = await readControllers(fetcher, now, feedKey);
+		return online
+			.filter((c) => c.isActive && !c.isObserver)
+			.filter((c) => String(c.vatsimData.cid) !== String(self.vatsimData.cid))
+			.map(staffing)
+			.filter((s) => s !== null);
+	} catch (error) {
+		console.error('vNAS controllers unavailable', error);
+		return [];
+	}
+}
+
+/** Departures from the member's airports that need a reroute. */
 export async function watch(
 	fetcher: typeof fetch,
 	source: string | undefined,
@@ -56,18 +114,30 @@ export async function watch(
 	now: Date,
 	feedKey?: string
 ): Promise<Watch> {
-	const [feed, data, tree] = await Promise.all([
+	const self = session?.activeSession;
+	const worked = staffing(self);
+	if (!self || !worked) return { scope: { kind: 'offline' }, flights: [] };
+	const outside = self.artccId !== ARTCC;
+	if (outside || isRamp(worked.primary)) {
+		const { callsign } = worked.primary;
+		const reason = outside ? 'outside' : 'ramp';
+		return { scope: { kind: 'unused', reason, callsign }, flights: [] };
+	}
+	const [feed, data, tree, online] = await Promise.all([
 		readFeed(fetcher, feedKey),
 		routeData(fetcher, source),
-		facilities(fetcher)
+		facilities(fetcher),
+		othersOnline(fetcher, self, now, feedKey)
 	]);
 	const coverage = buildCoverage(
 		tree,
 		data.routes.map((route) => route.departures)
 	);
-	const worked = workedPositions(session);
-	const covered = worked.length ? coveredAirports(worked, coverage) : null;
-	const watched = covered ?? coverage.all;
+	const { level, positions } = worked;
+	const covered = coveredAirports(positions, coverage);
+	const below = staffedBelow(level, online, coverage);
+	const watched = level && covered ? covered : coverage.all;
+	const staffed = [...below].filter((airport) => watched.has(airport)).sort();
 
 	const flights: WatchedFlight[] = [];
 	for (const entry of feed.values()) {
@@ -109,13 +179,15 @@ export async function watch(
 
 	flights.sort((a, b) => (a.callsign < b.callsign ? -1 : a.callsign > b.callsign ? 1 : 0));
 	return {
-		scope: covered
-			? {
-					kind: 'session',
-					callsigns: worked.map((p) => p.callsign).filter(Boolean),
-					airports: [...covered].sort()
-				}
-			: { kind: 'all' },
+		scope: scopeOf(),
 		flights
 	};
+
+	function scopeOf(): Watch['scope'] {
+		const airports = [...watched].sort();
+		if (!level) return { kind: 'pick', airports };
+		if (level === 'center' || !covered) return { kind: 'all', staffed };
+		const callsigns = positions.map((p) => p.callsign).filter(Boolean);
+		return { kind: 'session', level, callsigns, airports, staffed };
+	}
 }

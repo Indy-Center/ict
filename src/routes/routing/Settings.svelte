@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Field, Icon, Panel } from '@indy-center/centerline-svelte';
+	import { Button, Field, FilterChip, Icon, Panel, Switch } from '@indy-center/centerline-svelte';
 	import { mdiCogOutline } from '@mdi/js';
 	import { DEFAULT_VOLUME, type Volume } from '$lib/routing/alerts';
 
@@ -9,10 +9,23 @@
 	 */
 	let {
 		volume = $bindable<Volume>(DEFAULT_VOLUME),
-		onvolume
+		onvolume,
+		airports,
+		hidden = [],
+		onhidden,
+		below,
+		onbelow
 	}: {
 		volume?: Volume;
 		onvolume?: (volume: Volume) => void;
+		/** Departure airports to pick from; left out when the member's position decides them. */
+		airports?: string[];
+		/** The airports turned off. */
+		hidden?: string[];
+		onhidden?: (codes: string[]) => void;
+		/** Whether airports staffed below show too; left out when nothing is below the member. */
+		below?: boolean;
+		onbelow?: (on: boolean) => void;
 	} = $props();
 </script>
 
@@ -42,4 +55,38 @@
 			</span>
 		{/snippet}
 	</Field>
+	{#if below !== undefined}
+		<Switch
+			label="Show staffed positions below"
+			class="mt-6"
+			bind:checked={() => below, (on) => onbelow?.(on)}
+		>
+			Also list flights the positions below you are handling.
+		</Switch>
+	{/if}
+	{#if airports}
+		<div role="group" aria-labelledby="airports-label" class="mt-6">
+			<p id="airports-label" class="text-foreground-soft mb-2 text-sm font-medium">
+				Departure airports
+			</p>
+			<div class="mb-3 flex gap-2">
+				<Button size="sm" variant="secondary" onclick={() => onhidden?.([])}>Show all</Button>
+				<Button size="sm" variant="secondary" onclick={() => onhidden?.([...airports])}>
+					Hide all
+				</Button>
+			</div>
+			<div class="flex flex-wrap gap-2">
+				{#each airports as code (code)}
+					<FilterChip
+						bind:pressed={
+							() => !hidden.includes(code),
+							(on) => onhidden?.(on ? hidden.filter((c) => c !== code) : [...hidden, code])
+						}
+					>
+						{code}
+					</FilterChip>
+				{/each}
+			</div>
+		</div>
+	{/if}
 </Panel>

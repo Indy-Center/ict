@@ -17,11 +17,14 @@
 
 	let {
 		watch,
-		openAll = false
+		openAll = false,
+		hidden = []
 	}: {
 		watch: Watch;
 		/** Every row open from the start (the dev demo's `&open`). */
 		openAll?: boolean;
+		/** Airports whose flights are left out: turned off, or staffed below the member. */
+		hidden?: string[];
 	} = $props();
 
 	const LABELS: Record<IssueKind, { text: string; variant: 'orange' | 'yellow' }> = {
@@ -82,6 +85,20 @@
 	}
 
 	const count = $derived(watch.flights.length);
+	/** The airports watched, where the member doesn't have all of Indy Center. */
+	const airports = $derived(
+		watch.scope.kind === 'session' || watch.scope.kind === 'pick'
+			? watch.scope.airports.filter((code) => !hidden.includes(code))
+			: null
+	);
+	const why = $derived.by(() => {
+		if (airports?.length !== 0) {
+			return 'Every departure you watch has filed the route that applies to it.';
+		}
+		return watch.scope.kind === 'pick'
+			? 'Every departure airport is turned off in Settings.'
+			: 'Every airport you cover is staffed below you. Settings can show their flights too.';
+	});
 </script>
 
 <!--
@@ -121,15 +138,15 @@
 <Panel title="Needs attention ({count})" level={2} flush>
 	{#snippet icon()}<Icon path={mdiAirplaneAlert} />{/snippet}
 	<!--
-		The departure airports watched, when the member is controlling below center. A center
-		position, or not controlling, watches all of Indy Center: no chips.
+		The departure airports watched, when the member is controlling below center. Center has all
+		of Indy Center, and everyone else picks theirs in Settings: no chips.
 	-->
-	{#if watch.scope.kind === 'session'}
+	{#if watch.scope.kind === 'session' && airports?.length}
 		<ul
 			class="border-border flex flex-wrap gap-2 border-b px-4 py-3"
 			aria-label="Departure airports watched"
 		>
-			{#each watch.scope.airports as airport (airport)}
+			{#each airports as airport (airport)}
 				<li><Chip>{airport}</Chip></li>
 			{/each}
 		</ul>
@@ -137,7 +154,7 @@
 
 	{#if count === 0}
 		<EmptyState title="Nothing needs attention" level={3} class="py-8">
-			Every departure has filed the route that applies to it.
+			{why}
 		</EmptyState>
 	{:else}
 		<ul class="divide-border divide-y">
