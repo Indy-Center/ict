@@ -1,4 +1,5 @@
 import type { Facility } from '$lib/routing/coverage';
+import { DEFAULT_NAV_CRITERIA, type NavCriteria } from '$lib/routing/pbn';
 import type { AircraftClass, Cdr, Route } from '$lib/routing/types';
 import { cached } from './cache';
 import { SAMPLE_CDR_FILE, SAMPLE_CDRS, SAMPLE_CLASSES, SAMPLE_ROUTES } from './sample-routes';
@@ -11,6 +12,7 @@ const routeCache = cached<Route[]>(FIVE_MINUTES);
 const classCache = cached<AircraftClass[]>(FIVE_MINUTES);
 const facilityCache = cached<Facility[]>(FIVE_MINUTES);
 const cdrCache = cached<CdrData>(FIVE_MINUTES);
+const criteriaCache = cached<NavCriteria[]>(FIVE_MINUTES);
 
 type CdrData = {
 	/** When the FAA's file was last uploaded to the CMS; null before that, or when unread. */
@@ -23,6 +25,8 @@ export type RouteData = {
 	classes: AircraftClass[];
 	cdrs: Cdr[];
 	cdrFile: CdrData['file'];
+	/** What each criteria a route names asks of a flight plan (ict 0017). */
+	navCriteria: NavCriteria[];
 	/** True while the routes are invented, because the app isn't reading the CMS. */
 	sample: boolean;
 };
@@ -64,8 +68,24 @@ function cdrData(fetcher: typeof fetch): Promise<CdrData> {
 	);
 }
 
+/** The served criteria, with the built-in copy of any the CMS doesn't serve (ict 0017). */
+async function navCriteria(fetcher: typeof fetch): Promise<NavCriteria[]> {
+	const served = await optional<NavCriteria[]>(
+		'Navigation criteria',
+		[],
+		criteriaCache('all', async () => {
+			const body = await getJson<{ criteria: NavCriteria[] }>(fetcher, `${CMS}/nav-criteria`);
+			if (!Array.isArray(body.criteria)) throw new Error('CMS sent no criteria list');
+			return body.criteria;
+		})
+	);
+	const names = new Set(served.map(({ criteria }) => criteria));
+	return [...served, ...DEFAULT_NAV_CRITERIA.filter(({ criteria }) => !names.has(criteria))];
+}
+
 /**
- * Routes, CDRs and every aircraft class: for one airport pair, or with no pair all of them.
+ * Routes, CDRs, the navigation criteria and every aircraft class. Routes and CDRs are those for
+ * one airport pair, or with no pair all of them.
  * `ROUTES_SOURCE=cms` reads the CMS; anything else serves the invented sample data.
  */
 export async function routeData(
@@ -90,24 +110,27 @@ export async function routeData(
 			classes: SAMPLE_CLASSES,
 			cdrs: SAMPLE_CDRS.filter(cdrPair),
 			cdrFile: SAMPLE_CDR_FILE,
+			navCriteria: DEFAULT_NAV_CRITERIA,
 			sample: true
 		};
 	}
 
 	const query = departure && arrival ? `?${new URLSearchParams({ departure, arrival })}` : '';
-	const [routes, all, coded] = await Promise.all([
+	const [routes, all, coded, criteria] = await Promise.all([
 		routeCache(query || 'all', async () => {
 			const body = await getJson<{ routes: Route[] }>(fetcher, `${CMS}/routes${query}`);
 			return body.routes;
 		}),
 		classes(fetcher),
-		cdrData(fetcher)
+		cdrData(fetcher),
+		navCriteria(fetcher)
 	]);
 	return {
 		routes,
 		classes: all,
 		cdrs: coded.cdrs.filter(cdrPair),
 		cdrFile: coded.file,
+		navCriteria: criteria,
 		sample: false
 	};
 }

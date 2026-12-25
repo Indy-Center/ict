@@ -11,13 +11,7 @@ import {
 import { routeCandidates } from '$lib/routing/candidate';
 import { cdrCandidates } from '$lib/routing/cdr';
 import { toFlight } from '$lib/routing/flight';
-import {
-	DEFAULT_NAV_CRITERIA,
-	judge,
-	type NavCriteria,
-	type NavFlightPlan,
-	type NavState
-} from '$lib/routing/pbn';
+import { judge, type NavCriteria, type NavFlightPlan, type NavState } from '$lib/routing/pbn';
 import { settle, type Settlement } from '$lib/routing/settle';
 import { facilities, routeData } from './routes-api';
 import { readFeed } from './vatsim';
@@ -170,7 +164,7 @@ export async function watch(
 			aircraftType: plan.aircraft_short?.toUpperCase() ?? '',
 			filedRoute: plan.route.trim(),
 			status: entry.groundspeed === null ? ('prefile' as const) : ('ground' as const),
-			navBasis: navBasis(plan, DEFAULT_NAV_CRITERIA)
+			navBasis: navBasis(plan, data.navCriteria)
 		};
 
 		const made = toFlight(entry.callsign, plan);
@@ -182,7 +176,7 @@ export async function watch(
 		// An event route that applies wins over everything, so no CDR is recognised (ict 0006).
 		const event = routes.some((candidate) => candidate.source === 'event');
 		const candidates = [...routes, ...(event ? [] : cdrCandidates(flight, data.cdrs))];
-		const settlement = settle(flight, candidates, DEFAULT_NAV_CRITERIA);
+		const settlement = settle(flight, candidates, data.navCriteria);
 		if (settlement.kind === 'valid') continue;
 		flights.push({
 			...base,

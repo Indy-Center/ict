@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_NAV_CRITERIA, type NavCriteria } from '../src/lib/routing/pbn';
 import { cached } from '../src/lib/server/cache';
 import { demoWatch } from '../src/lib/server/demo';
 import { routeData } from '../src/lib/server/routes-api';
@@ -67,6 +68,7 @@ describe('routeData', () => {
 		const fetcher = vi.fn(async (url: string) => {
 			if (url.includes('/routes')) return Response.json({ release: {}, routes: [] });
 			if (url.includes('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [] });
+			if (url.includes('/nav-criteria')) return Response.json({ release: {}, criteria: [] });
 			return Response.json([]);
 		});
 		const data = await routeData(fetcher as never, 'cms', 'KAAA', 'KBBB');
@@ -75,6 +77,7 @@ describe('routeData', () => {
 			classes: [],
 			cdrs: [],
 			cdrFile: { uploadedAt: null },
+			navCriteria: DEFAULT_NAV_CRITERIA,
 			sample: false
 		});
 		expect(fetcher).toHaveBeenCalledWith(
@@ -93,8 +96,17 @@ describe('routeData', () => {
 	async function freshRead(answer: (url: string) => Response) {
 		vi.resetModules();
 		const fresh = await import('../src/lib/server/routes-api');
-		return fresh.routeData((async (url: string) => answer(url)) as typeof fetch, 'cms');
+		return fresh.routeData(
+			(async (url: string) =>
+				url.endsWith('/nav-criteria') ? criteriaAnswer(url) : answer(url)) as typeof fetch,
+			'cms'
+		);
 	}
+	/** What `freshRead`'s CMS says for the criteria: none uploaded, unless a test sets it. */
+	let criteriaAnswer: (url: string) => Response;
+	beforeEach(() => {
+		criteriaAnswer = () => Response.json({ release: {}, criteria: [] });
+	});
 	const served = { id: 'SMP-1' };
 	const invented = { code: 'SMPAAAA1' };
 
@@ -132,7 +144,51 @@ describe('routeData', () => {
 		expect(data.cdrs).toEqual([]);
 		error.mockRestore();
 	});
+
+	it('uses the served criteria as they are, with the default for a name not served', async () => {
+		const departure = criteriaNamed('rnav-departure', { equipmentAnyOf: ['Z'] });
+		const other = criteriaNamed('smp-rule', { surveillanceAnyOf: ['SMPSMP'] });
+		criteriaAnswer = () => Response.json({ release: {}, criteria: [departure, other] });
+		const data = await freshRead((url) => Response.json(url.endsWith('/routes') ? {} : []));
+		expect(data.navCriteria).toEqual([
+			departure,
+			other,
+			...DEFAULT_NAV_CRITERIA.filter((c) => c.criteria !== 'rnav-departure')
+		]);
+	});
+
+	it.each([
+		['fails', () => new Response('down', { status: 500 })],
+		["isn't a criteria list", () => Response.json([])]
+	])('uses the default criteria when their read %s, and logs it', async (_, answer) => {
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		criteriaAnswer = answer;
+		const data = await freshRead((url) => {
+			if (url.endsWith('/routes')) return Response.json({ routes: [served] });
+			if (url.endsWith('/cdrs'))
+				return Response.json({ file: { uploadedAt: null }, cdrs: [invented] });
+			return Response.json([]);
+		});
+		expect(data.navCriteria).toEqual(DEFAULT_NAV_CRITERIA);
+		expect(data.routes).toEqual([served]);
+		expect(data.cdrs).toEqual([invented]);
+		expect(error).toHaveBeenCalledOnce();
+		error.mockRestore();
+	});
 });
+
+/** An invented criteria in the CMS's shape, asking for nothing but what a test gives it. */
+function criteriaNamed(criteria: string, extra: Partial<NavCriteria> = {}): NavCriteria {
+	return {
+		criteria,
+		equipmentAnyOf: [],
+		equipmentAllOf: [],
+		surveillanceAnyOf: [],
+		qualificationJoin: 'all',
+		qualifications: [],
+		...extra
+	};
+}
 
 describe('watch', () => {
 	// Invented flights at real ZID airports, against the sample routes (KIND to KORD).
@@ -265,6 +321,7 @@ describe('watch', () => {
 		const pilots = [{ callsign: 'TST1', flight_plan: plan({ route: 'SMPFA' }), groundspeed: 0 }];
 		const cms = (async (url: string) => {
 			if (url.includes('vatsim')) return Response.json({ pilots, prefiles: [] });
+			if (url.endsWith('/nav-criteria')) return Response.json({ release: {}, criteria: [] });
 			if (url.endsWith('/routes')) return Response.json({ routes: [served] });
 			if (url.endsWith('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [cdr] });
 			return Response.json(url.endsWith('/positions') ? positions : []);
@@ -278,6 +335,70 @@ describe('watch', () => {
 			filed: null,
 			route: { id: 'SMP-EVENT' }
 		});
+	});
+
+	/** One flight's listing against a CMS with one RNAV arrival route and these criteria. */
+	async function judgedBy(criteria: () => Response, extra: object) {
+		const route = (id: string, routeString: string, navRequirements: object[]) => ({
+			id,
+			source: 'manual',
+			routeString,
+			departures: ['KIND'],
+			arrivals: ['KORD'],
+			lowerAltitude: 0,
+			upperAltitude: 99900,
+			aircraftClasses: [],
+			navRequirements,
+			order: null,
+			event: null
+		});
+		const routes = [
+			route('SMP-RNAV', '..SMPRA..', [{ criteria: 'rnav-arrival', priority: 1 }]),
+			route('SMP-PLAIN', '..SMPCA..', [])
+		];
+		const pilots = [{ callsign: 'TST1', flight_plan: plan(extra), groundspeed: 0 }];
+		const cms = (async (url: string) => {
+			if (url.includes('vatsim')) return Response.json({ pilots, prefiles: [] });
+			if (url.endsWith('/nav-criteria')) return criteria();
+			if (url.endsWith('/routes')) return Response.json({ routes });
+			if (url.endsWith('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [] });
+			return Response.json(url.endsWith('/positions') ? positions : []);
+		}) as typeof fetch;
+		vi.resetModules();
+		const fresh = await import('../src/lib/server/watch');
+		const session = { activeSession: controller('1', 'IND_TMU') } as never;
+		return (await fresh.watch(cms, 'cms', session, now, 'criteria')).flights[0] ?? null;
+	}
+
+	/** Level 2 and another letter, where the default asks for level 1 and `R`. */
+	const servedArrival = () =>
+		Response.json({
+			release: {},
+			criteria: [
+				criteriaNamed('rnav-arrival', {
+					equipmentAnyOf: ['Z'],
+					qualifications: [{ navClass: 'RNV', phase: 'A', level: 2 }]
+				})
+			]
+		});
+
+	it('judges a flight by the served criteria, for the route and for the RNAV basis', async () => {
+		const level2 = { route: 'SMPCA', aircraft: 'B738/M-SDZ/LB1', remarks: 'NAV/RNVD2A2' };
+		expect(await judgedBy(servedArrival, level2)).toMatchObject({
+			settlement: { issue: 'reroute', route: { id: 'SMP-RNAV' }, askRoute: null },
+			// The departure isn't served, so the default's level 1 still decides it.
+			navBasis: { departure: 'ruled-out', arrival: 'shown' }
+		});
+	});
+
+	it('still lists flights by the default criteria when the criteria read fails', async () => {
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const down = () => new Response('down', { status: 500 });
+		expect(await judgedBy(down, { route: 'SMPXX' })).toMatchObject({
+			settlement: { issue: 'reroute', route: { id: 'SMP-RNAV' } },
+			navBasis: { departure: 'shown', arrival: 'shown' }
+		});
+		error.mockRestore();
 	});
 
 	it('shows every kind of row in the demo', async () => {

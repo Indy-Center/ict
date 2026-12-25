@@ -381,6 +381,26 @@ describe('settle', () => {
 		expect(settled(ruledOut, candidate('A', 1, both))).toMatchObject({ reason: 'no-route' });
 	});
 
+	it('lets the criteria it is given decide, not the built-in copy', () => {
+		// Another letter and level 2, where the built-in `rnav-departure` asks for `R` and 1.
+		const served = {
+			criteria: 'rnav-departure',
+			equipmentAnyOf: ['Z'],
+			equipmentAllOf: [],
+			surveillanceAnyOf: [],
+			qualificationJoin: 'all' as const,
+			qualifications: [{ navClass: 'RNV', phase: 'D', level: 2 }]
+		};
+		const level2 = flight('TST1', {
+			route: 'FILED',
+			aircraft: 'B738/M-SDZ/LB1',
+			remarks: 'NAV/RNVD2'
+		});
+		const route = candidate('A', 1, rnav);
+		expect(settle(level2, [route], [served])).toMatchObject({ route: { id: 'A' } });
+		expect(settled(level2, route)).toMatchObject({ reason: 'no-route' });
+	});
+
 	it("treats a criteria it doesn't know as shown, and says so once", () => {
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 		const odd = candidate('A', 1, { requirements: ['smp-unheard-of'] });

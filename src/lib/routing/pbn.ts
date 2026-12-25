@@ -38,7 +38,10 @@ export type NavCriteria = {
 	qualifications: { navClass: string; phase: string; level: number }[];
 };
 
-/** The criteria the CMS's routes name, as ZID's adaptation defines them. */
+/**
+ * The criteria the CMS's routes name, as ZID's adaptation defines them. A built-in copy: it stands
+ * in for any the CMS doesn't serve (ict 0017).
+ */
 export const DEFAULT_NAV_CRITERIA: NavCriteria[] = [
 	{
 		criteria: 'rnav-departure',
