@@ -68,6 +68,30 @@ const DEMO_FEED = {
 			groundspeed: 0,
 			flight_plan: plan({ arrival: 'KMCO', route: 'SMPFI SMPFJ' })
 		},
+		// No route for the pair, so the ADRs are tried: a reroute as far as the transition fix.
+		{
+			callsign: 'DEMO12',
+			groundspeed: 0,
+			flight_plan: plan({ arrival: 'KMEM', route: 'SMPXX SMPGA SMPYY' })
+		},
+		// Two ADRs alike but for the procedure: the controller picks.
+		{
+			callsign: 'DEMO13',
+			groundspeed: 0,
+			flight_plan: plan({ arrival: 'KMEM', route: 'SMPXX SMPGF SMPYY' })
+		},
+		// A silent ADR, which ERAM applies for its own track: valid.
+		{
+			callsign: 'DEMO14',
+			groundspeed: 0,
+			flight_plan: plan({ arrival: 'KMEM', route: 'SMPXX SMPGH SMPYY' })
+		},
+		// The ADRs are tried and none matches: valid.
+		{
+			callsign: 'DEMO15',
+			groundspeed: 0,
+			flight_plan: plan({ arrival: 'KMEM', route: 'SMPXX SMPYY' })
+		},
 		// A DC-6, no RNAV equipment: never offered RNAV.
 		{
 			callsign: 'DEMO4',

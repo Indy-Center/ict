@@ -577,6 +577,8 @@ describe('watch', () => {
 		expect(valid.filter((f) => canReturn(f.settlement)).map((f) => f.callsign)).toEqual(['DEMO8']);
 		expect(valid.map((f) => [f.callsign, f.status, f.settlement.reason])).toEqual([
 			['DEMO11', 'ground', 'accepted'],
+			['DEMO14', 'ground', 'accepted'],
+			['DEMO15', 'ground', 'no-route'],
 			['DEMO5', 'prefile', 'no-route'],
 			['DEMO7', 'ground', 'as-filed'],
 			['DEMO8', 'ground', 'accepted']
@@ -593,12 +595,32 @@ describe('watch', () => {
 		expect(Object.fromEntries(rows)).toEqual({
 			DEMO1: { route: true, ask: false, note: false },
 			DEMO10: { route: false, ask: false, note: false },
+			DEMO12: { route: true, ask: false, note: false },
+			DEMO13: { route: true, ask: false, note: false },
 			DEMO9: { route: true, ask: false, note: false },
 			DEMO2: { route: true, ask: true, note: false },
 			DEMO3: { route: false, ask: true, note: false },
 			DEMO4: { route: true, ask: false, note: false },
 			DEMO6: { route: true, ask: false, note: true }
 		});
+		// The ADRs: one to give, a pair to pick from, a silent one, and none that matched.
+		const onAdr = flights.filter((f) => f.settlement.route?.source === 'adr');
+		expect(
+			onAdr.map(({ callsign, settlement: { route, alternatives = [] } }) => [
+				callsign,
+				route?.id,
+				...alternatives.map(({ id }) => id)
+			])
+		).toEqual([
+			['DEMO12', 'SMPADR1'],
+			['DEMO13', 'SMPADR4', 'SMPADR5']
+		]);
+		const silent = valid.filter((f) => f.settlement.filed?.source === 'adr');
+		expect(silent.map((f) => [f.callsign, f.settlement.filed?.id])).toEqual([
+			['DEMO14', 'SMPADR6']
+		]);
+		const unmatched = valid.filter((f) => f.settlement.reason === 'no-route' && f.adrTried);
+		expect(unmatched.map((f) => f.callsign)).toEqual(['DEMO15']);
 	});
 
 	it('narrows to the airports a controller is working', async () => {
