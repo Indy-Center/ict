@@ -9,25 +9,46 @@
  * Facilities come from the CMS's positions, which give vNAS's tree: each facility with its
  * parent. Untowered fields aren't in that tree, so each goes to the approach facility whose
  * airports it most often shares a route's departure list with.
+ *
+ * An airport is watched by the lowest level staffed there: the cab, then the TRACON, then center.
  */
 
 /** A facility in vNAS's tree: its id and its parent's, null for ZID itself. */
 export type Facility = { id: string; parent: string | null };
 
 /** What identity says the controller is working. */
-export type WorkedPosition = { facilityId: string; positionType: string; callsign: string };
+export type WorkedPosition = { facilityId: string; callsign: string };
 
 export const ARTCC = 'ZID';
 
 /** A tower facility's airport: `IND` is `KIND`. */
 const airportOf = (facility: string) => `K${facility}`;
 
-/** A position's kind, from its vNAS type or else its callsign's last part. */
-function kindOf(position: WorkedPosition): string {
-	const type = position.positionType.toUpperCase();
-	if (type) return type;
-	return position.callsign.toUpperCase().split('_').pop() ?? '';
+/** From the lowest up. The cab is delivery, ground and tower together. */
+const LEVELS = ['cab', 'tracon', 'center'] as const;
+export type Level = (typeof LEVELS)[number];
+
+const LEVEL_BY_SUFFIX: Record<string, Level> = {
+	DEL: 'cab',
+	GND: 'cab',
+	TWR: 'cab',
+	APP: 'tracon',
+	DEP: 'tracon',
+	CTR: 'center'
+};
+
+/**
+ * A position's level, null for one that's none of them (a ramp, traffic management). The callsign decides: vNAS's
+ * type is the kind of facility, so a tower inside a TRACON facility, such as CVG's, is `Tracon`.
+ */
+export function levelOf(position: WorkedPosition): Level | null {
+	const suffix = position.callsign.toUpperCase().split('_').pop() ?? '';
+	return LEVEL_BY_SUFFIX[suffix] ?? null;
 }
+
+/** A ramp position, which gives no clearances. */
+export const isRamp = (position: WorkedPosition) =>
+	position.callsign.toUpperCase().endsWith('_RMP');
 
 export type Coverage = {
 	/** Every airport in Indy Center: tower airports and route departures. */
@@ -86,17 +107,41 @@ export function coveredAirports(
 ): Set<string> | null {
 	const airports = new Set<string>();
 	for (const position of positions) {
-		const kind = kindOf(position);
-		if (position.facilityId === ARTCC || kind.startsWith('CTR') || kind.startsWith('CENTER')) {
-			return null;
-		}
+		const level = levelOf(position);
+		if (level === 'center') return null;
+		// ZID's other positions (traffic management) have no airport of their own.
+		if (position.facilityId === ARTCC) continue;
 		const approach = coverage.approachOf.get(position.facilityId);
-		const isApproach = /^(APP|DEP|APPROACH|DEPARTURE)/.test(kind);
-		if (isApproach && approach === position.facilityId) {
+		if (level === 'tracon' && approach === position.facilityId) {
 			for (const airport of coverage.byApproach.get(approach) ?? []) airports.add(airport);
 		} else {
 			airports.add(airportOf(position.facilityId));
 		}
+	}
+	return airports;
+}
+
+/** A controller online: the position they signed on to, its level, and all they're working. */
+export type Staffing = {
+	level: Level | null;
+	primary: WorkedPosition;
+	positions: WorkedPosition[];
+};
+
+/**
+ * The airports staffed at a level below this one, so theirs to watch. A controller counts at the
+ * level they signed on to: a center holding an approach's positions top-down is still center.
+ */
+export function staffedBelow(
+	level: Level | null,
+	online: Staffing[],
+	coverage: Coverage
+): Set<string> {
+	const airports = new Set<string>();
+	if (!level) return airports;
+	for (const other of online) {
+		if (!other.level || LEVELS.indexOf(other.level) >= LEVELS.indexOf(level)) continue;
+		for (const airport of coveredAirports(other.positions, coverage) ?? []) airports.add(airport);
 	}
 	return airports;
 }

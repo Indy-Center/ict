@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { buildCoverage, coveredAirports } from '../src/lib/routing/coverage';
+import {
+	buildCoverage,
+	coveredAirports,
+	levelOf,
+	staffedBelow,
+	type Level,
+	type Staffing
+} from '../src/lib/routing/coverage';
 import { toFlight, type VatsimFlightPlan } from '../src/lib/routing/flight';
 import { follows, reviewFlight, routeTokens } from '../src/lib/routing/review';
 import type { Route } from '../src/lib/routing/types';
@@ -212,20 +219,60 @@ describe('coverage', () => {
 		['KCCC', 'X02']
 	];
 	const coverage = buildCoverage(tree, lists);
-	const work = (facilityId: string, positionType: string) =>
-		coveredAirports([{ facilityId, positionType, callsign: '' }], coverage);
+	const at = (callsign: string) => ({
+		facilityId: callsign.endsWith('_CTR') ? 'ZID' : callsign.split('_')[0],
+		callsign
+	});
+	const work = (callsign: string) => coveredAirports([at(callsign)], coverage);
+	const on = (...callsigns: string[]) => ({
+		level: levelOf(at(callsigns[0])),
+		primary: at(callsigns[0]),
+		positions: callsigns.map(at)
+	});
+	const below = (level: Level | null, ...online: Staffing[]) =>
+		[...staffedBelow(level, online, coverage)].sort();
 
 	it('gives a center position all of Indy Center', () => {
-		expect(work('ZID', 'Ctr')).toBeNull();
+		expect(work('AAA_81_CTR')).toBeNull();
 		expect([...coverage.all].sort()).toEqual(['KAAA', 'KBBB', 'KCCC', 'X01', 'X02']);
 	});
 
+	it("doesn't treat ZID's traffic management as center", () => {
+		const tmu = { facilityId: 'ZID', callsign: 'AAA_TMU' };
+		expect(levelOf(tmu)).toBeNull();
+		expect([...coveredAirports([tmu], coverage)!]).toEqual([]);
+	});
+
 	it('gives an approach its towers and the untowered fields beside them', () => {
-		expect([...work('AAA', 'App')!].sort()).toEqual(['KAAA', 'KBBB', 'X01']);
+		expect([...work('AAA_E_APP')!].sort()).toEqual(['KAAA', 'KBBB', 'X01']);
 	});
 
 	it('gives a tower its own airport', () => {
-		expect([...work('BBB', 'Twr')!]).toEqual(['KBBB']);
-		expect([...work('AAA', 'Gnd')!]).toEqual(['KAAA']);
+		expect([...work('BBB_TWR')!]).toEqual(['KBBB']);
+		expect([...work('AAA_GND')!]).toEqual(['KAAA']);
+	});
+
+	it('takes an airport from the TRACON and center once any cab position is staffed', () => {
+		for (const cab of ['BBB_DEL', 'BBB_GND', 'BBB_TWR']) {
+			expect(below('tracon', on(cab))).toEqual(['KBBB']);
+			expect(below('center', on(cab))).toEqual(['KBBB']);
+			expect(below('cab', on(cab))).toEqual([]);
+		}
+	});
+
+	it("takes a TRACON's airports from center only", () => {
+		expect(below('center', on('AAA_APP'))).toEqual(['KAAA', 'KBBB', 'X01']);
+		expect(below('tracon', on('AAA_APP'))).toEqual([]);
+		expect(below('cab', on('AAA_APP'))).toEqual([]);
+	});
+
+	it('counts a controller at the level they signed on to, not what they hold top-down', () => {
+		expect(below('center', on('AAA_81_CTR', 'AAA_APP', 'BBB_TWR'))).toEqual([]);
+		expect(below('tracon', on('AAA_81_CTR', 'BBB_TWR'))).toEqual([]);
+	});
+
+	it("doesn't count a ramp, or take anything from one", () => {
+		expect(below('center', on('AAA_RMP'))).toEqual([]);
+		expect(below(null, on('AAA_TWR'))).toEqual([]);
 	});
 });

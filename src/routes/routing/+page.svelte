@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Alert, PageHeader } from '@indy-center/centerline-svelte';
+	import { Alert, EmptyState, PageHeader, toast } from '@indy-center/centerline-svelte';
 	import { onMount } from 'svelte';
 	import { invalidate } from '$app/navigation';
 	import {
@@ -11,6 +11,7 @@
 		unlockSound,
 		type Volume
 	} from '$lib/routing/alerts';
+	import { saveBelow, savedBelow, savedHidden, saveHidden } from '$lib/routing/preferences';
 	import { APP } from '$lib/tools';
 	import Settings from './Settings.svelte';
 	import WatchList from './WatchList.svelte';
@@ -18,7 +19,29 @@
 	let { data } = $props();
 
 	const TITLE = `Routing | ${APP.label} | Indy Center`;
-	const count = $derived(data.watch?.flights.length ?? 0);
+
+	const scope = $derived(data.watch?.scope);
+	/** The airports to pick from, for a position that's no cab, TRACON or center. */
+	const pickable = $derived(scope?.kind === 'pick' ? scope.airports : undefined);
+	/** A TRACON or center, which has levels below it. */
+	const hasBelow = $derived(
+		scope?.kind === 'all' || (scope?.kind === 'session' && scope.level === 'tracon')
+	);
+
+	/** The airports the member turned off. */
+	let turnedOff = $state<string[]>([]);
+	/** Whether a TRACON or center also sees the airports staffed below them. */
+	let showBelow = $state(false);
+	/** The airports whose flights aren't listed. */
+	const hidden = $derived.by(() => {
+		if (scope?.kind === 'pick') return turnedOff;
+		if (scope?.kind === 'session' || scope?.kind === 'all') return showBelow ? [] : scope.staffed;
+		return [];
+	});
+	const flights = $derived(
+		(data.watch?.flights ?? []).filter((f) => !hidden.includes(f.departure))
+	);
+	const count = $derived(flights.length);
 
 	let volume = $state<Volume>(DEFAULT_VOLUME);
 	/** Flashing the tab's title, while it's in the background and something new came in. */
@@ -32,10 +55,15 @@
 	let seen: Set<string> | undefined;
 	/** Chimes waiting out their delay, cleared when the page goes. */
 	const chimes = new Set<ReturnType<typeof setTimeout>>();
+	const keysOf = (list: NonNullable<typeof data.watch>['flights']) =>
+		new Set(list.map((f) => `${f.callsign}:${f.issues.map((i) => i.kind)}`));
+	/**
+	 * For a change the member makes to what's listed: what it brings in isn't news. A flight that
+	 * comes to them because a position below signed off is.
+	 */
+	const markAllSeen = () => (seen = keysOf(data.watch?.flights ?? []));
 	$effect(() => {
-		const keys = new Set(
-			(data.watch?.flights ?? []).map((f) => `${f.callsign}:${f.issues.map((i) => i.kind)}`)
-		);
+		const keys = keysOf(flights);
 		const fresh = seen === undefined ? [] : [...keys].filter((key) => !seen!.has(key));
 		seen = keys;
 		if (fresh.length === 0) return;
@@ -50,6 +78,9 @@
 
 	onMount(() => {
 		volume = savedVolume();
+		markAllSeen();
+		turnedOff = savedHidden();
+		showBelow = savedBelow();
 		unlockSound();
 		const poll = setInterval(() => invalidate('app:watch'), 15_000);
 		const flash = setInterval(() => (flashOn = flashing && !flashOn), 1000);
@@ -79,24 +110,64 @@
 		</Alert>
 	{/if}
 
-	<!-- The watch list, with the page's settings in a column on its right (below it on phones). -->
-	<div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
-		{#if data.watch}
-			<WatchList watch={data.watch} openAll={data.openAll} />
-		{:else}
-			<Alert level="danger">
-				We couldn't load the flights to watch. They'll come back when the VATSIM feed and the CMS
-				answer again.
-			</Alert>
-		{/if}
+	{#if pickable}
+		<p class="sr-only" role="status">
+			{count}
+			{count === 1 ? 'flight needs' : 'flights need'} attention at the airports shown
+		</p>
+	{/if}
 
-		<Settings
-			bind:volume
-			onvolume={(picked) => {
-				saveVolume(picked);
-				// A preview at the new volume, so the member hears what they picked.
-				chime(picked);
-			}}
-		/>
-	</div>
+	{#if scope?.kind === 'offline'}
+		<EmptyState title="Not logged into a position" level={2}>
+			Routing shows the departures for the position you're on. Log into one in CRC, or observe one,
+			and they'll show up here.
+		</EmptyState>
+	{:else if scope?.kind === 'unused'}
+		<EmptyState title="You're not on a position that uses this tool" level={2}>
+			{scope.callsign}
+			{scope.reason === 'ramp' ? 'is a ramp position' : "isn't an Indy Center position"}. Routing is
+			for Indy Center's delivery, ground, tower, approach and center, and opens by itself when you
+			move to one of them.
+		</EmptyState>
+	{:else}
+		<!-- The watch list, with the page's settings in a column on its right (below it on phones). -->
+		<div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+			{#if data.watch}
+				<WatchList watch={{ ...data.watch, flights }} {hidden} openAll={data.openAll} />
+			{:else if !data.signedIn}
+				<Alert level="danger">
+					We couldn't check your sign-in. The flights will come back when Indy Center's sign-in
+					answers again.
+				</Alert>
+			{:else}
+				<Alert level="danger">
+					We couldn't load the flights to watch. They'll come back when the VATSIM feed and the CMS
+					answer again.
+				</Alert>
+			{/if}
+
+			<Settings
+				bind:volume
+				airports={pickable}
+				hidden={turnedOff}
+				onhidden={(codes) => {
+					markAllSeen();
+					turnedOff = codes;
+					saveHidden(codes);
+				}}
+				below={hasBelow ? showBelow : undefined}
+				onbelow={(on) => {
+					markAllSeen();
+					showBelow = on;
+					saveBelow(on);
+					toast('success', 'Setting saved.');
+				}}
+				onvolume={(picked) => {
+					saveVolume(picked);
+					// A preview at the new volume, so the member hears what they picked.
+					chime(picked);
+				}}
+			/>
+		</div>
+	{/if}
 </div>

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import '../app.css';
 	import { page } from '$app/state';
-	import { Footer, Header, setColorScheme } from '@indy-center/centerline-svelte';
+	import { Footer, Header, setColorScheme, Toaster } from '@indy-center/centerline-svelte';
 	import { APP } from '$lib/tools';
 
 	let { data, children } = $props();
@@ -26,3 +26,4 @@
 	<main id="main" class="flex-1">{@render children()}</main>
 	<Footer />
 </div>
+<Toaster />
