@@ -17,6 +17,11 @@ export type Tool = {
 	description: string;
 	/** An MDI path from `@mdi/js`. */
 	icon: string;
+	/**
+	 * Opens in a new tab. Only for sites outside Indy Center: links between our
+	 * own apps stay in the same tab.
+	 */
+	newTab?: boolean;
 };
 
 /** Tools for one kind of member, under one heading on the landing page. */
@@ -46,13 +51,15 @@ const controllerTools: readonly Tool[] = [
 		label: 'vStrips',
 		href: 'https://strips.virtualnas.net/',
 		description: 'Flight strips, on vNAS',
-		icon: mdiCardTextOutline
+		icon: mdiCardTextOutline,
+		newTab: true
 	},
 	{
 		label: 'vTDLS',
 		href: 'https://tdls.virtualnas.net/',
 		description: 'Pre-departure clearances, on vNAS',
-		icon: mdiMessageArrowRightOutline
+		icon: mdiMessageArrowRightOutline,
+		newTab: true
 	},
 	{
 		label: 'Routing',
@@ -71,7 +78,8 @@ const controllerTools: readonly Tool[] = [
 		// The vNAS airspace manager, which also has the restrictions.
 		href: 'https://airspace.virtualnas.net/',
 		description: 'Airspace and restrictions, on vNAS',
-		icon: mdiVectorPolygon
+		icon: mdiVectorPolygon,
+		newTab: true
 	},
 	{
 		label: 'Library',

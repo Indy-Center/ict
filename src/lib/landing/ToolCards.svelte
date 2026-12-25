@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Card, Heading, Icon, Link, Text } from '@indy-center/centerline-svelte';
+	import { mdiOpenInNew } from '@mdi/js';
 	import { TOOL_GROUPS } from '$lib/tools';
 </script>
 
@@ -13,7 +14,17 @@
 					<Card as="li" class="flex items-start gap-4">
 						<span class="text-muted-foreground flex text-3xl"><Icon path={tool.icon} /></span>
 						<div class="min-w-0">
-							<Heading level={3} look={3}><Link href={tool.href}>{tool.label}</Link></Heading>
+							<Heading level={3} look={3}>
+								{#if tool.newTab}
+									<!-- The mark Centerline's Prose gives a new-tab link, with its alternative text. -->
+									<Link href={tool.href} target="_blank" rel="noopener noreferrer">
+										{tool.label}
+										<Icon path={mdiOpenInNew} size="0.75em" label="opens in a new tab" />
+									</Link>
+								{:else}
+									<Link href={tool.href}>{tool.label}</Link>
+								{/if}
+							</Heading>
 							<Text size="small" class="mt-1">{tool.description}</Text>
 						</div>
 					</Card>

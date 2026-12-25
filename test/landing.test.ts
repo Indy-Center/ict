@@ -5,6 +5,16 @@ import { TOOL_GROUPS, TOOLS } from '../src/lib/tools';
 
 const labels = ['vStrips', 'vTDLS', 'Routing', 'Charts', 'Airspace manager', 'Library'];
 
+/** The links' accessible names: the vNAS ones' icon says they open a new tab. */
+const linkNames = [
+	'vStrips opens in a new tab',
+	'vTDLS opens in a new tab',
+	'Routing',
+	'Charts',
+	'Airspace manager opens in a new tab',
+	'Library'
+];
+
 describe('tools', () => {
 	it('lists the six options in order', () => {
 		expect(TOOLS.map((tool) => tool.label)).toEqual(labels);
@@ -31,13 +41,26 @@ describe('landing page options', () => {
 		render(ToolCards);
 		expect(screen.getByRole('heading', { level: 2, name: 'Controller' })).toBeInTheDocument();
 		const tools = screen.getAllByRole('heading', { level: 3 });
-		expect(tools.map((tool) => tool.textContent)).toEqual(labels);
+		expect(tools.map((tool) => tool.textContent?.trim())).toEqual(labels);
 	});
 
 	it('links each tool once, in order', () => {
 		render(ToolCards);
 		const links = screen.getAllByRole('link');
-		expect(links.map((link) => link.textContent)).toEqual(labels);
+		expect(links).toHaveLength(linkNames.length);
+		links.forEach((link, i) => expect(link).toHaveAccessibleName(linkNames[i]));
 		expect(links.map((link) => link.getAttribute('href'))).toEqual(TOOLS.map((tool) => tool.href));
+	});
+
+	it('opens only the vNAS tools in a new tab', () => {
+		render(ToolCards);
+		const newTab = screen
+			.getAllByRole('link')
+			.filter((link) => link.getAttribute('target') === '_blank');
+		expect(newTab.map((link) => link.getAttribute('href'))).toEqual([
+			'https://strips.virtualnas.net/',
+			'https://tdls.virtualnas.net/',
+			'https://airspace.virtualnas.net/'
+		]);
 	});
 });
