@@ -17,6 +17,7 @@ Indy Center's controller tools: a SvelteKit app on Cloudflare Workers at `tools.
 - `https://data.vatsim.net/v3/vatsim-data.json`: flight plans, cached 15 seconds.
 - `https://cms.flyindycenter.com/api/public/v1/routes` and `/aircraft-classes`: routes and what each class code covers, cached five minutes, last good copy kept.
 - `https://cms.flyindycenter.com/api/public/v1/cdrs`: the FAA's CDRs and when their file was uploaded, cached the same way. The CMS doesn't serve it yet. If it can't be read, the list is built without CDRs.
+- `https://cms.flyindycenter.com/api/public/v1/adrs`: ERAM's ADRs (departure routes that apply by departure airport and a fix on the filed route, whatever the destination), cached the same way. The CMS doesn't serve it yet. If it can't be read, the list is built without ADRs.
 - `https://cms.flyindycenter.com/api/public/v1/nav-criteria`: what each navigation criteria asks of a flight plan, from ERAM's adaptation, cached the same way. The CMS doesn't serve it yet. A built-in copy of `rnav-departure`, `rnav-arrival` and `point-to-point` (`DEFAULT_NAV_CRITERIA` in `pbn.ts`) stands in for any of those it doesn't serve, and for all three if it can't be read or `ROUTES_SOURCE` isn't `cms`.
 - `https://cms.flyindycenter.com/api/public/v1/positions`: vNAS's facility tree, to work out which airports a position covers, cached the same way.
 
@@ -24,7 +25,13 @@ Indy Center's controller tools: a SvelteKit app on Cloudflare Workers at `tools.
 
 A flight is settled in three parts, in `src/lib/routing/`:
 
-1. **Candidate** (`candidate.ts`): the routes the flight might fly, in one shape whatever their source. A route from the CMS is a candidate when it matches the flight's city pair, altitude and aircraft class; while an event route that matches is in its window, only event routes are candidates. They rank ADAR and manual routes before RMT, then routes that need RNAV before those that don't, then lowest order, then lowest id. A CDR (`cdr.ts`) is a candidate when it matches the city pair, unless an event route is a candidate. It is filed only by its whole path, needs RNAV 1 at both ends when the FAA's equipment number is 2 or 3 (the number doesn't say which end), and ranks after every route. ICT accepts a CDR a pilot filed and never gives one.
+1. **Candidate** (`candidate.ts`): the routes the flight might fly, in one shape whatever their source. A route from the CMS is a candidate when it matches the flight's city pair, altitude and aircraft class; while an event route that matches is in its window, only event routes are candidates. They rank ADAR and manual routes before RMT, then routes that need RNAV before those that don't, then lowest order, then lowest id. A CDR (`cdr.ts`) is a candidate when it matches the city pair, unless an event route is a candidate. It is filed only by its whole path, needs RNAV 1 at both ends when the FAA's equipment number is 2 or 3 (the number doesn't say which end), and ranks after every route. ICT accepts a CDR a pilot filed and never gives one. An ADR (`adr.ts`) is a candidate only when no route from the CMS is, and ranks after every CDR:
+   - **It fits** when it names the departure airport, the altitude is in its band, the aircraft is in one of its classes, and the filed route contains one of its content criteria side by side; no classes or no content criteria means any.
+   - **It matches by transition fix:** the one of its transition fixes named earliest in the filed route. With none named, it isn't a candidate. A fix inside a filed airway isn't found, and its crossing lines aren't used.
+   - **It gives only the start of the route:** the ADR's own as far as that fix, then the pilot's route after it. It is filed when the pilot's route matches the ADR's exactly as far as the fix.
+   - **Which first:** the best priority among its navigation requirements, none last, then the lowest order, then the lowest id.
+   - **A silent ADR**, one ERAM applies to its own track without a clearance change, is never given. When it ranks first of those that match, the flight is accepted as filed; otherwise it's ignored.
+   - **Assumptions**, where no ERAM source says: the altitude compared is the filed cruise altitude; content criteria means the filed route contains one of them; priority goes before order; an `implicit` transition fix is written after the ADR's string, as an appended one is; a fix-radial-distance point (`SMPAA045012`) in an ADR that isn't silent is a track to be put on, so it's left out of the route given.
 2. **Judge** (`pbn.ts`): what the flight plan says about one navigation criteria a route needs. It is the only place equipment is read. The criteria itself is the CMS's (see the reads above); the letters and levels below are the built-in copy's.
    - **Shown:** the plan proves it. For RNAV 1, `R` in Item 10 with `D1`, `D2`, `D4`, `O1` or `O2` in `PBN/`, or with `NAV/RNV` giving level 1 for that phase (`D1`, `A1`). For point-to-point, any of `G`, `I`, `R` or `X` in Item 10.
    - **Ruled out:** the pilot declined it (a 0 for that phase in `NAV/RNV`), or filed equipment or `PBN/` codes that don't include it.
@@ -52,18 +59,18 @@ A flight is settled in three parts, in `src/lib/routing/`:
 - `src/routes/routing/`: the watch list page, its server load, `WatchList.svelte` (needs attention), `ValidList.svelte` and `Settings.svelte` (the settings column).
 - `src/lib/routing/`: the rules, with no I/O beyond the browser's own storage and sound:
   - `candidate.ts`, `pbn.ts`, `settle.ts`: candidate, judge and settle, as [Routing rules](#routing-rules) describes them.
-  - `cdr.ts`: the CDRs as candidates.
+  - `cdr.ts`, `adr.ts`: the CDRs and the ADRs as candidates.
   - `overrides.ts`: the controller's choices about flights, and the two lists with them made.
   - `route-text.ts`: reading a route's text, and whether a filed route follows it.
   - `coverage.ts`: which airports a position covers.
   - `crc.ts`: the CRC dot command that amends a route.
-  - `flight.ts`, `types.ts`: the flight and the CMS's route, CDR and class shapes.
+  - `flight.ts`, `types.ts`: the flight and the CMS's route, CDR, ADR and class shapes.
   - `alerts.ts`: the chime, its delay and the volume setting, in the browser.
 - `src/lib/server/`: reading the data:
   - `vatsim.ts`, `routes-api.ts`, `cache.ts`: the VATSIM feed and the CMS, with caching.
   - `watch.ts`: builds the two lists.
   - `identity.ts`, `member.ts`: the session.
-  - `sample-routes.ts`: invented routes and CDRs for when `ROUTES_SOURCE` isn't `cms`.
+  - `sample-routes.ts`: invented routes, CDRs and ADRs for when `ROUTES_SOURCE` isn't `cms`.
   - `demo.ts`: the dev-only demo flights.
 - `test/`: Vitest tests.
 

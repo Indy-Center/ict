@@ -4,6 +4,7 @@ import { DEFAULT_NAV_CRITERIA, type NavCriteria } from '../src/lib/routing/pbn';
 import { cached } from '../src/lib/server/cache';
 import { demoWatch } from '../src/lib/server/demo';
 import { routeData } from '../src/lib/server/routes-api';
+import { SAMPLE_ADRS } from '../src/lib/server/sample-routes';
 import { indexFeed } from '../src/lib/server/vatsim';
 import { isLocked, signInUrl } from '../src/lib/server/gate';
 import { watch } from '../src/lib/server/watch';
@@ -333,6 +334,7 @@ describe('watch', () => {
 				filedRoute: 'SMPFA SMPFB',
 				status: 'ground',
 				navBasis: { departure: 'shown', arrival: 'shown' },
+				adrTried: false,
 				settlement: {
 					kind: 'valid',
 					reason: 'accepted',
@@ -366,6 +368,81 @@ describe('watch', () => {
 		expect(await listed('phases', { remarks: 'NAV/RNVD1A0' })).toMatchObject({
 			settlement: { route: { id: 'SAMPLE-IND-ORD-2' }, askRoute: null, note: expect.any(String) },
 			navBasis: { departure: 'shown', arrival: 'ruled-out' }
+		});
+	});
+
+	it('tries the ADRs for a flight no route fits, and says so', async () => {
+		const given = await watchOne('adr-given', { arrival: 'KMEM', route: 'SMPXX SMPGF SMPYY' });
+		expect(given.flights[0]).toMatchObject({
+			adrTried: true,
+			settlement: {
+				issue: 'reroute',
+				filed: null,
+				route: { id: 'SMPADR4', source: 'adr', text: 'SMPDP8 SMPGE SMPGF SMPYY' },
+				alternatives: [{ id: 'SMPADR5', text: 'SMPDP9 SMPGE SMPGF SMPYY' }]
+			}
+		});
+		const silent = await watchOne('adr-silent', { arrival: 'KMEM', route: 'SMPXX SMPGH SMPYY' });
+		expect(silent.valid[0]).toMatchObject({
+			adrTried: true,
+			settlement: { reason: 'accepted', filed: { id: 'SMPADR6', source: 'adr' }, route: null }
+		});
+		const unmatched = await watchOne('adr-unmatched', { arrival: 'KMEM', route: 'SMPXX SMPYY' });
+		expect(unmatched.valid[0]).toMatchObject({
+			adrTried: true,
+			settlement: { reason: 'no-route', filed: null }
+		});
+	});
+
+	it("doesn't try the ADRs when a route fits, though the flight filed one", async () => {
+		const { flights } = await watchOne('adr-not-tried', { route: 'SMPDP7 SMPGA SMPYY' });
+		expect(flights[0]).toMatchObject({
+			adrTried: false,
+			settlement: { issue: 'reroute', filed: null, route: { id: 'SAMPLE-IND-ORD-1' } }
+		});
+	});
+
+	it("hasn't tried the ADRs when none names the departure airport", async () => {
+		const { valid } = await watchOne('adr-elsewhere', {
+			departure: 'KCMH',
+			arrival: 'KMEM',
+			route: 'SMPXX SMPGF'
+		});
+		expect(valid[0]).toMatchObject({ adrTried: false, settlement: { reason: 'no-route' } });
+	});
+
+	it('settles a flight on a filed CDR by the CDR, though an ADR fits it', async () => {
+		const cdr = {
+			code: 'SMPINME1',
+			departure: 'KIND',
+			arrival: 'KMEM',
+			routeString: 'KIND SMPXX SMPGF SMPYY KMEM',
+			coordinationRequired: false,
+			navEquipment: 1
+		};
+		const filed = plan({ arrival: 'KMEM', route: 'SMPXX SMPGF SMPYY' });
+		const pilots = [{ callsign: 'TST1', flight_plan: filed, groundspeed: 0 }];
+		const cms = (async (url: string) => {
+			if (url.includes('vatsim')) return Response.json({ pilots, prefiles: [] });
+			if (url.endsWith('/nav-criteria')) return Response.json({ release: {}, criteria: [] });
+			if (url.endsWith('/adrs')) return Response.json({ release: {}, adrs: SAMPLE_ADRS });
+			if (url.endsWith('/routes')) return Response.json({ routes: [] });
+			if (url.endsWith('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [cdr] });
+			return Response.json(url.endsWith('/positions') ? positions : []);
+		}) as typeof fetch;
+		vi.resetModules();
+		const fresh = await import('../src/lib/server/watch');
+		const session = { activeSession: controller('1', 'IND_TMU') } as never;
+		const { flights, valid } = await fresh.watch(cms, 'cms', session, now, 'adr-cdr');
+		expect(flights).toEqual([]);
+		expect(valid[0]).toMatchObject({
+			adrTried: true,
+			settlement: {
+				reason: 'accepted',
+				filed: { id: 'SMPINME1', source: 'cdr' },
+				// Behind the CDR, the ADR is the route that applies.
+				route: { id: 'SMPADR4', source: 'adr' }
+			}
 		});
 	});
 

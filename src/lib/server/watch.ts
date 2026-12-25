@@ -8,6 +8,7 @@ import {
 	staffedBelow,
 	type Staffing
 } from '$lib/routing/coverage';
+import { adrCandidates } from '$lib/routing/adr';
 import { routeCandidates } from '$lib/routing/candidate';
 import { cdrCandidates } from '$lib/routing/cdr';
 import { toFlight } from '$lib/routing/flight';
@@ -32,6 +33,8 @@ type ListedFlight = {
 	/** `prefile` hasn't connected yet; `ground` is connected and not yet moving. */
 	status: 'prefile' | 'ground';
 	navBasis: NavBasis;
+	/** No route fits, so ERAM's departure routes were looked at, with some for this airport. */
+	adrTried: boolean;
 };
 
 /** One flight that needs the controller. */
@@ -191,9 +194,20 @@ export async function watch(
 		const routes = routeCandidates(flight, data.routes, data.classes, now);
 		// An event route that applies wins over everything, so no CDR is recognised (ict 0006).
 		const event = routes.some((candidate) => candidate.source === 'event');
-		const candidates = [...routes, ...(event ? [] : cdrCandidates(flight, data.cdrs))];
+		// The last resort, only when no route fits: an ADR never competes with one (ict 0010).
+		const tryAdrs = routes.length === 0;
+		const candidates = [
+			...routes,
+			...(event ? [] : cdrCandidates(flight, data.cdrs)),
+			...(tryAdrs ? adrCandidates(flight, data.adrs, data.classes) : [])
+		];
 		const settlement = settle(flight, candidates, data.navCriteria);
-		const listed = { ...base, aircraftType: flight.aircraftType, altitude: flight.altitude };
+		const listed = {
+			...base,
+			aircraftType: flight.aircraftType,
+			altitude: flight.altitude,
+			adrTried: tryAdrs && data.adrs.some((adr) => adr.airports.includes(departure))
+		};
 		if (settlement.kind === 'valid') valid.push({ ...listed, settlement });
 		else flights.push({ ...listed, settlement });
 	}
