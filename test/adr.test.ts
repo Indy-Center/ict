@@ -1,0 +1,304 @@
+import { describe, expect, it } from 'vitest';
+import { adrCandidates } from '../src/lib/routing/adr';
+import type { Candidate } from '../src/lib/routing/candidate';
+import { toFlight, type VatsimFlightPlan } from '../src/lib/routing/flight';
+import { DEFAULT_NAV_CRITERIA } from '../src/lib/routing/pbn';
+import { routeTokens } from '../src/lib/routing/route-text';
+import { settle } from '../src/lib/routing/settle';
+import type { Adr, AircraftClass } from '../src/lib/routing/types';
+
+// All invented: fixes start TST, procedures end in a digit, ADR ids and class codes are made up.
+const fix = (name: string, kind: Adr['transitionFixes'][number]['kind'] = 'explicit') => ({
+	fix: name,
+	kind,
+	index: null,
+	procedure: null
+});
+
+function adr(id: string, extra: Partial<Adr> = {}): Adr {
+	return {
+		id,
+		airports: ['KIND'],
+		lowerAltitude: 11000,
+		upperAltitude: 99900,
+		aircraftClasses: [],
+		navRequirements: [],
+		order: 10,
+		autoRouteLimit: null,
+		routeString: '..TSTA..TSTB..',
+		silentRouteString: null,
+		clearanceText: null,
+		procedure: null,
+		contentCriteria: [],
+		transitionFixes: [fix('TSTB')],
+		crossingLines: [],
+		...extra
+	};
+}
+
+const silent = (id: string, silentRouteString: string, extra: Partial<Adr> = {}) =>
+	adr(id, { routeString: null, silentRouteString, ...extra });
+
+const rnav = (priority: number | null) => ({
+	navRequirements: [{ criteria: 'rnav-departure', priority }]
+});
+
+function flight(route = 'TSTX TSTB TSTY', extra: Partial<VatsimFlightPlan> = {}) {
+	const made = toFlight('TST1', {
+		flight_rules: 'I',
+		aircraft: 'B738/M-SDGIRW/LB1',
+		aircraft_faa: 'B738/L',
+		aircraft_short: 'B738',
+		departure: 'KIND',
+		arrival: 'KMEM',
+		altitude: '24000',
+		route,
+		remarks: 'PBN/D1 /V/',
+		...extra
+	});
+	if (!('flight' in made)) throw new Error(made.problem);
+	return made.flight;
+}
+
+const classes: AircraftClass[] = [
+	{ code: 'TSTJET', label: '', types: ['B738'], carriers: [] },
+	{ code: 'TSTPROP', label: '', types: ['C172'], carriers: [] }
+];
+
+const path = (route: string) => routeTokens(route, 'KIND', 'KMEM');
+const ids = (made: Candidate[]) => made.map(({ id }) => id);
+/** The ids that match, best rank first. */
+const ranked = (adrs: Adr[]) => {
+	const made = adrCandidates(flight(), adrs, classes);
+	return ids(
+		made.sort((a, b) => {
+			const at = a.rank.findIndex((number, i) => number !== b.rank[i]);
+			return at === -1 ? 0 : a.rank[at] - b.rank[at];
+		})
+	);
+};
+/** The one candidate's answers for a filed route. */
+function given(record: Adr, route: string) {
+	const [made] = adrCandidates(flight(route), [record], classes);
+	return { text: made.amendTo(path(route)), filed: made.filedBy(path(route)) };
+}
+
+describe('which ADRs fit a flight', () => {
+	const fits = (extra: Partial<Adr>, plan: Partial<VatsimFlightPlan> = {}, route?: string) =>
+		adrCandidates(flight(route, plan), [adr('TST01', extra)], classes).length === 1;
+
+	it('takes any of its departure airports, whatever the arrival', () => {
+		expect(fits({ airports: ['KCMH', 'KIND'] })).toBe(true);
+		expect(fits({ airports: ['KCMH', 'KIND'] }, { arrival: 'KSEA' })).toBe(true);
+		expect(fits({ airports: ['KCMH'] })).toBe(false);
+	});
+
+	it('takes the filed altitude at both ends of the band, and not past them', () => {
+		const band = { lowerAltitude: 11000, upperAltitude: 17000 };
+		expect(fits(band, { altitude: '11000' })).toBe(true);
+		expect(fits(band, { altitude: '17000' })).toBe(true);
+		expect(fits(band, { altitude: '10000' })).toBe(false);
+		expect(fits(band, { altitude: '18000' })).toBe(false);
+	});
+
+	it('never takes a parked record, whose band is 0 to 1 foot', () => {
+		expect(fits({ lowerAltitude: 0, upperAltitude: 1 }, { altitude: '1000' })).toBe(false);
+	});
+
+	it('asks for one of its aircraft classes, if it names any', () => {
+		expect(fits({ aircraftClasses: ['TSTPROP', 'TSTJET'] })).toBe(true);
+		expect(fits({ aircraftClasses: ['TSTPROP'] })).toBe(false);
+	});
+
+	it('asks for one of its content criteria side by side in the filed route', () => {
+		const content = { contentCriteria: ['..TSTM..TSTN..', '..TSTB..TSTY..'] };
+		expect(fits(content)).toBe(true);
+		expect(fits(content, {}, 'TSTB TSTX TSTY')).toBe(false);
+		expect(fits(content, {}, 'TSTB TSTM TSTN')).toBe(true);
+	});
+});
+
+describe('the transition fix', () => {
+	it('is the earliest of its fixes in the filed route', () => {
+		const several = adr('TST01', {
+			routeString: '..TSTA..',
+			transitionFixes: [fix('TSTD', 'append'), fix('TSTC', 'append')]
+		});
+		expect(given(several, 'TSTX TSTC TSTD TSTY').text).toBe('TSTA TSTC TSTD TSTY');
+	});
+
+	it('gives no candidate when the filed route names none of them', () => {
+		expect(adrCandidates(flight('TSTX TSTY'), [adr('TST01')], classes)).toEqual([]);
+	});
+
+	it('is named by a procedure and fix joined with a dot', () => {
+		expect(given(adr('TST01'), 'TSTP1.TSTB TSTY').text).toBe('TSTA TSTB TSTY');
+	});
+});
+
+describe('the route an ADR gives', () => {
+	it('ends at an explicit fix, whatever the ADR has after it', () => {
+		const longer = adr('TST01', { routeString: '.TSTP1.TSTA..TSTB..TSTC..' });
+		expect(given(longer, 'TSTX TSTB TSTY').text).toBe('TSTP1 TSTA TSTB TSTY');
+	});
+
+	it("adds an explicit fix its string doesn't have", () => {
+		expect(given(adr('TST01', { routeString: '..TSTA..' }), 'TSTB TSTY').text).toBe(
+			'TSTA TSTB TSTY'
+		);
+	});
+
+	it.each(['append', 'implicit'] as const)('adds an %s fix after its whole string', (kind) => {
+		const record = adr('TST01', {
+			routeString: '.TSTP1.',
+			transitionFixes: [fix('TSTB', kind)]
+		});
+		expect(given(record, 'TSTX TSTB TSTY').text).toBe('TSTP1 TSTB TSTY');
+	});
+
+	it('leaves a fix-radial-distance point out of an ordinary record only', () => {
+		const string = '..TSTB004036..TSTB..';
+		expect(given(adr('TST01', { routeString: string }), 'TSTB TSTY')).toEqual({
+			text: 'TSTB TSTY',
+			filed: true
+		});
+		expect(given(silent('TST02', string), 'TSTB TSTY').text).toBe('TSTB004036 TSTB TSTY');
+	});
+
+	it('is filed when the route matches exactly as far as the fix', () => {
+		expect(given(adr('TST01'), 'KIND DCT TSTA TSTB/N0450F350 TSTY KMEM').filed).toBe(true);
+		expect(given(adr('TST01'), 'TSTA TSTB').filed).toBe(true);
+		expect(given(adr('TST01'), 'TSTX TSTB TSTY').filed).toBe(false);
+		expect(given(adr('TST01'), 'TSTX TSTA TSTB').filed).toBe(false);
+		expect(given(adr('TST01'), 'TSTB TSTY').filed).toBe(false);
+	});
+
+	it('is filed with an appended fix', () => {
+		const record = adr('TST01', {
+			routeString: '..TSTA..',
+			transitionFixes: [fix('TSTB', 'append')]
+		});
+		expect(given(record, 'TSTA TSTB TSTY')).toEqual({ text: 'TSTA TSTB TSTY', filed: true });
+		expect(given(record, 'TSTA TSTX TSTB TSTY').filed).toBe(false);
+	});
+});
+
+describe('an ADR as a candidate', () => {
+	it('is named by its id and needs what its criteria say', () => {
+		expect(adrCandidates(flight(), [adr('TST01', rnav(1))], classes)[0]).toMatchObject({
+			id: 'TST01',
+			source: 'adr',
+			label: 'TST01',
+			requirements: ['rnav-departure'],
+			assignable: true,
+			needsCoordination: false
+		});
+		expect(adrCandidates(flight(), [adr('TST01')], classes)[0].requirements).toEqual([]);
+	});
+
+	it('ranks after every CDR', () => {
+		expect(adrCandidates(flight(), [adr('TST01', rnav(1))], classes)[0].rank[0]).toBeGreaterThan(3);
+	});
+
+	it('ranks by priority, then order, then id', () => {
+		expect(
+			ranked([
+				adr('TST06', { order: 2 }),
+				adr('TST05', { order: 2 }),
+				adr('TST04', { order: 1, ...rnav(null) }),
+				adr('TST03', { order: 3, ...rnav(100) }),
+				adr('TST02', { order: 9, ...rnav(1) }),
+				adr('TST01', { order: 9, ...rnav(1) })
+			])
+		).toEqual(['TST01', 'TST02', 'TST03', 'TST04', 'TST05', 'TST06']);
+	});
+
+	it('goes by the lowest of several priorities', () => {
+		const both = adr('TST09', {
+			navRequirements: [
+				{ criteria: 'rnav-departure', priority: 100 },
+				{ criteria: 'point-to-point', priority: 1 }
+			]
+		});
+		expect(ranked([adr('TST01', rnav(50)), both])).toEqual(['TST09', 'TST01']);
+	});
+});
+
+describe('settling a flight with ADRs', () => {
+	const outcome = (adrs: Adr[], route?: string, extra: Partial<VatsimFlightPlan> = {}) => {
+		const f = flight(route, extra);
+		return settle(f, adrCandidates(f, adrs, classes), DEFAULT_NAV_CRITERIA);
+	};
+
+	const pair = [
+		adr('TST01', { routeString: '.TSTP1.TSTB..', ...rnav(1) }),
+		adr('TST02', { routeString: '..TSTA..TSTB..' })
+	];
+	const unsure = { aircraft: 'B738/M-SDGW/LB1', remarks: '/V/' };
+	const ruledOut = { remarks: 'NAV/RNVD0 /V/' };
+
+	it('gives the RNAV record when the plan shows RNAV 1', () => {
+		expect(outcome(pair)).toMatchObject({
+			issue: 'reroute',
+			filed: null,
+			route: { id: 'TST01', source: 'adr', text: 'TSTP1 TSTB TSTY', label: 'TST01' },
+			askRoute: null
+		});
+	});
+
+	it('gives the conventional record when the plan rules RNAV 1 out', () => {
+		expect(outcome(pair, undefined, ruledOut)).toMatchObject({
+			issue: 'reroute',
+			route: { id: 'TST02', text: 'TSTA TSTB TSTY' },
+			askRoute: null
+		});
+	});
+
+	it('gives the conventional record and asks about the RNAV one when unsure', () => {
+		expect(outcome(pair, undefined, unsure)).toMatchObject({
+			issue: 'reroute',
+			route: { id: 'TST02' },
+			askRoute: { id: 'TST01' }
+		});
+	});
+
+	it('moves a flight off the conventional record only when RNAV 1 is shown', () => {
+		expect(outcome(pair, 'TSTA TSTB TSTY')).toMatchObject({
+			issue: 'reroute',
+			filed: { id: 'TST02' },
+			route: { id: 'TST01' }
+		});
+		expect(outcome(pair, 'TSTA TSTB TSTY', unsure)).toMatchObject({
+			kind: 'valid',
+			reason: 'as-filed',
+			filed: { id: 'TST02' }
+		});
+	});
+
+	it('accepts any filed route when a silent record ranks first', () => {
+		const first = silent('TST00', '..TSTB010020..TSTB..', { order: 1 });
+		expect(outcome([adr('TST02'), first])).toEqual({
+			kind: 'valid',
+			reason: 'accepted',
+			filed: { id: 'TST00', source: 'adr', text: 'TSTB010020 TSTB TSTY', label: 'TST00' },
+			route: null
+		});
+	});
+
+	it('ignores a silent record behind an ordinary one', () => {
+		const behind = silent('TST00', '..TSTB010020..TSTB..', { order: 99 });
+		expect(outcome([behind, adr('TST02')])).toMatchObject({
+			issue: 'reroute',
+			filed: null,
+			route: { id: 'TST02' }
+		});
+	});
+
+	it("ignores a silent record that doesn't match, however it ranks", () => {
+		const elsewhere = silent('TST00', '..TSTQ..', { order: 1, transitionFixes: [fix('TSTQ')] });
+		expect(outcome([elsewhere, adr('TST02')])).toMatchObject({
+			issue: 'reroute',
+			route: { id: 'TST02' }
+		});
+	});
+});

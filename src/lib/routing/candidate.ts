@@ -8,10 +8,10 @@ import type { AircraftClass, Route } from './types';
  */
 export type Candidate = {
 	id: string;
-	source: 'event' | 'adar' | 'manual' | 'rmt' | 'cdr';
+	source: 'event' | 'adar' | 'manual' | 'rmt' | 'cdr' | 'adr';
 	/** Criteria names, such as `rnav-departure`; all are needed. */
 	requirements: string[];
-	/** False for a route ICT accepts when filed and never gives (a CDR). */
+	/** False for a route ICT accepts when filed and never gives (a CDR, a silent ADR). */
 	assignable: boolean;
 	/** True when a controller must coordinate before it is used. */
 	needsCoordination: boolean;
@@ -21,7 +21,7 @@ export type Candidate = {
 	amendTo: (filed: string[]) => string;
 	/** Compared number by number, left to right; lower sorts first. */
 	rank: number[];
-	/** A short label for the page, such as a CDR's code; null for most. */
+	/** A short label for the page, such as a CDR's code or an ADR's id; null for most. */
 	label: string | null;
 };
 

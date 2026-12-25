@@ -72,7 +72,7 @@ export const DEFAULT_NAV_CRITERIA: NavCriteria[] = [
 export type NavRequirement = {
 	/** The name of a `NavCriteria`, such as `rnav-departure`. */
 	criteria: string;
-	/** ERAM's RoutePriority, as published. Not used for judging or ordering. */
+	/** ERAM's RoutePriority, as published. Orders ADRs only; never used for judging. */
 	priority: number | null;
 };
 
