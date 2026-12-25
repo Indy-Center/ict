@@ -602,6 +602,148 @@ describe('route page', () => {
 		});
 	});
 
+	describe('a reroute to an ADR', () => {
+		const all = { kind: 'all', staffed: [] };
+		const adr = (id: string, text: string) => ({ id, source: 'adr', text, label: id });
+		const first = adr('SMPADR1', 'SMPDPA1 SMPKC SMPYY');
+		const second = adr('SMPADR2', 'SMPDPB2 SMPKC SMPYY');
+		const third = adr('SMPADR3', 'SMPDPC3 SMPKC SMPYY');
+		const given = settledAs({ route: first, askRoute: null });
+		const choice = settledAs({ route: first, alternatives: [second, third], askRoute: null });
+		const watching = (...flights: object[]) => ({ scope: all, flights });
+
+		const item = () => screen.getByText('TST9').closest('li')!;
+		const inRow = () => within(item().querySelector('details')!);
+		const options = () => inRow().queryAllByRole('radio');
+		const option = (name: string) => inRow().getByRole('radio', { name });
+		const copyButtons = () => within(item()).getAllByRole('button', { name: /^Copy/ });
+		/** What each copy button on the flight's row copies, the closed row's own last. */
+		async function copies() {
+			const copied = vi.fn().mockResolvedValue(undefined);
+			Object.assign(navigator, { clipboard: { writeText: copied } });
+			for (const copy of copyButtons()) await fireEvent.click(copy);
+			return copied.mock.calls.map(([text]) => text);
+		}
+		/** The row gives this ADR everywhere: chip, line, route, CRC steps and copy buttons. */
+		async function expectGiven({ id, text }: { id: string; text: string }) {
+			expect(within(item()).getByText(/^ADR /)).toHaveTextContent(`ADR ${id}`);
+			expect(within(item()).getByText(`Amend route to ${text}`)).toBeInTheDocument();
+			expect(inRow().getByText(text, { selector: 'p' })).toBeInTheDocument();
+			expect(await copies()).toEqual([text, '.fp TST9', `.am RTE ${text}`, text]);
+		}
+
+		it('names the ADR and gives the whole amended route', async () => {
+			show(watching(given));
+			await expectGiven(first);
+			expect(inRow().getByText('SMPXX')).toBeInTheDocument();
+			expect(
+				inRow().getByRole('checkbox', { name: "Keep the pilot's filed route" })
+			).toBeInTheDocument();
+		});
+
+		it('names no ADR on a reroute to any other route', () => {
+			show(watching(flagged));
+			expect(within(item()).queryByText(/^ADR/)).not.toBeInTheDocument();
+		});
+
+		it('offers no options without alternatives', () => {
+			show(watching(given));
+			expect(options()).toEqual([]);
+			expect(screen.queryByText(/Pick the departure/)).not.toBeInTheDocument();
+		});
+
+		it('offers each route above the one to amend to, in order, with the first picked', async () => {
+			show(watching(choice));
+			const group = inRow().getByRole('group', {
+				name: 'Pick the departure for the runway in use:'
+			});
+			expect(options().map((radio) => radio.closest('label')?.textContent?.trim())).toEqual([
+				first.text,
+				second.text,
+				third.text
+			]);
+			expect(option(first.text)).toBeChecked();
+			const below = group.compareDocumentPosition(screen.getByText('Amend the route to'));
+			expect(below & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+			await expectGiven(first);
+		});
+
+		it('gives the route picked, chip and commands included', async () => {
+			show(watching(choice));
+			await fireEvent.click(option(second.text));
+			expect(option(second.text)).toBeChecked();
+			expect(option(first.text)).not.toBeChecked();
+			await expectGiven(second);
+			await fireEvent.click(option(first.text));
+			await expectGiven(first);
+		});
+
+		it('changes only the flight picked for', async () => {
+			show(watching(choice, { ...choice, callsign: 'TST8' }));
+			await fireEvent.click(option(second.text));
+			const other = screen.getByText('TST8').closest('li')!;
+			expect(within(other).getByText('ADR SMPADR1')).toBeInTheDocument();
+			expect(within(other).getByRole('radio', { name: first.text })).toBeChecked();
+		});
+
+		it('keeps the pick over a refresh and a reload, until the flight goes', async () => {
+			const page = show(watching(choice));
+			await fireEvent.click(option(second.text));
+			await page.rerender(propsFor(watching({ ...choice })));
+			await tick();
+			await expectGiven(second);
+			page.unmount();
+			const again = show(watching(choice));
+			await tick();
+			await expectGiven(second);
+			expect(JSON.parse(sessionStorage.getItem('ict:route:pick')!)).toEqual({
+				'TST9|KIND|KORD|SMPXX': 'SMPADR2'
+			});
+			await again.rerender(propsFor(watching()));
+			await tick();
+			await again.rerender(propsFor(watching(choice)));
+			await tick();
+			await expectGiven(first);
+		});
+
+		it('ignores a pick that is no longer an option', async () => {
+			const page = show(watching(choice));
+			await fireEvent.click(option(second.text));
+			await page.rerender(
+				propsFor(watching(settledAs({ route: first, alternatives: [third], askRoute: null })))
+			);
+			await tick();
+			expect(options()).toHaveLength(2);
+			expect(option(first.text)).toBeChecked();
+			await expectGiven(first);
+		});
+
+		it('still keeps the filed route after a pick, and has the pick when that is undone', async () => {
+			show(watching(choice));
+			await fireEvent.click(option(second.text));
+			const keep = { name: "Keep the pilot's filed route" };
+			await fireEvent.click(screen.getByRole('checkbox', keep));
+			const validPanel = within(screen.getByRole('region', { name: 'Valid (1)' }));
+			expect(validPanel.getByText('Kept as filed')).toBeInTheDocument();
+			await fireEvent.click(validPanel.getByRole('checkbox', keep));
+			await expectGiven(second);
+		});
+
+		it('never lists the route to ask the pilot about, and puts it in place of the options', async () => {
+			const askRoute = adr('SMPADR4', 'SMPDPD4 SMPKC SMPYY');
+			show(watching(settledAs({ route: first, alternatives: [second], askRoute })));
+			expect(options()).toHaveLength(2);
+			expect(inRow().queryByRole('radio', { name: askRoute.text })).not.toBeInTheDocument();
+			await fireEvent.click(option(second.text));
+			const confirm = screen.getByRole('button', { name: 'Pilot confirms RNAV 1' });
+			await fireEvent.click(confirm);
+			expect(options()).toEqual([]);
+			await expectGiven(askRoute);
+			await fireEvent.click(confirm);
+			await expectGiven(second);
+		});
+	});
+
 	describe("the controller's controls", () => {
 		const all = { kind: 'all', staffed: [] };
 		const filed = { id: 'SMPINDO2', source: 'cdr', text: 'SMPFC SMPFD', label: 'SMPINDO2' };

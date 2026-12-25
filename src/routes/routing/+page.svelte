@@ -16,9 +16,12 @@
 		flightKey,
 		pruneOverrides,
 		savedOverrides,
+		savedPicks,
 		saveOverrides,
+		savePicks,
 		type Override,
-		type Overrides
+		type Overrides,
+		type Picks
 	} from '$lib/routing/overrides';
 	import { saveBelow, savedBelow, savedHidden, saveHidden } from '$lib/routing/preferences';
 	import { APP } from '$lib/tools';
@@ -50,6 +53,8 @@
 	});
 	/** The controller's choices about flights, kept for the browser session. */
 	let overrides = $state<Overrides>({});
+	/** The routes the controller picked among those as good as each other, kept the same way. */
+	let picks = $state<Picks>({});
 	/** The two lists with those choices made. */
 	const lists = $derived(applyOverrides(data.watch ?? { flights: [], valid: [] }, overrides));
 	const flights = $derived(lists.flights.filter((f) => !hidden.includes(f.departure)));
@@ -84,7 +89,17 @@
 		const kept = pruneOverrides(savedOverrides(), data.watch);
 		saveOverrides(kept);
 		overrides = kept;
+		const keptPicks = pruneOverrides(savedPicks(), data.watch);
+		savePicks(keptPicks);
+		picks = keptPicks;
 	});
+
+	/** Picks the route a flight's row gives, by its id. */
+	function pick(flight: Parameters<typeof flightKey>[0], id: string) {
+		const next = { ...picks, [flightKey(flight)]: id };
+		picks = next;
+		savePicks(next);
+	}
 
 	/** Makes a choice about a flight, or takes it back with null. */
 	function choose(flight: Parameters<typeof flightKey>[0], choice: Override | null) {
@@ -173,6 +188,8 @@
 						{hidden}
 						openAll={data.openAll}
 						onchoose={choose}
+						{picks}
+						onpick={pick}
 					/>
 					<ValidList
 						flights={valid}

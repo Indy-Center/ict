@@ -16,7 +16,7 @@ Scope:
 
 Routing rules:
 
-- A lookup ends in one route to give. A reroute also carries `alternatives`, the routes that tie with it on everything but the last number of their rank, such as ADRs that differ only by procedure: the controller picks (ict 0019).
+- A lookup ends in one route to give. A reroute also carries `alternatives`, the routes that tie with it on everything but the last number of their rank, such as ADRs that differ only by procedure: the controller picks one on the row, and the row gives that one (ict 0019). The pick is kept in the browser for the session, as the choices in `overrides.ts` are.
 - `LowerAltitude` and `UpperAltitude` are a range: a route only applies if the flight's filed altitude falls between them.
 - The tool lives at `/routing`, the old tools.flyindycenter.com/routing path, so the wiki's links keep working. Flight plans come from the VATSIM data feed; there's no callsign lookup, only the watch list below.
 - Every source's routes become candidates (`src/lib/routing/candidate.ts`), `judge` (`pbn.ts`) is the only place equipment is read, and `settle` (`settle.ts`) is the only place the rules live. A new source is a new candidate builder and adds no rules (ict 0018).

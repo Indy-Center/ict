@@ -10,6 +10,12 @@ export type Override = 'kept-filed' | 'coordinated' | 'returned';
 /** By `flightKey()`. */
 export type Overrides = Record<string, Override>;
 
+/**
+ * The id of the route the controller picked for a flight, where several are as good (ict 0019).
+ * By `flightKey()`, and kept as the overrides are.
+ */
+export type Picks = Record<string, string>;
+
 /** A row of "Needs attention". `returned`: it's there because the controller put it back. */
 export type AttentionFlight = WatchedFlight & { returned?: boolean };
 
@@ -26,6 +32,7 @@ type Keyed = Pick<WatchedFlight, 'callsign' | 'departure' | 'arrival' | 'filedRo
 type Lists = { flights: WatchedFlight[]; valid: ValidFlight[] };
 
 const KEY = 'ict:route:overrides';
+const PICK_KEY = 'ict:route:pick';
 const CHOICES: unknown[] = ['kept-filed', 'coordinated', 'returned'] satisfies Override[];
 
 /**
@@ -35,28 +42,42 @@ const CHOICES: unknown[] = ['kept-filed', 'coordinated', 'returned'] satisfies O
 export const flightKey = ({ callsign, departure, arrival, filedRoute }: Keyed) =>
 	[callsign, departure, arrival, filedRoute].join('|');
 
-export function savedOverrides(): Overrides {
+/** What's saved by flight under a storage key, without the values that aren't of its kind. */
+function savedByFlight<T>(key: string, isKind: (value: unknown) => value is T): Record<string, T> {
 	try {
-		const saved: unknown = JSON.parse(sessionStorage.getItem(KEY) ?? '{}');
+		const saved: unknown = JSON.parse(sessionStorage.getItem(key) ?? '{}');
 		if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
 			return Object.fromEntries(
-				Object.entries(saved).filter(([, choice]) => CHOICES.includes(choice))
+				Object.entries(saved).filter((entry): entry is [string, T] => isKind(entry[1]))
 			);
 		}
 	} catch {
-		// Not ours, or cut short: start with no choices.
+		// Not ours, or cut short: start with none.
 	}
 	return {};
 }
+
+export const savedOverrides = (): Overrides =>
+	savedByFlight(KEY, (value): value is Override => CHOICES.includes(value));
 
 export function saveOverrides(overrides: Overrides) {
 	sessionStorage.setItem(KEY, JSON.stringify(overrides));
 }
 
-/** Without the choices for flights in neither list. */
-export function pruneOverrides(overrides: Overrides, { flights, valid }: Lists): Overrides {
+export const savedPicks = (): Picks =>
+	savedByFlight(PICK_KEY, (value): value is string => typeof value === 'string');
+
+export function savePicks(picks: Picks) {
+	sessionStorage.setItem(PICK_KEY, JSON.stringify(picks));
+}
+
+/** Overrides or picks, without those for flights in neither list. */
+export function pruneOverrides<T>(
+	saved: Record<string, T>,
+	{ flights, valid }: Lists
+): Record<string, T> {
 	const listed = new Set([...flights, ...valid].map(flightKey));
-	return Object.fromEntries(Object.entries(overrides).filter(([key]) => listed.has(key)));
+	return Object.fromEntries(Object.entries(saved).filter(([key]) => listed.has(key)));
 }
 
 /** A filed CDR with a route to give that isn't what was filed, so it can be returned to it. */

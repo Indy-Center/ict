@@ -7,13 +7,20 @@
 		CopyButton,
 		Disclosure,
 		EmptyState,
+		Fieldset,
 		Icon,
-		Panel
+		Panel,
+		Radio
 	} from '@indy-center/centerline-svelte';
 	import { mdiAirplaneAlert } from '@mdi/js';
 	import { amendCommand, loadCommand } from '$lib/routing/crc';
 	import { formatAltitude } from '$lib/routing/flight';
-	import type { AttentionFlight, Override } from '$lib/routing/overrides';
+	import {
+		flightKey,
+		type AttentionFlight,
+		type Override,
+		type Picks
+	} from '$lib/routing/overrides';
 	import type { NavState } from '$lib/routing/pbn';
 	import type { Watch } from '$lib/server/watch';
 
@@ -21,11 +28,16 @@
 		watch,
 		openAll = false,
 		hidden = [],
-		onchoose
+		onchoose,
+		picks,
+		onpick
 	}: {
 		watch: Omit<Watch, 'flights' | 'valid'> & { flights: AttentionFlight[] };
 		/** The controller's choice about a flight. */
 		onchoose: (flight: AttentionFlight, choice: Override | null) => void;
+		/** The routes the controller picked, where a flight has several as good. */
+		picks: Picks;
+		onpick: (flight: AttentionFlight, id: string) => void;
 		/** Every row open from the start (the dev demo's `&open`). */
 		openAll?: boolean;
 		/** Airports whose flights are left out: turned off, or staffed below the member. */
@@ -56,12 +68,33 @@
 
 	/**
 	 * The route a row is asking for: the one to ask the pilot about, once they've confirmed they
-	 * can fly it or when there's no other, otherwise the one that needs no asking.
+	 * can fly it or when there's no other, otherwise the one that needs no asking, or the
+	 * controller's pick among those as good.
 	 */
-	function rerouteTo({ callsign, settlement: { route, askRoute } }: Flight) {
-		const asked = askRoute !== null && (confirmedRnav[callsign] === true || route === null);
-		const text = (asked ? askRoute : route)?.text;
-		return text === undefined ? null : { text, asked };
+	function rerouteTo(flight: Flight) {
+		const { route, askRoute } = flight.settlement;
+		const asked = askRoute !== null && (confirmedRnav[flight.callsign] === true || route === null);
+		if (asked) return { ...askRoute, asked };
+		// A pick that's no longer an option is ignored.
+		const picked = optionsFor(flight).find(({ id }) => id === picks[flightKey(flight)]) ?? route;
+		return picked && { ...picked, asked };
+	}
+
+	/** The routes to pick from, best first; none when there's only the one to give. */
+	function optionsFor({ settlement: { route, alternatives = [] } }: Flight) {
+		return route && alternatives.length > 0 ? [route, ...alternatives] : [];
+	}
+
+	/** The flight's picked id, to bind its radios to: a group can't bind to a pair of functions. */
+	function pickOf(flight: Flight) {
+		return {
+			get id() {
+				return rerouteTo(flight)?.id;
+			},
+			set id(id) {
+				if (id !== undefined) onpick(flight, id);
+			}
+		};
 	}
 
 	const count = $derived(watch.flights.length);
@@ -163,6 +196,7 @@
 									</span>
 								{:else if target}
 									<Badge variant="orange" size="sm">Reroute</Badge>
+									{#if target.source === 'adr'}<Chip>ADR {target.id}</Chip>{/if}
 									<span class="min-w-0 truncate text-sm">
 										Amend route to {target.text}{flight.settlement.route ? '' : ' (if RNAV 1)'}
 									</span>
@@ -197,8 +231,29 @@
 								</div>
 							{:else if target}
 								{@const { route, askRoute, note } = flight.settlement}
+								{@const options = optionsFor(flight)}
+								{@const pick = pickOf(flight)}
 								<div class="border-border rounded-lg border p-3">
 									{#if note}<p class="mb-3 text-sm">{note}</p>{/if}
+									<!-- They choose between the routes to give, so not while the asked one is shown. -->
+									{#if !target.asked && options.length > 0}
+										<Fieldset
+											legend="Pick the departure for the runway in use:"
+											class="mb-3 min-w-0"
+										>
+											<!-- Mono from here: Radio's own class is for layout only. -->
+											<div class="font-mono">
+												{#each options as option (option.id)}
+													<Radio
+														label={option.text}
+														name="departure-{flight.callsign}"
+														value={option.id}
+														bind:group={pick.id}
+													/>
+												{/each}
+											</div>
+										</Fieldset>
+									{/if}
 									<p class="text-muted-foreground text-sm font-medium">
 										Amend the route to{target.asked ? ' (RNAV 1 route)' : ''}
 									</p>
