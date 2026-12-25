@@ -15,6 +15,7 @@ vi.mock('../src/lib/routing/alerts', async (original) => ({
 
 afterEach(() => {
 	vi.useRealTimers();
+	vi.unstubAllEnvs();
 	vi.mocked(chime).mockClear();
 	localStorage.clear();
 });
@@ -490,7 +491,9 @@ describe('route page', () => {
 			await tick();
 			await page.rerender(propsFor({ scope: all, flights: [], valid: [asFiled, onCdr] }));
 			await tick();
-			vi.advanceTimersByTime(6000);
+			// Past the chime's delay, and an odd number of seconds: a flashing title is back to
+			// "Routing" on every even one.
+			vi.advanceTimersByTime(7000);
 			await tick();
 			expect(chime).not.toHaveBeenCalled();
 			expect(document.title).toMatch(/^Routing/);
@@ -532,11 +535,13 @@ describe('route page', () => {
 				expect(within(panel()).queryByRole('complementary')).not.toBeInTheDocument();
 			});
 
+			// Each device is in a zone where it's another day, so its own date would be wrong.
 			it.each([
-				[{ kind: 'zone', zone: 'Pacific/Kiritimati' }, 'Tue 2 Jun'],
-				[{ kind: 'zone', zone: 'Pacific/Pago_Pago' }, 'Sun 31 May'],
-				[{ kind: 'zulu' }, 'Mon 1 Jun']
-			])('gives the date in the time zone the member saved (%o)', (timeZone, date) => {
+				[{ kind: 'zone', zone: 'Pacific/Kiritimati' }, 'UTC', 'Tue 2 Jun'],
+				[{ kind: 'zone', zone: 'Pacific/Pago_Pago' }, 'UTC', 'Sun 31 May'],
+				[{ kind: 'zulu' }, 'Pacific/Kiritimati', 'Mon 1 Jun']
+			])('gives the date in the time zone the member saved (%o)', (timeZone, device, date) => {
+				vi.stubEnv('TZ', device);
 				at('2026-06-10T12:00:00Z');
 				const data = { timeZone, member: undefined, identityUrl: '', deployment: null };
 				const { data: pageData } = propsFor(withList('2026-06-01T10:30:00Z')) as { data: never };
