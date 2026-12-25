@@ -62,6 +62,12 @@ const DEMO_FEED = {
 			groundspeed: 0,
 			flight_plan: plan({ arrival: 'KMCO', route: 'SMPFE SMPFF' })
 		},
+		// Filed a CDR that needs no coordination, for a pair with no other route: no way back.
+		{
+			callsign: 'DEMO11',
+			groundspeed: 0,
+			flight_plan: plan({ arrival: 'KMCO', route: 'SMPFI SMPFJ' })
+		},
 		// A DC-6, no RNAV equipment: never offered RNAV.
 		{
 			callsign: 'DEMO4',

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { canReturn } from '../src/lib/routing/overrides';
 import { DEFAULT_NAV_CRITERIA, type NavCriteria } from '../src/lib/routing/pbn';
 import { cached } from '../src/lib/server/cache';
 import { demoWatch } from '../src/lib/server/demo';
@@ -452,7 +453,10 @@ describe('watch', () => {
 
 	it('shows every kind of row in the demo', async () => {
 		const { flights, valid } = await demoWatch(fetcher);
+		// The CDR rows with a way back to the ADAR route, and without.
+		expect(valid.filter((f) => canReturn(f.settlement)).map((f) => f.callsign)).toEqual(['DEMO8']);
 		expect(valid.map((f) => [f.callsign, f.status, f.settlement.reason])).toEqual([
+			['DEMO11', 'ground', 'accepted'],
 			['DEMO5', 'prefile', 'no-route'],
 			['DEMO7', 'ground', 'as-filed'],
 			['DEMO8', 'ground', 'accepted']

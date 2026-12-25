@@ -28,6 +28,16 @@ export const SAMPLE_CDRS: Cdr[] = [
 		navEquipment: 1
 	},
 	{
+		// Filed, it has no route to go back to: no route serves this pair.
+		code: 'SMPINMC2',
+		departure: 'KIND',
+		arrival: 'KMCO',
+		departureFix: 'SMPFI',
+		routeString: 'KIND SMPFI SMPFJ KMCO',
+		coordinationRequired: false,
+		navEquipment: 1
+	},
+	{
 		// No route serves this pair, so there's nothing to amend to instead.
 		code: 'SMPINMC1',
 		departure: 'KIND',
