@@ -41,11 +41,21 @@ const flagged = {
 	altitude: 36000,
 	filedRoute: 'SMPXX',
 	status: 'ground',
-	issues: [{ kind: 'reroute', summary: 'SMPAA SMPAB' }],
-	route: { id: 'T', text: 'SMPAA SMPAB' },
-	rnavRoute: { id: 'R', text: 'SMPRA SMPRR1', needs: 'RNAV 1' },
-	navBasis: 'equipment'
+	settlement: {
+		kind: 'issue',
+		issue: 'reroute',
+		filed: null,
+		route: { id: 'T', source: 'adar', text: 'SMPAA SMPAB', label: null },
+		askRoute: { id: 'R', source: 'adar', text: 'SMPRA SMPRR1', label: null },
+		note: null
+	},
+	navBasis: { departure: 'unsure', arrival: 'unsure' }
 };
+/** The same flight, settled another way. */
+const settledAs = (extra: object) => ({
+	...flagged,
+	settlement: { ...flagged.settlement, ...extra }
+});
 
 describe('route page', () => {
 	it('lists flights needing attention, each opening to its details', () => {
@@ -134,17 +144,39 @@ describe('route page', () => {
 		expect([...item.querySelectorAll('button')].filter((b) => !b.closest('details'))).toEqual([]);
 	});
 
-	it('gives a Confirm RNAV row a copy button beside it until the pilot confirms', async () => {
-		const asked = {
-			...flagged,
-			callsign: 'TST7',
-			filedRoute: 'SMPRA SMPRR1',
-			issues: [{ kind: 'confirm-rnav', summary: 'SMPRA SMPRR1' }]
-		};
-		show({ scope: { kind: 'all', staffed: [] }, flights: [asked] });
-		expect(names(besideRow('TST7'))).toEqual(["Copy TST7's new route"]);
-		await fireEvent.click(screen.getByRole('button', { name: 'Pilot confirms RNAV 1' }));
-		expect(besideRow('TST7')).toEqual([]);
+	it('asks nothing when the plan settles the route', () => {
+		show({ scope: { kind: 'all', staffed: [] }, flights: [settledAs({ askRoute: null })] });
+		expect(screen.getByText('Amend route to SMPAA SMPAB')).toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: /Pilot confirms/ })).not.toBeInTheDocument();
+		expect(screen.queryByText(/Only if the pilot confirms/)).not.toBeInTheDocument();
+	});
+
+	it('marks the only route as one to give if the pilot confirms RNAV 1', () => {
+		show({ scope: { kind: 'all', staffed: [] }, flights: [settledAs({ route: null })] });
+		expect(screen.getByText('Amend route to SMPRA SMPRR1 (if RNAV 1)')).toBeInTheDocument();
+		expect(screen.getByText('Amend the route to (RNAV 1 route)')).toBeInTheDocument();
+		expect(screen.getByText('Only if the pilot confirms RNAV 1.')).toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: /Pilot confirms/ })).not.toBeInTheDocument();
+	});
+
+	it('says above the route to amend to why the filed route was ruled out', () => {
+		const note = 'Filed a route needing RNAV 1, but the plan shows an invented reason.';
+		show({ scope: { kind: 'all', staffed: [] }, flights: [settledAs({ askRoute: null, note })] });
+		const above = screen
+			.getByText(note)
+			.compareDocumentPosition(screen.getByText('Amend the route to'));
+		expect(above & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+	});
+
+	it('says what the plan shows of RNAV 1, by phase where they differ', () => {
+		const other = { ...flagged, callsign: 'TST8' };
+		const navBasis = { departure: 'shown', arrival: 'ruled-out' };
+		show({ scope: { kind: 'all', staffed: [] }, flights: [flagged, { ...other, navBasis }] });
+		const row = (callsign: string) => screen.getByText(callsign).closest('details')!;
+		expect(row('TST9')).toHaveTextContent('RNAV 1: unsure from the plan');
+		expect(row('TST8')).toHaveTextContent(
+			'RNAV 1: shown by the plan for departures, ruled out by the plan for arrivals'
+		);
 	});
 
 	it('keeps an open row open when the list refreshes', async () => {
@@ -212,25 +244,6 @@ describe('route page', () => {
 		await fireEvent.change(slider);
 		expect(chime).toHaveBeenCalledWith(30);
 		expect(localStorage.getItem('ict:route:volume')).toBe('30');
-	});
-
-	it('asks the controller to confirm RNAV for a filed RNAV route, then clears it', async () => {
-		const asked = {
-			...flagged,
-			callsign: 'TST8',
-			filedRoute: 'SMPRA SMPRR1',
-			issues: [{ kind: 'confirm-rnav', summary: 'SMPRA SMPRR1' }]
-		};
-		show({ scope: { kind: 'all', staffed: [] }, flights: [asked] });
-		expect(screen.getByText('Confirm RNAV')).toBeInTheDocument();
-		// Laid out like a reroute row: the route to amend to, the filed route, the confirm button.
-		expect(screen.getByText('Amend the route to')).toBeInTheDocument();
-		expect(screen.getByText('Amend route to SMPAA SMPAB')).toBeInTheDocument();
-		expect(screen.getByText('SMPAA SMPAB', { selector: 'p' })).toBeInTheDocument();
-		expect(screen.getByText('SMPRA SMPRR1', { selector: 'span' })).toBeInTheDocument();
-		await fireEvent.click(screen.getByRole('button', { name: 'Pilot confirms RNAV 1' }));
-		expect(screen.getByText('The filed route is correct. No amendment.')).toBeInTheDocument();
-		expect(screen.getByText('RNAV 1 confirmed: filed route is correct')).toBeInTheDocument();
 	});
 
 	it('says when nothing needs attention, and shows the airports watched as chips', () => {

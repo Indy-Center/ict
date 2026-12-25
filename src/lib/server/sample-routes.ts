@@ -134,5 +134,18 @@ export const SAMPLE_ROUTES: Route[] = [
 		navRequirements: [],
 		order: 1,
 		event: null
+	},
+	{
+		// The pair's only route, and it needs RNAV 1.
+		id: 'SAMPLE-SDF-MIA-1',
+		source: 'adar',
+		routeString: '.SMPDP6.SMPCE..SMPCF..',
+		departures: ['KSDF'],
+		arrivals: ['KMIA'],
+		...always,
+		aircraftClasses: [],
+		navRequirements: [{ criteria: 'rnav-departure', priority: 1 }],
+		order: 1,
+		event: null
 	}
 ];

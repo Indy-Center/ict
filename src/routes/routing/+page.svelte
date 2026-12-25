@@ -51,12 +51,12 @@
 		flashing && flashOn ? '● Flight needs attention' : `${count ? `(${count}) ` : ''}${TITLE}`
 	);
 
-	// Each flight with its issues, so a new issue on a listed flight alerts too.
+	// Each flight with its issue, so a new issue on a listed flight alerts too.
 	let seen: Set<string> | undefined;
 	/** Chimes waiting out their delay, cleared when the page goes. */
 	const chimes = new Set<ReturnType<typeof setTimeout>>();
 	const keysOf = (list: NonNullable<typeof data.watch>['flights']) =>
-		new Set(list.map((f) => `${f.callsign}:${f.issues.map((i) => i.kind)}`));
+		new Set(list.map((f) => `${f.callsign}:${f.settlement.issue}`));
 	/**
 	 * For a change the member makes to what's listed: what it brings in isn't news. A flight that
 	 * comes to them because a position below signed off is.

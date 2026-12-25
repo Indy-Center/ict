@@ -22,21 +22,27 @@ const plan = (extra: object) => ({
 
 const DEMO_FEED = {
 	pilots: [
-		// Filed PBN/: the RNAV route, outright.
+		// PBN/ shows RNAV 1: the RNAV route, outright.
 		{ callsign: 'DEMO1', groundspeed: 0, flight_plan: plan({}) },
-		// G but no R, and only an RNAV route at this altitude: offered only if confirmed.
+		// G but no R, and the only route needs RNAV 1: offered only if the pilot confirms.
 		{
 			callsign: 'DEMO3',
 			groundspeed: 0,
 			flight_plan: plan({
 				aircraft: 'B738/M-SDGW/LB1',
 				departure: 'KSDF',
-				arrival: 'KATL',
+				arrival: 'KMIA',
 				altitude: '37000',
 				remarks: '/V/'
 			})
 		},
-		// G but no R, and filed the RNAV route: the controller asks rather than amends.
+		// Filed the RNAV route, but PBN/ has no RNAV 1 code: the conventional route, with why.
+		{
+			callsign: 'DEMO6',
+			groundspeed: 0,
+			flight_plan: plan({ remarks: 'PBN/B2C1 /V/', route: 'SMPAA SMPAB SMPAR1' })
+		},
+		// G but no R, and filed the RNAV route: taken on the pilot's word, so not listed.
 		{
 			callsign: 'DEMO7',
 			groundspeed: 0,
@@ -68,7 +74,8 @@ const DEMO_FEED = {
 			callsign: 'DEMO2',
 			flight_plan: plan({ aircraft: 'B738/M-SDGW/LB1', remarks: '/V/' })
 		},
-		// No equipment at all, and only an RNAV route at this altitude: nothing fits, so not listed.
+		// No equipment at all, and the only route at this altitude needs area navigation: nothing to
+		// give, so not listed.
 		{
 			callsign: 'DEMO5',
 			flight_plan: plan({

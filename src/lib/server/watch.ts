@@ -8,9 +8,16 @@ import {
 	staffedBelow,
 	type Staffing
 } from '$lib/routing/coverage';
+import { routeCandidates } from '$lib/routing/candidate';
 import { toFlight } from '$lib/routing/flight';
-import { navCapability } from '$lib/routing/pbn';
-import { reviewFlight, type Issue, type Review } from '$lib/routing/review';
+import {
+	DEFAULT_NAV_CRITERIA,
+	judge,
+	type NavCriteria,
+	type NavFlightPlan,
+	type NavState
+} from '$lib/routing/pbn';
+import { settle, type Settlement } from '$lib/routing/settle';
 import { facilities, routeData } from './routes-api';
 import { readFeed } from './vatsim';
 import { readControllers } from './vnas';
@@ -29,12 +36,12 @@ export type WatchedFlight = {
 	filedRoute: string;
 	/** `prefile` hasn't connected yet; `ground` is connected and not yet moving. */
 	status: 'prefile' | 'ground';
-	issues: Issue[];
-	route: Review['route'];
-	rnavRoute: Review['rnavRoute'];
-	/** Where the RNAV answer came from: filed PBN/, equipment letters, or nothing. */
-	navBasis: 'pbn' | 'equipment' | 'none';
+	settlement: Extract<Settlement, { kind: 'issue' }>;
+	navBasis: NavBasis;
 };
+
+/** What the plan says of RNAV 1, by phase: a pilot can decline one and not the other. */
+export type NavBasis = { departure: NavState; arrival: NavState };
 
 export type Watch = {
 	/**
@@ -106,6 +113,14 @@ async function othersOnline(
 	}
 }
 
+function navBasis(plan: NavFlightPlan, criteria: NavCriteria[]): NavBasis {
+	const stateOf = (name: string): NavState => {
+		const found = criteria.find((known) => known.criteria === name);
+		return found ? judge(plan, found).state : 'unsure';
+	};
+	return { departure: stateOf('rnav-departure'), arrival: stateOf('rnav-arrival') };
+}
+
 /** Departures from the member's airports that need a reroute. */
 export async function watch(
 	fetcher: typeof fetch,
@@ -154,7 +169,7 @@ export async function watch(
 			aircraftType: plan.aircraft_short?.toUpperCase() ?? '',
 			filedRoute: plan.route.trim(),
 			status: entry.groundspeed === null ? ('prefile' as const) : ('ground' as const),
-			navBasis: navCapability(plan).basis
+			navBasis: navBasis(plan, DEFAULT_NAV_CRITERIA)
 		};
 
 		const made = toFlight(entry.callsign, plan);
@@ -162,18 +177,14 @@ export async function watch(
 		if ('problem' in made) continue;
 
 		const { flight } = made;
-		const pairRoutes = data.routes.filter(
-			(r) => r.departures.includes(flight.departure) && r.arrivals.includes(flight.arrival)
-		);
-		const review = reviewFlight(flight, pairRoutes, data.classes, now);
-		if (review.issues.length === 0) continue;
+		const candidates = routeCandidates(flight, data.routes, data.classes, now);
+		const settlement = settle(flight, candidates, DEFAULT_NAV_CRITERIA);
+		if (settlement.kind === 'valid') continue;
 		flights.push({
 			...base,
 			aircraftType: flight.aircraftType,
 			altitude: flight.altitude,
-			issues: review.issues,
-			route: review.route,
-			rnavRoute: review.rnavRoute
+			settlement
 		});
 	}
 

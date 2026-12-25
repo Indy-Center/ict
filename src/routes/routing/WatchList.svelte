@@ -12,7 +12,7 @@
 	import { mdiAirplaneAlert } from '@mdi/js';
 	import { amendCommand, loadCommand } from '$lib/routing/crc';
 	import { formatAltitude } from '$lib/routing/flight';
-	import type { IssueKind } from '$lib/routing/review';
+	import type { NavState } from '$lib/routing/pbn';
 	import type { Watch } from '$lib/server/watch';
 
 	let {
@@ -27,18 +27,18 @@
 		hidden?: string[];
 	} = $props();
 
-	const LABELS: Record<IssueKind, { text: string; variant: 'orange' | 'yellow' }> = {
-		reroute: { text: 'Reroute', variant: 'orange' },
-		'confirm-rnav': { text: 'Confirm RNAV', variant: 'yellow' }
-	};
-
-	const NAV: Record<string, string> = {
-		pbn: 'R in Item 10, PBN/ codes decide',
-		equipment: 'G but no R: ask the pilot',
-		none: 'none shown'
+	const NAV: Record<NavState, string> = {
+		shown: 'shown by the plan',
+		'ruled-out': 'ruled out by the plan',
+		unsure: 'unsure from the plan'
 	};
 
 	type Flight = Watch['flights'][number];
+
+	function rnav1({ departure, arrival }: Flight['navBasis']): string {
+		if (departure === arrival) return NAV[departure];
+		return `${NAV[departure]} for departures, ${NAV[arrival]} for arrivals`;
+	}
 
 	/** Flights whose pilot has confirmed RNAV, so their RNAV route shows. */
 	let confirmedRnav = $state<Record<string, boolean>>({});
@@ -49,39 +49,14 @@
 	 */
 	let openRows = $state<Record<string, boolean>>({});
 
-	const has = (flight: Flight, kind: IssueKind) => flight.issues.some((i) => i.kind === kind);
-
 	/**
-	 * The route a row is asking for. A reroute: the RNAV one once the pilot has confirmed it (or
-	 * when there's no other), otherwise the one that needs no confirming. A Confirm RNAV row: the
-	 * conventional route, until the pilot confirms and the filed route stands. Null otherwise.
+	 * The route a row is asking for: the one to ask the pilot about, once they've confirmed they
+	 * can fly it or when there's no other, otherwise the one that needs no asking.
 	 */
-	function rerouteTo(flight: Flight): string | null {
-		const confirmed = confirmedRnav[flight.callsign] === true;
-		if (has(flight, 'reroute')) {
-			if (flight.rnavRoute && (confirmed || !flight.route)) return flight.rnavRoute.text;
-			return flight.route?.text ?? null;
-		}
-		if (has(flight, 'confirm-rnav') && !confirmed) return flight.route?.text ?? null;
-		return null;
-	}
-
-	/** What to do, in a few words, for the row's one line. */
-	function action(flight: Flight): string {
-		const target = rerouteTo(flight);
-		if (target) {
-			const onlyIf =
-				has(flight, 'reroute') && !flight.route && flight.rnavRoute
-					? ` (if ${flight.rnavRoute.needs})`
-					: '';
-			return `Amend route to ${target}${onlyIf}`;
-		}
-		if (has(flight, 'confirm-rnav') && flight.rnavRoute) {
-			const needs = flight.rnavRoute.needs;
-			if (confirmedRnav[flight.callsign]) return `${needs} confirmed: filed route is correct`;
-			return `Ask: ${needs}? Filed route needs it`;
-		}
-		return '';
+	function rerouteTo({ callsign, settlement: { route, askRoute } }: Flight) {
+		const asked = askRoute !== null && (confirmedRnav[callsign] === true || route === null);
+		const text = (asked ? askRoute : route)?.text;
+		return text === undefined ? null : { text, asked };
 	}
 
 	const count = $derived(watch.flights.length);
@@ -175,81 +150,42 @@
 								<span class="text-muted-foreground font-mono text-sm">
 									{flight.departure}–{flight.arrival}
 								</span>
-								{#each flight.issues as issue (issue.kind)}
-									<Badge variant={LABELS[issue.kind].variant} size="sm">
-										{LABELS[issue.kind].text}
-									</Badge>
-								{/each}
-								<span class="min-w-0 truncate text-sm">{action(flight)}</span>
+								{#if target}
+									<Badge variant="orange" size="sm">Reroute</Badge>
+									<span class="min-w-0 truncate text-sm">
+										Amend route to {target.text}{flight.settlement.route ? '' : ' (if RNAV 1)'}
+									</span>
+								{/if}
 							</span>
 						{/snippet}
 
 						<div class="space-y-3 pb-4">
-							{#if has(flight, 'reroute')}
-								{@const confirmed =
-									flight.route !== null && confirmedRnav[flight.callsign] === true}
-								{@const rnav = flight.rnavRoute !== null && (confirmed || flight.route === null)}
-								{@const shown = rnav ? flight.rnavRoute : flight.route}
-								{#if shown}
-									<div class="border-border rounded-lg border p-3">
-										<p class="text-muted-foreground text-sm font-medium">
-											Amend the route to{rnav ? ` (${flight.rnavRoute?.needs} route)` : ''}
-										</p>
-										{@render amendTo(flight, shown.text)}
-										<p class="text-muted-foreground mt-2 text-sm">
-											Filed route:
-											<span class="font-mono break-words">{flight.filedRoute || 'none filed'}</span>
-										</p>
-										{#if flight.rnavRoute}
-											{#if flight.route}
-												<Button
-													size="sm"
-													variant="secondary"
-													class="mt-3"
-													pressed={confirmed}
-													onclick={() => (confirmedRnav[flight.callsign] = !confirmed)}
-												>
-													Pilot confirms {flight.rnavRoute.needs}
-												</Button>
-											{:else}
-												<p class="mt-2 text-sm">
-													Only if the pilot confirms {flight.rnavRoute.needs}.
-												</p>
-											{/if}
-										{/if}
-									</div>
-								{/if}
-							{/if}
-							{#if has(flight, 'confirm-rnav') && flight.rnavRoute}
-								{@const confirmed = confirmedRnav[flight.callsign] === true}
-								{@const needs = flight.rnavRoute.needs}
-								<!-- Laid out like a reroute row's box, with the confirm button deciding it. -->
+							{#if target}
+								{@const { route, askRoute, note } = flight.settlement}
 								<div class="border-border rounded-lg border p-3">
-									{#if confirmed}
-										<p class="text-muted-foreground text-sm font-medium">{needs} confirmed</p>
-										<p class="mt-1 font-semibold">The filed route is correct. No amendment.</p>
-									{:else if flight.route}
-										<p class="text-muted-foreground text-sm font-medium">Amend the route to</p>
-										{@render amendTo(flight, flight.route.text)}
-									{:else}
-										<p class="text-muted-foreground text-sm font-medium">Ask the pilot</p>
-										<p class="mt-1 font-semibold">
-											Are you {needs} capable? If not, no route fits; they keep the filed route.
-										</p>
-									{/if}
+									{#if note}<p class="mb-3 text-sm">{note}</p>{/if}
+									<p class="text-muted-foreground text-sm font-medium">
+										Amend the route to{target.asked ? ' (RNAV 1 route)' : ''}
+									</p>
+									{@render amendTo(flight, target.text)}
 									<p class="text-muted-foreground mt-2 text-sm">
 										Filed route:
-										<span class="font-mono break-words">{flight.filedRoute}</span>
+										<span class="font-mono break-words">{flight.filedRoute || 'none filed'}</span>
 									</p>
-									<Button
-										size="sm"
-										variant="secondary"
-										class="mt-3"
-										pressed={confirmed}
-										onclick={() => (confirmedRnav[flight.callsign] = !confirmed)}
-									>
-										Pilot confirms {needs}
-									</Button>
+									<!-- Of the default criteria, a plan can only leave the RNAV 1 ones unsure. -->
+									{#if askRoute && route}
+										<Button
+											size="sm"
+											variant="secondary"
+											class="mt-3"
+											pressed={target.asked}
+											onclick={() => (confirmedRnav[flight.callsign] = !target.asked)}
+										>
+											Pilot confirms RNAV 1
+										</Button>
+									{:else if askRoute}
+										<p class="mt-2 text-sm">Only if the pilot confirms RNAV 1.</p>
+									{/if}
 								</div>
 							{/if}
 
@@ -258,13 +194,13 @@
 								· <span class="font-mono">{flight.aircraftType || 'no type'}</span>
 								· {formatAltitude(flight.altitude)}
 								· {flight.status === 'prefile' ? 'Prefiled' : 'On the ground'}
-								· RNAV: {NAV[flight.navBasis]}
+								· RNAV 1: {rnav1(flight.navBasis)}
 							</p>
 						</div>
 					</Disclosure>
 					<!-- The route the line names; the CRC commands need two steps, so they're inside. -->
 					{#if target && !open}
-						<CopyButton text={target} label="{flight.callsign}'s new route" class="shrink-0" />
+						<CopyButton text={target.text} label="{flight.callsign}'s new route" class="shrink-0" />
 					{/if}
 				</li>
 			{/each}

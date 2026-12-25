@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { cached } from '../src/lib/server/cache';
+import { demoWatch } from '../src/lib/server/demo';
 import { routeData } from '../src/lib/server/routes-api';
 import { indexFeed } from '../src/lib/server/vatsim';
 import { isLocked, signInUrl } from '../src/lib/server/gate';
@@ -132,9 +133,55 @@ describe('watch', () => {
 		const session = { activeSession: controller('1', 'IND_TMU') } as never;
 		const result = await watch(fetcher, undefined, session, now, 'all');
 		expect(result.scope).toMatchObject({ kind: 'pick' });
-		expect(result.flights.map((f) => [f.callsign, f.status, f.issues.map((i) => i.kind)])).toEqual([
-			['TST2', 'ground', ['reroute']]
+		expect(result.flights.map((f) => [f.callsign, f.status, f.settlement.issue])).toEqual([
+			['TST2', 'ground', 'reroute']
 		]);
+	});
+
+	/** What's listed for one flight plan at KIND, null when it isn't. */
+	async function listed(key: string, extra: object) {
+		const pilots = [{ callsign: 'TST1', flight_plan: plan(extra), groundspeed: 0 }];
+		const one = (async (url: string) =>
+			Response.json(url.includes('vatsim') ? { pilots, prefiles: [] } : positions)) as typeof fetch;
+		const session = { activeSession: controller('1', 'IND_TMU') } as never;
+		return (await watch(one, undefined, session, now, key)).flights[0] ?? null;
+	}
+
+	it('carries how the flight was settled, and what its plan shows of RNAV 1', async () => {
+		const gps = { aircraft: 'B738/M-SDGW/LB1', remarks: '/V/' };
+		expect(await listed('unsure', { ...gps, route: 'SMPXX' })).toMatchObject({
+			settlement: {
+				route: { id: 'SAMPLE-IND-ORD-2', text: 'SMPAA SMPAC SMPAD SMPAC2' },
+				askRoute: { id: 'SAMPLE-IND-ORD-1', text: 'SMPAA SMPAB SMPAR1' },
+				note: null
+			},
+			navBasis: { departure: 'unsure', arrival: 'unsure' }
+		});
+		expect(await listed('phases', { remarks: 'NAV/RNVD1A0' })).toMatchObject({
+			settlement: { route: { id: 'SAMPLE-IND-ORD-2' }, askRoute: null, note: expect.any(String) },
+			navBasis: { departure: 'shown', arrival: 'ruled-out' }
+		});
+	});
+
+	it("doesn't list a pilot who filed the RNAV route when the plan leaves RNAV unsure", async () => {
+		expect(
+			await listed('word', { aircraft: 'B738/M-SDGW/LB1', aircraft_faa: 'B738/G', remarks: '/V/' })
+		).toBeNull();
+	});
+
+	it('shows every kind of row in the demo', async () => {
+		const { flights } = await demoWatch(fetcher);
+		const rows = flights.map(({ callsign, settlement: { route, askRoute, note } }) => [
+			callsign,
+			{ route: !!route, ask: !!askRoute, note: !!note }
+		]);
+		expect(Object.fromEntries(rows)).toEqual({
+			DEMO1: { route: true, ask: false, note: false },
+			DEMO2: { route: true, ask: true, note: false },
+			DEMO3: { route: false, ask: true, note: false },
+			DEMO4: { route: true, ask: false, note: false },
+			DEMO6: { route: true, ask: false, note: true }
+		});
 	});
 
 	it('narrows to the airports a controller is working', async () => {
