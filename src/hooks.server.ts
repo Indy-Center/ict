@@ -2,6 +2,16 @@ import type { Handle } from '@sveltejs/kit';
 import { sequence } from '@sveltejs/kit/hooks';
 import { colorSchemeHandle } from '@indy-center/centerline-svelte/hooks';
 import { getSessionContext } from '$lib/server/identity';
+import { moved } from '$lib/server/moved';
+
+// First, so a moved address costs no call to identity.
+const redirects: Handle = ({ event, resolve }) => {
+	const move = moved(event.url);
+	if (move) {
+		return new Response(null, { status: move.status, headers: { location: move.location } });
+	}
+	return resolve(event);
+};
 
 const session: Handle = async ({ event, resolve }) => {
 	event.locals.session = await getSessionContext(event);
@@ -13,4 +23,4 @@ const session: Handle = async ({ event, resolve }) => {
 // say), where it may not, so the types differ though the hook awaits either.
 const colorScheme = colorSchemeHandle({ fallback: 'dark' }) as Handle;
 
-export const handle = sequence(colorScheme, session);
+export const handle = sequence(redirects, colorScheme, session);

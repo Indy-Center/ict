@@ -29,6 +29,9 @@ export type ToolGroup = {
 // icon come from Centerline's list.
 const charts = INDY_CENTER_APPS.find((app) => app.label === 'Charts');
 
+/** Where Charts is, without a trailing slash. */
+export const CHARTS_URL = (charts?.href ?? 'https://charts.flyindycenter.com').replace(/\/$/, '');
+
 // "Library" here is the wiki, which calls itself Indy Library: the controller
 // documents, not the Library app's courses. Its address comes from Centerline's
 // footer links.
@@ -59,7 +62,7 @@ const controllerTools: readonly Tool[] = [
 	},
 	{
 		label: 'Charts',
-		href: charts?.href ?? 'https://charts.flyindycenter.com',
+		href: CHARTS_URL,
 		description: charts?.description ?? 'Airport charts for your session',
 		icon: charts?.icon ?? mdiMap
 	},
