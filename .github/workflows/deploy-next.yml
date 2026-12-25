@@ -1,0 +1,38 @@
+name: Build and Deploy the test build
+
+# The `next` branch is the test build at next.tools.flyindycenter.com: the Worker `ict-next`,
+# the `next` environment in wrangler.jsonc.
+on:
+  push:
+    branches:
+      - next
+
+jobs:
+  # The checks first; a failing check skips the deploy.
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  build-and-deploy:
+    needs: ci
+    runs-on: ubuntu-latest
+    name: Build and Deploy
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_WORKERS_API_KEY }}
+          command: deploy --env next

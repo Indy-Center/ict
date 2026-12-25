@@ -2,6 +2,7 @@
 	import '../app.css';
 	import { page } from '$app/state';
 	import { Footer, Header, setColorScheme, Toaster } from '@indy-center/centerline-svelte';
+	import TestBuildBanner from '$lib/TestBuildBanner.svelte';
 	import { APP } from '$lib/tools';
 
 	let { data, children } = $props();
@@ -23,6 +24,7 @@
 		signInHref="{data.identityUrl}/login?return_url={back}"
 		signOutHref="{data.identityUrl}/logout?return_url={back}"
 	/>
+	<TestBuildBanner deployment={data.deployment} />
 	<main id="main" class="flex-1">{@render children()}</main>
 	<Footer />
 </div>

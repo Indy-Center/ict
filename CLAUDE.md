@@ -4,7 +4,7 @@ Guidance for Claude Code when working in this repository.
 
 ## Project
 
-ICT rework: Indy Center's controller tools, at `tools.flyindycenter.com`. It replaced the old `controller-tools` app there; `next.tools.flyindycenter.com`, its address before the move, redirects.
+ICT rework: Indy Center's controller tools, at `tools.flyindycenter.com`. It replaced the old `controller-tools` app there; `next.tools.flyindycenter.com` is the test build, deployed from the `next` branch; unfinished routing work is pushed there and reaches the live tools by a merge to `main`.
 
 Scope:
 

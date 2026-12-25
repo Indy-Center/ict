@@ -4,6 +4,7 @@ import { memberFromSession } from '$lib/server/member';
 export function load({ locals, platform }) {
 	return {
 		member: memberFromSession(locals.session),
-		identityUrl: identityUrl(platform)
+		identityUrl: identityUrl(platform),
+		deployment: platform?.env.DEPLOYMENT ?? null
 	};
 }

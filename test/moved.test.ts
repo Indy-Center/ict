@@ -10,11 +10,8 @@ describe('moved', () => {
 		expect(at('http://localhost:5173/routing?demo')).toBeNull();
 	});
 
-	it('sends the preview address to the same page at the real one', () => {
-		expect(at('https://next.tools.flyindycenter.com/routing?demo&open')).toEqual({
-			status: 308,
-			location: 'https://tools.flyindycenter.com/routing?demo&open'
-		});
+	it('serves the test build at its own address', () => {
+		expect(at('https://next.tools.flyindycenter.com/routing?demo&open')).toBeNull();
 	});
 
 	it("sends the old chart search to the airport's page in Charts", () => {

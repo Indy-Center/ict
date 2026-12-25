@@ -9,7 +9,7 @@ Indy Center's controller tools: a SvelteKit app on Cloudflare Workers at `tools.
 
 - `GET /`: the landing page.
 - `GET /charts`, `/airspace`, `/restrictions`: the old tool's pages, redirected. `/charts?airport=KIND` goes to that airport in Charts; the other two go to vNAS's airspace manager.
-- Any path on `next.tools.flyindycenter.com`, the address before the move: redirected to the same path on `tools.flyindycenter.com`.
+- `next.tools.flyindycenter.com` is the test build: the same app built from the `next` branch, as the Worker `ict-next` (the `next` environment in `wrangler.jsonc`). Every push to `next` deploys it, and its pages carry a "Test build" notice. Unfinished routing work goes there first and reaches the live tools by a merge to `main`.
 - `GET /routing`: departures, prefiled or on the ground, that need a reroute. It watches the airports the signed-in member is controlling (from identity's live session), or all of Indy Center when they aren't or are on a center position; below center, the watched airports show as chips over the list. A route applies only on a full match of city pair, aircraft class, altitude and RNAV; with no match the flight isn't listed. The page refreshes every 15 seconds. A new flight flashes the tab's title and, five seconds later if it's still listed, plays a chime at the volume set by the Sound slider in the Settings panel on the right (0 turns it off). Each row copies the new route. For a connected flight it also gives the two CRC commands that amend it, in order, to paste in CRC's Messages window: `.fp <callsign>` to load the plan into the Flight Plan Editor, then `.am RTE <route>`. A prefile gets only the route until it connects.
 
 `/routing` reads, server side:
