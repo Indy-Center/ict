@@ -2,8 +2,8 @@ import type { SessionContext } from '@indy-center/identity';
 import { watch, type Watch } from './watch';
 
 /*
- * Dev only (`npm run dev`, `/routing?demo`): invented flights, one per case the watch list
- * handles, run through the real checks against the sample routes, so the page can be seen in
+ * Dev only (`npm run dev`, `/routing?demo`): invented flights, one per case the two lists
+ * handle, run through the real checks against the sample routes, so the page can be seen in
  * every state without waiting for traffic. Callsigns start DEMO; nothing here is real.
  */
 
@@ -42,7 +42,7 @@ const DEMO_FEED = {
 			groundspeed: 0,
 			flight_plan: plan({ remarks: 'PBN/B2C1 /V/', route: 'SMPAA SMPAB SMPAR1' })
 		},
-		// G but no R, and filed the RNAV route: taken on the pilot's word, so not listed.
+		// G but no R, and filed the RNAV route: taken on the pilot's word, so valid, as filed.
 		{
 			callsign: 'DEMO7',
 			groundspeed: 0,
@@ -52,7 +52,7 @@ const DEMO_FEED = {
 				route: 'SMPAA SMPAB SMPAR1'
 			})
 		},
-		// Filed a CDR that needs no coordination, though another route applies: accepted, not listed.
+		// Filed a CDR that needs no coordination, though another route applies: valid, as a CDR.
 		{ callsign: 'DEMO8', groundspeed: 0, flight_plan: plan({ route: 'SMPFA SMPFB' }) },
 		// Filed a CDR that needs coordination, with a route that applies to amend to instead.
 		{ callsign: 'DEMO9', groundspeed: 0, flight_plan: plan({ route: 'SMPFC SMPFD' }) },
@@ -85,7 +85,7 @@ const DEMO_FEED = {
 			flight_plan: plan({ aircraft: 'B738/M-SDGW/LB1', remarks: '/V/' })
 		},
 		// No equipment at all, and the only route at this altitude needs area navigation: nothing to
-		// give, so not listed.
+		// give, so valid, with no route on file.
 		{
 			callsign: 'DEMO5',
 			flight_plan: plan({

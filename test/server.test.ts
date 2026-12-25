@@ -214,7 +214,8 @@ describe('watch', () => {
 				flight_plan: plan({ departure: 'EGLL', route: 'SMPXX' }),
 				groundspeed: 0
 			},
-			{ callsign: 'TST5', flight_plan: plan({ altitude: '' }), groundspeed: 0 }
+			{ callsign: 'TST5', flight_plan: plan({ altitude: '' }), groundspeed: 0 },
+			{ callsign: 'TST7', flight_plan: plan({ flight_rules: 'V' }), groundspeed: 0 }
 		],
 		prefiles: [{ callsign: 'TST6', flight_plan: plan({ altitude: '25000' }) }]
 	};
@@ -253,14 +254,62 @@ describe('watch', () => {
 		]);
 	});
 
-	/** What's listed for one flight plan at KIND, null when it isn't. */
-	async function listed(key: string, extra: object) {
+	it('puts every other IFR departure on the ground in the valid list, by callsign', async () => {
+		const session = { activeSession: controller('1', 'IND_TMU') } as never;
+		const result = await watch(fetcher, undefined, session, now, 'all');
+		// Neither list has the moving flight, the one from elsewhere, the one with no altitude or
+		// the VFR one.
+		expect(result.valid.map((f) => [f.callsign, f.status, f.settlement.reason])).toEqual([
+			['TST1', 'ground', 'as-filed'],
+			['TST6', 'prefile', 'as-filed']
+		]);
+		expect(result.cdrFile).toEqual({ uploadedAt: '2026-01-01T00:00:00Z' });
+	});
+
+	/** The watch for one flight plan at KIND. */
+	async function watchOne(key: string, extra: object) {
 		const pilots = [{ callsign: 'TST1', flight_plan: plan(extra), groundspeed: 0 }];
 		const one = (async (url: string) =>
 			Response.json(url.includes('vatsim') ? { pilots, prefiles: [] } : positions)) as typeof fetch;
 		const session = { activeSession: controller('1', 'IND_TMU') } as never;
-		return (await watch(one, undefined, session, now, key)).flights[0] ?? null;
+		return watch(one, undefined, session, now, key);
 	}
+	/** What's listed as needing attention for one flight plan at KIND, null when it isn't. */
+	const listed = async (key: string, extra: object) =>
+		(await watchOne(key, extra)).flights[0] ?? null;
+
+	it('says why each valid flight is fine, with what it filed and the route that applies', async () => {
+		const accepted = await watchOne('valid-cdr', { route: 'SMPFA SMPFB' });
+		expect(accepted.flights).toEqual([]);
+		expect(accepted.valid).toEqual([
+			{
+				callsign: 'TST1',
+				departure: 'KIND',
+				arrival: 'KORD',
+				aircraftType: 'B738',
+				altitude: 24000,
+				filedRoute: 'SMPFA SMPFB',
+				status: 'ground',
+				navBasis: { departure: 'shown', arrival: 'shown' },
+				settlement: {
+					kind: 'valid',
+					reason: 'accepted',
+					filed: { id: 'SMPINDO1', source: 'cdr', text: 'SMPFA SMPFB', label: 'SMPINDO1' },
+					route: {
+						id: 'SAMPLE-IND-ORD-1',
+						source: 'adar',
+						text: 'SMPAA SMPAB SMPAR1',
+						label: null
+					}
+				}
+			}
+		]);
+		const none = await watchOne('valid-none', { arrival: 'KMEM' });
+		expect(none.flights).toEqual([]);
+		expect(none.valid.map((f) => f.settlement)).toEqual([
+			{ kind: 'valid', reason: 'no-route', filed: null, route: null }
+		]);
+	});
 
 	it('carries how the flight was settled, and what its plan shows of RNAV 1', async () => {
 		const gps = { aircraft: 'B738/M-SDGW/LB1', remarks: '/V/' };
@@ -402,7 +451,12 @@ describe('watch', () => {
 	});
 
 	it('shows every kind of row in the demo', async () => {
-		const { flights } = await demoWatch(fetcher);
+		const { flights, valid } = await demoWatch(fetcher);
+		expect(valid.map((f) => [f.callsign, f.status, f.settlement.reason])).toEqual([
+			['DEMO5', 'prefile', 'no-route'],
+			['DEMO7', 'ground', 'as-filed'],
+			['DEMO8', 'ground', 'accepted']
+		]);
 		const coordinate = flights.filter((f) => f.settlement.issue === 'coordinate');
 		expect(coordinate.map((f) => [f.callsign, f.settlement.route !== null])).toEqual([
 			['DEMO10', false],
@@ -462,12 +516,14 @@ describe('watch', () => {
 		expect(callsigns(await watchedBy('IND_GND', 'below-gnd', tower))).toEqual(['TST2']);
 	});
 
+	const nothing = { flights: [], valid: [], cdrFile: { uploadedAt: null } };
+
 	it("has nothing for a member who isn't on a position, and asks no feed for it", async () => {
 		const asked = vi.fn();
 		for (const session of [null, { activeSession: null }]) {
 			expect(await watch(asked, undefined, session as never, now, 'offline')).toEqual({
 				scope: { kind: 'offline' },
-				flights: []
+				...nothing
 			});
 		}
 		expect(asked).not.toHaveBeenCalled();
@@ -479,7 +535,7 @@ describe('watch', () => {
 			const session = { activeSession: controller('1', 'IND_RMP', extra) } as never;
 			expect(await watch(asked, undefined, session, now, 'ramp')).toEqual({
 				scope: { kind: 'unused', reason: 'ramp', callsign: 'IND_RMP' },
-				flights: []
+				...nothing
 			});
 		}
 		expect(asked).not.toHaveBeenCalled();
@@ -493,7 +549,7 @@ describe('watch', () => {
 				activeSession.positions[0].facilityId = 'ZZZ';
 				expect(await watch(asked, undefined, { activeSession } as never, now, 'outside')).toEqual({
 					scope: { kind: 'unused', reason: 'outside', callsign },
-					flights: []
+					...nothing
 				});
 			}
 		}

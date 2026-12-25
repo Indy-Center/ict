@@ -10,7 +10,7 @@ Indy Center's controller tools: a SvelteKit app on Cloudflare Workers at `tools.
 - `GET /`: the landing page.
 - `GET /charts`, `/airspace`, `/restrictions`: the old tool's pages, redirected. `/charts?airport=KIND` goes to that airport in Charts; the other two go to vNAS's airspace manager.
 - `next.tools.flyindycenter.com` is the test build: the same app built from the `next` branch, as the Worker `ict-next` (the `next` environment in `wrangler.jsonc`). Every push to `next` deploys it, and its pages carry a "Test build" notice. Unfinished routing work goes there first and reaches the live tools by a merge to `main`.
-- `GET /routing`: departures, prefiled or on the ground, that need a reroute, or filed a CDR (coded departure route) that needs coordination with traffic management. It watches the airports the signed-in member is controlling (from identity's live session), or all of Indy Center when they aren't or are on a center position; below center, the watched airports show as chips over the list. A flight that filed a route it can fly isn't listed unless its plan shows it can fly a better one, and a flight with no route to give isn't listed either; a filed CDR that needs coordination and isn't ruled out is listed in both cases ([Routing rules](#routing-rules)). The page refreshes every 15 seconds. A new flight flashes the tab's title and, five seconds later if it's still listed, plays a chime at the volume set by the Sound slider in the Settings panel on the right (0 turns it off). Each reroute row copies the new route. A coordination row offers the route that applies, when there is one, once it's open. For a connected flight, a row with a route also gives the two CRC commands that amend it, in order, to paste in CRC's Messages window: `.fp <callsign>` to load the plan into the Flight Plan Editor, then `.am RTE <route>`. A prefile gets only the route until it connects.
+- `GET /routing`: IFR departures, prefiled or on the ground, in two lists. "Needs attention" has those that need a reroute, or filed a CDR (coded departure route) that needs coordination with traffic management; "Valid", under it, has every other one. It watches the airports the signed-in member is controlling (from identity's live session), or all of Indy Center when they aren't or are on a center position; below center, the watched airports show as chips over the first list. A flight that filed a route it can fly is valid unless its plan shows it can fly a better one, and so is a flight with no route to give; a filed CDR that needs coordination and isn't ruled out needs attention in both cases ([Routing rules](#routing-rules)). A valid flight's chip says why it's fine: "As filed", "CDR <code>" for a filed CDR that needs no coordination (the row opens to the filed route), or "No route on file". Under the valid flights, a line gives the date the CDR list was loaded, in the time zone the member picked in the user menu, with a warning once that is more than 56 days ago. The page refreshes every 15 seconds. A new flight in "Needs attention" flashes the tab's title and, five seconds later if it's still listed, plays a chime at the volume set by the Sound slider in the Settings panel on the right (0 turns it off). Each reroute row copies the new route. A coordination row offers the route that applies, when there is one, once it's open. For a connected flight, a row with a route also gives the two CRC commands that amend it, in order, to paste in CRC's Messages window: `.fp <callsign>` to load the plan into the Flight Plan Editor, then `.am RTE <route>`. A prefile gets only the route until it connects.
 
 `/routing` reads, server side:
 
@@ -31,11 +31,11 @@ A flight is settled in three parts, in `src/lib/routing/`:
    - **Unsure:** neither, such as `G` with no `R`, or `R` with no `PBN/` or `NAV/RNV`. Point-to-point is never unsure.
 3. **Settle** (`settle.ts`): what to do.
    - The pilot filed a candidate that isn't ruled out: nothing to do, their equipment included, unless the plan shows they can fly one that ranks higher. Then it's a reroute to that one.
-   - They filed a CDR that isn't ruled out: accepted, whatever ranks higher. One that needs coordination is listed instead, with the best shown route as the other choice.
+   - They filed a CDR that isn't ruled out: accepted, whatever ranks higher. One that needs coordination needs attention instead, with the best shown route as the other choice.
    - They filed one that is ruled out: a reroute to the best one left, with a note saying why.
    - They filed none: a reroute to the best one that is shown.
    - A route left unsure is never given outright: on a reroute, the row offers it for when the pilot confirms RNAV 1.
-   - With no route to give, the flight is left alone, unless it filed a CDR that needs coordination and isn't ruled out: that one is listed all the same.
+   - With no route to give, the flight is left alone, unless it filed a CDR that needs coordination and isn't ruled out: that one needs attention all the same.
 
 ## Bindings
 
@@ -48,7 +48,7 @@ A flight is settled in three parts, in `src/lib/routing/`:
 ## Project layout
 
 - `src/routes/+page.svelte`, `src/lib/tools.ts`, `src/lib/landing/`: the landing page and its list of tools.
-- `src/routes/routing/`: the watch list page, its server load, `WatchList.svelte` and `Settings.svelte` (the settings column).
+- `src/routes/routing/`: the watch list page, its server load, `WatchList.svelte` (needs attention), `ValidList.svelte` and `Settings.svelte` (the settings column).
 - `src/lib/routing/`: the rules, with no I/O:
   - `candidate.ts`, `pbn.ts`, `settle.ts`: candidate, judge and settle, as [Routing rules](#routing-rules) describes them.
   - `cdr.ts`: the CDRs as candidates.
@@ -59,7 +59,7 @@ A flight is settled in three parts, in `src/lib/routing/`:
   - `alerts.ts`: the chime, its delay and the volume setting, in the browser.
 - `src/lib/server/`: reading the data:
   - `vatsim.ts`, `routes-api.ts`, `cache.ts`: the VATSIM feed and the CMS, with caching.
-  - `watch.ts`: builds the watch list.
+  - `watch.ts`: builds the two lists.
   - `identity.ts`, `member.ts`: the session.
   - `sample-routes.ts`: invented routes and CDRs for when `ROUTES_SOURCE` isn't `cms`.
   - `demo.ts`: the dev-only demo flights.
@@ -74,7 +74,7 @@ npm run dev     # http://localhost:5173
 
 No secrets are needed. Without the `IDENTITY` binding the app runs signed out, so `/routing` watches all of Indy Center.
 
-Under `npm run dev` only, `/routing?demo` shows invented flights in every state the watch list handles (`&open` opens every row), against the sample routes.
+Under `npm run dev` only, `/routing?demo` shows invented flights in every state the two lists handle (`&open` opens every row), against the sample routes.
 
 ## Tests
 

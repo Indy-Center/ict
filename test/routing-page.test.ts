@@ -1,8 +1,11 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import Layout from '../src/routes/+layout.svelte';
 import Page from '../src/routes/routing/+page.svelte';
 import { chime } from '../src/lib/routing/alerts';
+
+vi.mock('$app/state', () => ({ page: { url: new URL('https://tools.example/routing') } }));
 
 // jsdom has no Web Audio: count the chimes instead of playing them.
 vi.mock('../src/lib/routing/alerts', async (original) => ({
@@ -17,11 +20,17 @@ afterEach(() => {
 });
 
 // Invented values throughout.
+/** The page's props for a watch, with an empty valid list and no CDR list unless it has them. */
+function propsFor(watch: object | null, sample = false) {
+	const full = watch && { valid: [], cdrFile: { uploadedAt: null }, ...watch };
+	return { data: { signedIn: true, sample, watch: full } } as never;
+}
+
 function show(
-	watch: unknown = { scope: { kind: 'all', staffed: [] }, flights: [] },
+	watch: object | null = { scope: { kind: 'all', staffed: [] }, flights: [] },
 	sample = false
 ) {
-	return render(Page, { props: { data: { signedIn: true, sample, watch } as never } } as never);
+	return render(Page, { props: propsFor(watch, sample) } as never);
 }
 
 /** An approach's scope, or a tower's. */
@@ -219,13 +228,9 @@ describe('route page', () => {
 		row.dispatchEvent(new Event('toggle'));
 		await tick();
 		// The 15-second refresh: new data, same flight.
-		await page.rerender({
-			data: {
-				signedIn: true,
-				sample: false,
-				watch: { scope: { kind: 'all', staffed: [] }, flights: [{ ...flagged }] }
-			}
-		} as never);
+		await page.rerender(
+			propsFor({ scope: { kind: 'all', staffed: [] }, flights: [{ ...flagged }] })
+		);
 		await tick();
 		expect(screen.getByText('TST9').closest('details')!.open).toBe(true);
 	});
@@ -236,13 +241,7 @@ describe('route page', () => {
 		const empty = { scope: { kind: 'all', staffed: [] }, flights: [] };
 		const page = show(empty);
 		await tick();
-		await page.rerender({
-			data: {
-				signedIn: true,
-				sample: false,
-				watch: { scope: { kind: 'all', staffed: [] }, flights: [flagged] }
-			}
-		} as never);
+		await page.rerender(propsFor({ scope: { kind: 'all', staffed: [] }, flights: [flagged] }));
 		await tick();
 		vi.advanceTimersByTime(4999);
 		expect(chime).not.toHaveBeenCalled();
@@ -255,15 +254,9 @@ describe('route page', () => {
 		const empty = { scope: { kind: 'all', staffed: [] }, flights: [] };
 		const page = show(empty);
 		await tick();
-		await page.rerender({
-			data: {
-				signedIn: true,
-				sample: false,
-				watch: { scope: { kind: 'all', staffed: [] }, flights: [flagged] }
-			}
-		} as never);
+		await page.rerender(propsFor({ scope: { kind: 'all', staffed: [] }, flights: [flagged] }));
 		await tick();
-		await page.rerender({ data: { signedIn: true, sample: false, watch: empty } } as never);
+		await page.rerender(propsFor(empty));
 		await tick();
 		vi.advanceTimersByTime(5000);
 		expect(chime).not.toHaveBeenCalled();
@@ -307,8 +300,6 @@ describe('route page', () => {
 			flights
 		});
 		const chip = (code: string) => screen.getByRole('button', { name: code });
-		const refresh = (watch: unknown) =>
-			({ data: { signedIn: true, sample: false, watch } }) as never;
 
 		it('hides and shows an airport, and keeps the choice', async () => {
 			const page = show(pick());
@@ -340,7 +331,7 @@ describe('route page', () => {
 			vi.useFakeTimers();
 			const page = show(pick([]));
 			await fireEvent.click(chip('KIND'));
-			await page.rerender(refresh(pick()));
+			await page.rerender(propsFor(pick()));
 			await tick();
 			vi.advanceTimersByTime(6000);
 			await fireEvent.click(chip('KIND'));
@@ -358,8 +349,6 @@ describe('route page', () => {
 
 	describe('positions staffed below', () => {
 		const setting = () => screen.queryByRole('switch', { name: /Show staffed positions below/ });
-		const refresh = (watch: unknown) =>
-			({ data: { signedIn: true, sample: false, watch } }) as never;
 
 		it('lists their flights and airports once the member asks, and keeps the choice', async () => {
 			const watch = { scope: session(['KIND', 'KMQJ'], ['KIND']), flights: [flagged] };
@@ -404,10 +393,161 @@ describe('route page', () => {
 			await fireEvent.click(setting()!);
 			await tick();
 			expect(chime).not.toHaveBeenCalled();
-			await page.rerender(refresh(watch([])));
+			await page.rerender(propsFor(watch([])));
 			await tick();
 			vi.advanceTimersByTime(6000);
 			expect(chime).toHaveBeenCalledOnce();
+		});
+	});
+
+	describe('the valid list', () => {
+		/** A flight that needs nothing, for this reason. */
+		const fine = (callsign: string, reason: string, filed: object | null = null, extra = {}) => ({
+			callsign,
+			departure: 'KIND',
+			arrival: 'KORD',
+			aircraftType: 'B738',
+			altitude: 36000,
+			filedRoute: 'SMPFA SMPFB',
+			status: 'ground',
+			navBasis: { departure: 'shown', arrival: 'shown' },
+			settlement: { kind: 'valid', reason, filed, route: null },
+			...extra
+		});
+		const cdr = { id: 'SMPINDO1', source: 'cdr', text: 'SMPFA SMPFB', label: 'SMPINDO1' };
+		const adar = { id: 'T', source: 'adar', text: 'SMPFA SMPFB', label: null };
+		const asFiled = fine('TST1', 'as-filed', adar);
+		const onCdr = fine('TST2', 'accepted', cdr);
+		const noRoute = fine('TST3', 'no-route', null, { status: 'prefile', arrival: 'KMEM' });
+		const all = { kind: 'all', staffed: [] };
+		const panel = () => screen.getByRole('region', { name: /^Valid/ });
+		const row = (callsign: string) => within(panel()).getByText(callsign).closest('li')!;
+
+		it('counts its rows in its title, and says in a chip why each flight is fine', () => {
+			show({ scope: all, flights: [flagged], valid: [asFiled, onCdr, noRoute] });
+			expect(screen.getByRole('heading', { level: 2, name: 'Valid (3)' })).toBeInTheDocument();
+			expect(
+				screen.getByRole('heading', { level: 2, name: 'Needs attention (1)' })
+			).toBeInTheDocument();
+			expect(within(row('TST1')).getByText('As filed')).toBeInTheDocument();
+			expect(within(row('TST2')).getByText('CDR SMPINDO1')).toBeInTheDocument();
+			expect(within(row('TST3')).getByText('No route on file')).toBeInTheDocument();
+			expect(within(panel()).queryByText('TST9')).not.toBeInTheDocument();
+		});
+
+		it('gives the type and airports, and marks only a prefile', () => {
+			show({ scope: all, flights: [], valid: [asFiled, noRoute] });
+			expect(row('TST1')).toHaveTextContent('B738');
+			expect(row('TST1')).toHaveTextContent('KIND to KORD');
+			expect(within(row('TST1')).queryByText('Prefile')).not.toBeInTheDocument();
+			expect(row('TST3')).toHaveTextContent('KIND to KMEM');
+			expect(within(row('TST3')).getByText('Prefile')).toBeInTheDocument();
+		});
+
+		it('opens only a CDR row, to the filed route, and keeps it open on a refresh', async () => {
+			const watch = { scope: all, flights: [], valid: [asFiled, onCdr, noRoute] };
+			const page = show(watch);
+			expect(row('TST1').querySelector('details')).toBeNull();
+			expect(row('TST3').querySelector('details')).toBeNull();
+			const details = row('TST2').querySelector('details')!;
+			expect(details.open).toBe(false);
+			expect(within(details).getByText('SMPFA SMPFB')).toBeInTheDocument();
+			details.open = true;
+			details.dispatchEvent(new Event('toggle'));
+			await tick();
+			await page.rerender(propsFor({ ...watch, valid: [asFiled, { ...onCdr }, noRoute] }));
+			expect(row('TST2').querySelector('details')!.open).toBe(true);
+		});
+
+		it('says when no departure is on the ground', () => {
+			show({ scope: all, flights: [], valid: [] });
+			expect(within(panel()).getByRole('heading', { level: 3 })).toHaveTextContent(
+				'No departures on the ground'
+			);
+		});
+
+		it('leaves out an airport turned off in Settings, as the other list does', async () => {
+			const scope = { kind: 'pick', airports: ['KCVG', 'KIND'] };
+			const elsewhere = { ...asFiled, callsign: 'TST4', departure: 'KCVG' };
+			show({ scope, flights: [flagged], valid: [asFiled, elsewhere] });
+			await fireEvent.click(screen.getByRole('button', { name: 'KIND' }));
+			expect(screen.queryByText('TST9')).not.toBeInTheDocument();
+			expect(screen.queryByText('TST1')).not.toBeInTheDocument();
+			expect(row('TST4')).toBeInTheDocument();
+			expect(screen.getByRole('heading', { level: 2, name: 'Valid (1)' })).toBeInTheDocument();
+		});
+
+		it('leaves out an airport staffed below, as the other list does', () => {
+			show({ scope: { kind: 'all', staffed: ['KIND'] }, flights: [flagged], valid: [asFiled] });
+			expect(screen.getByRole('heading', { level: 2, name: 'Valid (0)' })).toBeInTheDocument();
+			expect(screen.queryByText('TST1')).not.toBeInTheDocument();
+		});
+
+		it('never chimes, counts or flashes for a flight in it', async () => {
+			vi.useFakeTimers();
+			const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+			const page = show({ scope: all, flights: [], valid: [] });
+			await tick();
+			await page.rerender(propsFor({ scope: all, flights: [], valid: [asFiled, onCdr] }));
+			await tick();
+			vi.advanceTimersByTime(6000);
+			await tick();
+			expect(chime).not.toHaveBeenCalled();
+			expect(document.title).toMatch(/^Routing/);
+			hidden.mockRestore();
+		});
+
+		describe("the CDR list's age", () => {
+			const withList = (uploadedAt: string | null) => ({
+				scope: all,
+				flights: [],
+				valid: [asFiled],
+				cdrFile: { uploadedAt }
+			});
+			const at = (now: string) => {
+				vi.useFakeTimers({ toFake: ['Date'] });
+				vi.setSystemTime(new Date(now));
+			};
+
+			it('gives the date the list was loaded', () => {
+				// 56 days on, to the second: not yet more than that.
+				at('2026-07-27T12:00:00Z');
+				show(withList('2026-06-01T12:00:00Z'));
+				expect(panel()).toHaveTextContent('CDR list loaded on Mon 1 Jun.');
+				expect(within(panel()).queryByRole('complementary')).not.toBeInTheDocument();
+			});
+
+			it('warns once the list is more than 56 days old', () => {
+				at('2026-07-27T12:00:01Z');
+				show(withList('2026-06-01T12:00:00Z'));
+				expect(within(panel()).getByRole('complementary', { name: /Caution/ })).toHaveTextContent(
+					'The CDR list was loaded on Mon 1 Jun and may be out of date.'
+				);
+				expect(panel()).not.toHaveTextContent('CDR list loaded on');
+			});
+
+			it('says when none has been loaded', () => {
+				show(withList(null));
+				expect(within(panel()).getByText('No CDR list has been loaded yet.')).toBeInTheDocument();
+				expect(within(panel()).queryByRole('complementary')).not.toBeInTheDocument();
+			});
+
+			it.each([
+				[{ kind: 'zone', zone: 'Pacific/Kiritimati' }, 'Tue 2 Jun'],
+				[{ kind: 'zone', zone: 'Pacific/Pago_Pago' }, 'Sun 31 May'],
+				[{ kind: 'zulu' }, 'Mon 1 Jun']
+			])('gives the date in the time zone the member saved (%o)', (timeZone, date) => {
+				at('2026-06-10T12:00:00Z');
+				const data = { timeZone, member: undefined, identityUrl: '', deployment: null };
+				const { data: pageData } = propsFor(withList('2026-06-01T10:30:00Z')) as { data: never };
+				render(Layout, {
+					props: {
+						data,
+						children: (anchor: never) => Page(anchor, { data: pageData } as never)
+					}
+				} as never);
+				expect(panel()).toHaveTextContent(`CDR list loaded on ${date}.`);
+			});
 		});
 	});
 

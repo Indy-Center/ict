@@ -14,6 +14,7 @@
 	import { saveBelow, savedBelow, savedHidden, saveHidden } from '$lib/routing/preferences';
 	import { APP } from '$lib/tools';
 	import Settings from './Settings.svelte';
+	import ValidList from './ValidList.svelte';
 	import WatchList from './WatchList.svelte';
 
 	let { data } = $props();
@@ -41,6 +42,8 @@
 	const flights = $derived(
 		(data.watch?.flights ?? []).filter((f) => !hidden.includes(f.departure))
 	);
+	/** Those that need nothing: shown, but never counted, flashed or chimed for. */
+	const valid = $derived((data.watch?.valid ?? []).filter((f) => !hidden.includes(f.departure)));
 	const count = $derived(flights.length);
 
 	let volume = $state<Volume>(DEFAULT_VOLUME);
@@ -130,10 +133,13 @@
 			move to one of them.
 		</EmptyState>
 	{:else}
-		<!-- The watch list, with the page's settings in a column on its right (below it on phones). -->
+		<!-- The two lists, with the page's settings in a column on their right (below them on phones). -->
 		<div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
 			{#if data.watch}
-				<WatchList watch={{ ...data.watch, flights }} {hidden} openAll={data.openAll} />
+				<div class="min-w-0 space-y-6">
+					<WatchList watch={{ ...data.watch, flights }} {hidden} openAll={data.openAll} />
+					<ValidList flights={valid} cdrFile={data.watch.cdrFile} openAll={data.openAll} />
+				</div>
 			{:else if !data.signedIn}
 				<Alert level="danger">
 					We couldn't check your sign-in. The flights will come back when Indy Center's sign-in

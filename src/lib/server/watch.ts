@@ -13,15 +13,15 @@ import { cdrCandidates } from '$lib/routing/cdr';
 import { toFlight } from '$lib/routing/flight';
 import { judge, type NavCriteria, type NavFlightPlan, type NavState } from '$lib/routing/pbn';
 import { settle, type Settlement } from '$lib/routing/settle';
-import { facilities, routeData } from './routes-api';
+import { facilities, routeData, type RouteData } from './routes-api';
 import { readFeed } from './vatsim';
 import { readControllers } from './vnas';
 
 /** Faster than this on the ground means the flight is moving: it's past clearance. */
 const TAXI_SPEED = 50;
 
-/** One flight that needs the controller, everything the page shows about it. */
-export type WatchedFlight = {
+/** What the page shows about any flight, whichever list it's in. */
+type ListedFlight = {
 	callsign: string;
 	departure: string;
 	arrival: string;
@@ -31,9 +31,14 @@ export type WatchedFlight = {
 	filedRoute: string;
 	/** `prefile` hasn't connected yet; `ground` is connected and not yet moving. */
 	status: 'prefile' | 'ground';
-	settlement: Extract<Settlement, { kind: 'issue' }>;
 	navBasis: NavBasis;
 };
+
+/** One flight that needs the controller. */
+export type WatchedFlight = ListedFlight & { settlement: Extract<Settlement, { kind: 'issue' }> };
+
+/** One flight that needs nothing done, and why. */
+export type ValidFlight = ListedFlight & { settlement: Extract<Settlement, { kind: 'valid' }> };
 
 /** What the plan says of RNAV 1, by phase: a pilot can decline one and not the other. */
 export type NavBasis = { departure: NavState; arrival: NavState };
@@ -45,7 +50,7 @@ export type Watch = {
 	 * them choose. `offline`: the member isn't on a position, so there's nothing to show.
 	 * `unused`: a ramp, or a position outside Indy Center, which has no use for the tool.
 	 *
-	 * `staffed` are the airports among them staffed at a level below. `flights` has their flights
+	 * `staffed` are the airports among them staffed at a level below. Both lists have their flights
 	 * too: the page leaves them out unless the member asks to see them.
 	 */
 	scope:
@@ -61,7 +66,14 @@ export type Watch = {
 		| { kind: 'unused'; reason: 'ramp' | 'outside'; callsign: string }
 		| { kind: 'offline' };
 	flights: WatchedFlight[];
+	/** Every other flight considered: each is in exactly one of the two lists (ict 0014). */
+	valid: ValidFlight[];
+	/** When the CDR list was last uploaded; null before that, or when it can't be read. */
+	cdrFile: RouteData['cdrFile'];
 };
+
+/** For a member with no airports to watch. */
+const NOTHING = { flights: [], valid: [], cdrFile: { uploadedAt: null } };
 
 /**
  * What a controller is working, null when they aren't on a position. An observer's is the
@@ -116,7 +128,10 @@ function navBasis(plan: NavFlightPlan, criteria: NavCriteria[]): NavBasis {
 	return { departure: stateOf('rnav-departure'), arrival: stateOf('rnav-arrival') };
 }
 
-/** Departures from the member's airports that need a reroute, or a CDR coordinated. */
+/**
+ * IFR departures on the ground at the member's airports: those that need a reroute or a CDR
+ * coordinated, and those that need nothing.
+ */
 export async function watch(
 	fetcher: typeof fetch,
 	source: string | undefined,
@@ -126,12 +141,12 @@ export async function watch(
 ): Promise<Watch> {
 	const self = session?.activeSession;
 	const worked = staffing(self);
-	if (!self || !worked) return { scope: { kind: 'offline' }, flights: [] };
+	if (!self || !worked) return { scope: { kind: 'offline' }, ...NOTHING };
 	const outside = self.artccId !== ARTCC;
 	if (outside || isRamp(worked.primary)) {
 		const { callsign } = worked.primary;
 		const reason = outside ? 'outside' : 'ramp';
-		return { scope: { kind: 'unused', reason, callsign }, flights: [] };
+		return { scope: { kind: 'unused', reason, callsign }, ...NOTHING };
 	}
 	const [feed, data, tree, online] = await Promise.all([
 		readFeed(fetcher, feedKey),
@@ -150,6 +165,7 @@ export async function watch(
 	const staffed = [...below].filter((airport) => watched.has(airport)).sort();
 
 	const flights: WatchedFlight[] = [];
+	const valid: ValidFlight[] = [];
 	for (const entry of feed.values()) {
 		const plan = entry.plan;
 		if (!plan || plan.flight_rules.toUpperCase() !== 'I') continue;
@@ -177,19 +193,18 @@ export async function watch(
 		const event = routes.some((candidate) => candidate.source === 'event');
 		const candidates = [...routes, ...(event ? [] : cdrCandidates(flight, data.cdrs))];
 		const settlement = settle(flight, candidates, data.navCriteria);
-		if (settlement.kind === 'valid') continue;
-		flights.push({
-			...base,
-			aircraftType: flight.aircraftType,
-			altitude: flight.altitude,
-			settlement
-		});
+		const listed = { ...base, aircraftType: flight.aircraftType, altitude: flight.altitude };
+		if (settlement.kind === 'valid') valid.push({ ...listed, settlement });
+		else flights.push({ ...listed, settlement });
 	}
 
-	flights.sort((a, b) => (a.callsign < b.callsign ? -1 : a.callsign > b.callsign ? 1 : 0));
+	const byCallsign = (a: ListedFlight, b: ListedFlight) =>
+		a.callsign < b.callsign ? -1 : a.callsign > b.callsign ? 1 : 0;
 	return {
 		scope: scopeOf(),
-		flights
+		flights: flights.sort(byCallsign),
+		valid: valid.sort(byCallsign),
+		cdrFile: data.cdrFile
 	};
 
 	function scopeOf(): Watch['scope'] {
