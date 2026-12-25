@@ -6,7 +6,7 @@ import { toFlight, type VatsimFlightPlan } from '../src/lib/routing/flight';
 import { DEFAULT_NAV_CRITERIA } from '../src/lib/routing/pbn';
 import { routeTokens } from '../src/lib/routing/route-text';
 import { settle } from '../src/lib/routing/settle';
-import type { Adr, AircraftClass } from '../src/lib/routing/types';
+import type { Adr, AircraftClass, Cdr } from '../src/lib/routing/types';
 
 // All invented: fixes start TST, procedures end in a digit, ADR ids and class codes are made up.
 const fix = (name: string, kind: Adr['transitionFixes'][number]['kind'] = 'explicit') => ({
@@ -325,7 +325,7 @@ describe('settling a flight with ADRs', () => {
 
 	it("takes a silent record over a filed CDR the plan can't fly", () => {
 		const f = flight(undefined, ruledOut);
-		const coded = {
+		const coded: Cdr = {
 			code: 'TSTCODE1',
 			departure: 'KIND',
 			arrival: 'KMEM',
