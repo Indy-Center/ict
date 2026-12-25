@@ -30,10 +30,11 @@ A flight is settled in three parts, in `src/lib/routing/`:
    - **Ruled out:** the pilot declined it (a 0 for that phase in `NAV/RNV`), or filed equipment or `PBN/` codes that don't include it.
    - **Unsure:** neither, such as `G` with no `R`, or `R` with no `PBN/` or `NAV/RNV`. Point-to-point is never unsure.
 3. **Settle** (`settle.ts`): what to do.
-   - The pilot filed a candidate that isn't ruled out: nothing to do, their equipment included, unless the plan shows they can fly one that ranks higher. Then it's a reroute to that one.
+   - The pilot filed a candidate that isn't ruled out: nothing to do, their equipment included, unless the plan shows they can fly one that ranks higher. Then it's a reroute to that one. Two candidates whose ranks differ only in the last number, which settles a tie (the id, for a route from the CMS), are equals: a flight that filed either is valid.
    - They filed a CDR that isn't ruled out: accepted, whatever ranks higher. One that needs coordination needs attention instead, with the best shown route as the other choice.
    - They filed one that is ruled out: a reroute to the best one left, with a note saying why.
    - They filed none: a reroute to the best one that is shown.
+   - A reroute also carries the equals of the route it gives, as `alternatives` for the controller to pick from, when the plan says the same of them. The page doesn't show them yet.
    - A route left unsure is never given outright: on a reroute, the row offers it for when the pilot confirms RNAV 1.
    - With no route to give, the flight is left alone, unless it filed a CDR that needs coordination and isn't ruled out: that one needs attention all the same.
 

@@ -27,6 +27,8 @@ export type Settlement =
 			filed: SettledRoute | null;
 			/** The route to give without asking the pilot anything. */
 			route: SettledRoute | null;
+			/** On a reroute, others as good as `route`, for the controller to pick from; absent if none. */
+			alternatives?: SettledRoute[];
 			/** A better route, or the only one, to give once the pilot confirms they can fly it. */
 			askRoute: SettledRoute | null;
 			/** Why the filed route was ruled out. */
@@ -42,8 +44,9 @@ type Judged = {
 
 /**
  * The rules, and the only place they live (ict 0014, 0016, 0018): the filed route is looked at
- * first and stands unless the plan rules it out or shows a better one; a route the plan leaves
- * unsure is never given without asking the pilot.
+ * first and stands unless the plan rules it out or shows a better one, a tie settled only by the
+ * rank's last number being no better; a route the plan leaves unsure is never given without
+ * asking the pilot.
  */
 export function settle(
 	flight: Flight,
@@ -51,11 +54,13 @@ export function settle(
 	criteria: NavCriteria[]
 ): Settlement {
 	const path = routeTokens(flight.filedRoute, flight.departure, flight.arrival);
-	const describe = (from: Judged | undefined): SettledRoute | null => {
-		if (!from) return null;
-		const { id, source, label, amendTo } = from.candidate;
-		return { id, source, text: amendTo(path), label };
-	};
+	const toRoute = ({ candidate: { id, source, label, amendTo } }: Judged): SettledRoute => ({
+		id,
+		source,
+		text: amendTo(path),
+		label
+	});
+	const describe = (from: Judged | undefined) => (from ? toRoute(from) : null);
 
 	const judged = [...candidates]
 		.sort((a, b) => compareRanks(a.rank, b.rank))
@@ -65,6 +70,14 @@ export function settle(
 	const bestShown = assignable.find(({ state }) => state === 'shown');
 	const bestPossible = assignable.find(({ state }) => state !== 'ruled-out');
 	const route = describe(bestShown);
+	const others = assignable.filter(
+		(other) =>
+			bestShown &&
+			other !== bestShown &&
+			other.state === bestShown.state &&
+			arePeers(other.candidate, bestShown.candidate)
+	);
+	const alternatives = others.length > 0 ? { alternatives: others.map(toRoute) } : {};
 
 	if (filed && filed.state !== 'ruled-out') {
 		const { needsCoordination, assignable: givable } = filed.candidate;
@@ -78,12 +91,18 @@ export function settle(
 				note: null
 			};
 		}
-		if (givable && bestShown && judged.indexOf(bestShown) < judged.indexOf(filed)) {
+		if (
+			givable &&
+			bestShown &&
+			judged.indexOf(bestShown) < judged.indexOf(filed) &&
+			!arePeers(bestShown.candidate, filed.candidate)
+		) {
 			return {
 				kind: 'issue',
 				issue: 'reroute',
 				filed: describe(filed),
 				route,
+				...alternatives,
 				askRoute: null,
 				note: null
 			};
@@ -106,9 +125,23 @@ export function settle(
 		issue: 'reroute',
 		filed: describe(filed),
 		route,
+		...alternatives,
 		askRoute: possible?.text === route?.text ? null : possible,
 		note: filed ? ruledOutNote(filed) : null
 	};
+}
+
+/**
+ * Ranked alike in all but the last number, which only settles a tie: neither is better, so the
+ * controller may pick between them and a flight that filed one isn't moved to the other (ict 0019,
+ * 0021). A rank of one number has nothing before the last to share, so it has no peers.
+ */
+function arePeers(a: Candidate, b: Candidate): boolean {
+	return (
+		a.rank.length > 1 &&
+		a.rank.length === b.rank.length &&
+		a.rank.slice(0, -1).every((number, i) => number === b.rank[i])
+	);
 }
 
 function compareRanks(a: number[], b: number[]): number {

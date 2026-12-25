@@ -375,6 +375,67 @@ describe('settle', () => {
 		});
 	});
 
+	describe('routes whose ranks differ only in the last number', () => {
+		const at = (...rank: number[]) => ({ rank });
+
+		it("aren't a reason to move a flight from one to another", () => {
+			const filed = candidate('B', 0, { ...isFiled, ...at(1, 5, 1) });
+			expect(settled(shown, filed, candidate('A', 0, at(1, 5, 0)))).toEqual({
+				kind: 'valid',
+				reason: 'as-filed',
+				filed: as('B'),
+				route: as('A')
+			});
+			expect(settled(shown, filed, candidate('A', 0, at(1, 4, 0)))).toMatchObject({
+				issue: 'reroute',
+				filed: { id: 'B' },
+				route: { id: 'A' }
+			});
+		});
+
+		it('are the alternatives on a reroute, best first', () => {
+			const filed = candidate('Z', 0, { ...isFiled, ...at(1, 6, 0) });
+			expect(
+				settled(
+					shown,
+					filed,
+					candidate('C', 0, at(1, 5, 2)),
+					candidate('B', 0, at(1, 5, 1)),
+					candidate('A', 0, at(1, 5, 0))
+				)
+			).toMatchObject({ route: { id: 'A' }, alternatives: [as('B'), as('C')] });
+		});
+
+		it("are alternatives only when ICT gives them and the plan says the same of them as the route's", () => {
+			expect(
+				settled(
+					unsure,
+					candidate('A', 0, at(1, 5, 0)),
+					candidate('B', 0, { ...rnav, ...at(1, 5, 1) }),
+					candidate('X', 0, { assignable: false, ...at(1, 5, 2) }),
+					candidate('D', 0, at(1, 6, 3))
+				)
+			).toEqual({
+				kind: 'issue',
+				issue: 'reroute',
+				filed: null,
+				route: as('A'),
+				askRoute: null,
+				note: null
+			});
+		});
+
+		it("aren't alternatives to a route to ask about", () => {
+			const made = settled(
+				unsure,
+				candidate('A', 0, { ...rnav, ...at(1, 5, 0) }),
+				candidate('B', 0, { ...rnav, ...at(1, 5, 1) })
+			);
+			expect(made).toMatchObject({ route: null, askRoute: { id: 'A' } });
+			expect(made).not.toHaveProperty('alternatives');
+		});
+	});
+
 	it('takes the worst of several requirements', () => {
 		const both = { requirements: ['point-to-point', 'rnav-departure'] };
 		expect(settled(unsure, candidate('A', 1, both))).toMatchObject({ askRoute: { id: 'A' } });

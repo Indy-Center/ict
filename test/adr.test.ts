@@ -275,6 +275,32 @@ describe('settling a flight with ADRs', () => {
 		});
 	});
 
+	const byProcedure = [
+		adr('TST01', { routeString: '.TSTP1.TSTA..TSTB..' }),
+		adr('TST02', { routeString: '.TSTP2.TSTA..TSTB..' }),
+		adr('TST03', { routeString: '.TSTP3.TSTA..TSTB..', order: 11 })
+	];
+
+	it.each([
+		['TST01', 'TSTP1 TSTA TSTB TSTY'],
+		['TST02', 'TSTP2 TSTA TSTB TSTY']
+	])('is valid filed on %s, which differs from another only by procedure', (id, route) => {
+		expect(outcome(byProcedure, route)).toMatchObject({
+			kind: 'valid',
+			reason: 'as-filed',
+			filed: { id }
+		});
+	});
+
+	it('gives the first of the records that differ only by procedure, with the other to pick', () => {
+		expect(outcome(byProcedure)).toMatchObject({
+			issue: 'reroute',
+			filed: null,
+			route: { id: 'TST01' },
+			alternatives: [{ id: 'TST02', source: 'adr', text: 'TSTP2 TSTA TSTB TSTY', label: 'TST02' }]
+		});
+	});
+
 	it('accepts any filed route when a silent record ranks first', () => {
 		const first = silent('TST00', '..TSTB010020..TSTB..', { order: 1 });
 		expect(outcome([adr('TST02'), first])).toEqual({
