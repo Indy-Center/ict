@@ -118,6 +118,7 @@ describe('routeData', () => {
 	});
 	const served = { id: 'SMP-1' };
 	const invented = { code: 'SMPAAAA1' };
+	const record = { id: 'SMPADR9' };
 
 	it("reads the CDRs and their file's date from the CMS", async () => {
 		const file = { uploadedAt: '2026-06-01T00:00:00Z' };
@@ -132,12 +133,17 @@ describe('routeData', () => {
 
 	it('carries on with no CDRs when that read fails, and logs it', async () => {
 		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const other = criteriaNamed('smp-rule');
+		criteriaAnswer = () => Response.json({ release: {}, criteria: [other] });
+		adrAnswer = () => Response.json({ release: {}, adrs: [record] });
 		const data = await freshRead((url) => {
 			if (url.endsWith('/routes')) return Response.json({ routes: [served] });
 			if (url.endsWith('/cdrs')) return new Response('down', { status: 500 });
 			return Response.json([]);
 		});
 		expect(data.routes).toEqual([served]);
+		expect(data.navCriteria).toEqual([other, ...DEFAULT_NAV_CRITERIA]);
+		expect(data.adrs).toEqual([record]);
 		expect(data.cdrs).toEqual([]);
 		expect(data.cdrFile).toEqual({ uploadedAt: null });
 		expect(error).toHaveBeenCalledOnce();
@@ -172,6 +178,7 @@ describe('routeData', () => {
 	])('uses the default criteria when their read %s, and logs it', async (_, answer) => {
 		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
 		criteriaAnswer = answer;
+		adrAnswer = () => Response.json({ release: {}, adrs: [record] });
 		const data = await freshRead((url) => {
 			if (url.endsWith('/routes')) return Response.json({ routes: [served] });
 			if (url.endsWith('/cdrs'))
@@ -181,6 +188,7 @@ describe('routeData', () => {
 		expect(data.navCriteria).toEqual(DEFAULT_NAV_CRITERIA);
 		expect(data.routes).toEqual([served]);
 		expect(data.cdrs).toEqual([invented]);
+		expect(data.adrs).toEqual([record]);
 		expect(error).toHaveBeenCalledOnce();
 		error.mockRestore();
 	});
@@ -206,6 +214,8 @@ describe('routeData', () => {
 	])('carries on with no ADRs when their read %s, and logs it', async (_, answer) => {
 		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
 		adrAnswer = answer;
+		const other = criteriaNamed('smp-rule');
+		criteriaAnswer = () => Response.json({ release: {}, criteria: [other] });
 		const data = await freshRead((url) => {
 			if (url.endsWith('/routes')) return Response.json({ routes: [served] });
 			if (url.endsWith('/cdrs'))
@@ -215,6 +225,7 @@ describe('routeData', () => {
 		expect(data.adrs).toEqual([]);
 		expect(data.routes).toEqual([served]);
 		expect(data.cdrs).toEqual([invented]);
+		expect(data.navCriteria).toEqual([other, ...DEFAULT_NAV_CRITERIA]);
 		expect(error).toHaveBeenCalledOnce();
 		error.mockRestore();
 	});
