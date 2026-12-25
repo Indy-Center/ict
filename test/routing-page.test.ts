@@ -97,6 +97,18 @@ describe('route page', () => {
 		expect(screen.getByRole('slider', { name: /Sound/ })).toHaveValue('60');
 	});
 
+	it('asks again once the same callsign has another route filed', async () => {
+		const scope = { kind: 'all', staffed: [] };
+		const page = show({ scope, flights: [flagged] });
+		await fireEvent.click(screen.getByRole('button', { name: 'Pilot confirms RNAV 1' }));
+		await page.rerender(propsFor({ scope, flights: [{ ...flagged, filedRoute: 'SMPYY' }] }));
+		expect(screen.getByRole('button', { name: 'Pilot confirms RNAV 1' })).toHaveAttribute(
+			'aria-pressed',
+			'false'
+		);
+		expect(screen.getByText('Amend route to SMPAA SMPAB')).toBeInTheDocument();
+	});
+
 	const besideRow = (callsign: string) => {
 		const item = screen.getByText(callsign).closest('li')!;
 		return [...item.querySelectorAll('button')].filter((b) => !b.closest('details'));

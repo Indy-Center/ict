@@ -57,7 +57,10 @@
 		return `${NAV[departure]} for departures, ${NAV[arrival]} for arrivals`;
 	}
 
-	/** Flights whose pilot has confirmed RNAV, so their RNAV route shows. */
+	/**
+	 * Flights whose pilot has confirmed RNAV, so their RNAV route shows. By `flightKey()`, so a
+	 * refiled route, or a new flight under the callsign, is asked again (ict 0016).
+	 */
 	let confirmedRnav = $state<Record<string, boolean>>({});
 
 	/**
@@ -73,7 +76,8 @@
 	 */
 	function rerouteTo(flight: Flight) {
 		const { route, askRoute } = flight.settlement;
-		const asked = askRoute !== null && (confirmedRnav[flight.callsign] === true || route === null);
+		const asked =
+			askRoute !== null && (confirmedRnav[flightKey(flight)] === true || route === null);
 		if (asked) return { ...askRoute, asked };
 		// A pick that's no longer an option is ignored.
 		const picked = optionsFor(flight).find(({ id }) => id === picks[flightKey(flight)]) ?? route;
@@ -269,7 +273,7 @@
 											variant="secondary"
 											class="mt-3"
 											pressed={target.asked}
-											onclick={() => (confirmedRnav[flight.callsign] = !target.asked)}
+											onclick={() => (confirmedRnav[flightKey(flight)] = !target.asked)}
 										>
 											Pilot confirms RNAV 1
 										</Button>
