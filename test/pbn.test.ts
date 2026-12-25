@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+	DEFAULT_NAV_CRITERIA,
 	eligibility,
+	judge,
 	navCapability,
 	parseEquipment,
 	parsePbnCodes,
+	type NavCriteria,
 	type NavRequirement
 } from '../src/lib/routing/pbn';
 
@@ -44,6 +47,132 @@ describe('parseEquipment', () => {
 		const equipment = parseEquipment('B738/M-SDE2E3GIJ4RW/LB1D1');
 		expect(equipment).toEqual(['S', 'D', 'E2', 'E3', 'G', 'I', 'J4', 'R', 'W']);
 		expect(equipment).not.toContain('D1');
+	});
+});
+
+describe('judge', () => {
+	const criteria = (name: string): NavCriteria => {
+		const found = DEFAULT_NAV_CRITERIA.find((c) => c.criteria === name);
+		if (!found) throw new Error(name);
+		return found;
+	};
+	const [departure, arrival, pointToPoint] = [
+		'rnav-departure',
+		'rnav-arrival',
+		'point-to-point'
+	].map(criteria);
+	/** A plan with these Item 10 letters and remarks, and no FAA suffix. */
+	const filed = (equipment: string, remarks = '') => plan(`B738/M-${equipment}/LB1`, '', remarks);
+
+	const SHOWN = { state: 'shown', reason: null };
+	const UNSURE = { state: 'unsure', reason: null };
+	const DECLINED = { state: 'ruled-out', reason: 'declined RNAV in NAV/RNV' };
+	const NOT_RNAV1 = { state: 'ruled-out', reason: "PBN/ codes don't include RNAV 1" };
+	const NO_RNAV = { state: 'ruled-out', reason: 'no RNAV equipment filed' };
+	const NO_AREA_NAV = { state: 'ruled-out', reason: 'no area navigation equipment filed' };
+
+	it.each(['D1', 'D2', 'D4', 'O1', 'O2'])('shows RNAV 1 on R with PBN/%s', (code) => {
+		// No G, so D2 isn't checked against its sensors.
+		expect(judge(filed('SDRW', `PBN/B2${code}`), departure)).toEqual(SHOWN);
+		expect(judge(filed('SDRW', `PBN/B2${code}`), arrival)).toEqual(SHOWN);
+	});
+
+	it('reads NAV/RNV without PBN/, each phase by itself', () => {
+		expect(judge(filed('SDRW', 'NAV/RNVD1'), departure)).toEqual(SHOWN);
+		const split = filed('SDRW', 'PBN/D1 NAV/RNVD1E2A0 DOF/261224');
+		expect(judge(split, departure)).toEqual(SHOWN);
+		expect(judge(split, arrival)).toEqual(DECLINED);
+	});
+
+	it('finds RNV among the other NAV/ entries, and not in the next field', () => {
+		expect(judge(filed('SDRW', 'NAV/SMPX RNVD1A1 DOF/261224'), arrival)).toEqual(SHOWN);
+		expect(judge(filed('SDRW', 'NAV/SMPX RMK/TEST RNVD1'), departure)).toEqual(UNSURE);
+	});
+
+	it('lets a decline win over a PBN/ code, and over G alone', () => {
+		expect(judge(filed('SDRW', 'PBN/D2 NAV/RNVD0'), departure)).toEqual(DECLINED);
+		expect(judge(filed('SDGW', 'NAV/RNVD0'), departure)).toEqual(DECLINED);
+	});
+
+	it('is unsure of R with no codes at all', () => {
+		expect(judge(filed('SDGRW', 'DOF/261224'), departure)).toEqual(UNSURE);
+	});
+
+	it('rules out R whose PBN/ codes leave RNAV 1 out', () => {
+		expect(judge(filed('SDGRW', 'PBN/B2'), departure)).toEqual(NOT_RNAV1);
+		expect(judge(filed('SDGRW', 'PBN/B2 NAV/RNVD2'), departure)).toEqual(NOT_RNAV1);
+	});
+
+	it('is unsure when NAV/RNV answers for another phase or a wider level', () => {
+		expect(judge(filed('SDRW', 'NAV/RNVA1'), departure)).toEqual(UNSURE);
+		expect(judge(filed('SDRW', 'NAV/RNVD2'), departure)).toEqual(UNSURE);
+	});
+
+	it('is unsure of G without R, in Item 10 or as the FAA suffix, and only /G', () => {
+		expect(judge(filed('SDGW', 'PBN/D1'), departure)).toEqual(UNSURE);
+		expect(judge(plan('B738/M-SDW/C', 'H/B738/G', ''), departure)).toEqual(UNSURE);
+		expect(judge(plan('B738/M-SDW/C', 'B738/L', ''), departure)).toEqual(NO_RNAV);
+	});
+
+	it('rules out a plan with no RNAV equipment', () => {
+		expect(judge(filed('V'), departure)).toEqual(NO_RNAV);
+		expect(judge(filed('SDI'), departure)).toEqual(NO_RNAV);
+		expect(judge(plan('B738', '', ''), departure)).toEqual(NO_RNAV);
+	});
+
+	it.each(['G', 'I', 'R', 'X'])('shows point-to-point on %s alone', (letter) => {
+		expect(judge(filed(letter), pointToPoint)).toEqual(SHOWN);
+	});
+
+	it('is never unsure of point-to-point', () => {
+		expect(judge(filed('SDW'), pointToPoint)).toEqual(NO_AREA_NAV);
+		expect(judge(plan('B738/M-SDW/C', 'B738/G', ''), pointToPoint)).toEqual(NO_AREA_NAV);
+	});
+
+	it('leaves PBN/D3 out unless told to accept it', () => {
+		expect(judge(filed('SDR', 'PBN/D3'), arrival)).toEqual(NOT_RNAV1);
+		expect(judge(filed('SDR', 'PBN/D3'), arrival, { acceptDmeDmeOnly: true })).toEqual(SHOWN);
+	});
+
+	describe('with invented criteria', () => {
+		const invented = (extra: Partial<NavCriteria>): NavCriteria => ({
+			criteria: 'smp-rule',
+			equipmentAnyOf: [],
+			equipmentAllOf: [],
+			surveillanceAnyOf: [],
+			qualificationJoin: 'all',
+			qualifications: [],
+			...extra
+		});
+		const rnv = (phase: string, level: number) => ({ navClass: 'RNV', phase, level });
+
+		it('needs every letter of an all-of list, and one of an any-of list', () => {
+			const rule = invented({ equipmentAnyOf: ['I', 'X'], equipmentAllOf: ['G', 'R'] });
+			expect(judge(filed('GIR'), rule)).toEqual(SHOWN);
+			expect(judge(filed('GI'), rule)).toEqual(NO_AREA_NAV);
+			expect(judge(filed('GR'), rule)).toEqual(NO_AREA_NAV);
+		});
+
+		it('does not judge surveillance codes', () => {
+			expect(judge(filed('V'), invented({ surveillanceAnyOf: ['SMP'] }))).toEqual(SHOWN);
+		});
+
+		it('meets a level with the same or a finer one', () => {
+			const rule = invented({ qualifications: [rnv('E', 2)] });
+			expect(judge(filed('R', 'NAV/RNVE2'), rule)).toEqual(SHOWN);
+			expect(judge(filed('R', 'NAV/RNVE1'), rule)).toEqual(SHOWN);
+			expect(judge(filed('R', 'NAV/RNVE99'), rule)).toEqual(UNSURE);
+		});
+
+		it('joins qualifications by all or any', () => {
+			const qualifications = [rnv('D', 1), rnv('A', 1)];
+			const all = invented({ qualifications });
+			const any = invented({ qualifications, qualificationJoin: 'any' });
+			const departureOnly = filed('R', 'NAV/RNVD1A0');
+			expect(judge(departureOnly, all)).toEqual(DECLINED);
+			expect(judge(departureOnly, any)).toEqual(SHOWN);
+			expect(judge(filed('R', 'NAV/RNVD0A0'), any)).toEqual(DECLINED);
+		});
 	});
 });
 

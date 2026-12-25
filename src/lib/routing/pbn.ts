@@ -27,10 +27,54 @@
  *     PBN codes don't say departure or arrival: one RNAV 1 capability covers both.
  */
 
-export type NavCriteria = 'rnav-departure' | 'rnav-arrival' | 'point-to-point';
+/**
+ * What one named criteria asks of a flight plan, as ERAM's adaptation defines it (ict 0017).
+ * The equipment lists are Item 10 letters.
+ */
+export type NavCriteria = {
+	criteria: string;
+	/** Any one of these will do. Empty asks for none. */
+	equipmentAnyOf: string[];
+	/** Every one of these is needed. */
+	equipmentAllOf: string[];
+	/** Served, but not judged: treated as met. */
+	surveillanceAnyOf: string[];
+	qualificationJoin: 'all' | 'any';
+	/** The accuracy (`level`, in nautical miles) needed in a phase: `D`, `A` or `E`. */
+	qualifications: { navClass: string; phase: string; level: number }[];
+};
+
+/** The criteria the CMS's routes name, as ZID's adaptation defines them. */
+export const DEFAULT_NAV_CRITERIA: NavCriteria[] = [
+	{
+		criteria: 'rnav-departure',
+		equipmentAnyOf: ['R'],
+		equipmentAllOf: [],
+		surveillanceAnyOf: [],
+		qualificationJoin: 'all',
+		qualifications: [{ navClass: 'RNV', phase: 'D', level: 1 }]
+	},
+	{
+		criteria: 'rnav-arrival',
+		equipmentAnyOf: ['R'],
+		equipmentAllOf: [],
+		surveillanceAnyOf: [],
+		qualificationJoin: 'all',
+		qualifications: [{ navClass: 'RNV', phase: 'A', level: 1 }]
+	},
+	{
+		criteria: 'point-to-point',
+		equipmentAnyOf: ['G', 'I', 'R', 'X'],
+		equipmentAllOf: [],
+		surveillanceAnyOf: [],
+		qualificationJoin: 'all',
+		qualifications: []
+	}
+];
 
 export type NavRequirement = {
-	criteria: NavCriteria;
+	/** The name of a `NavCriteria`, such as `rnav-departure`. */
+	criteria: string;
 	/** ERAM's RoutePriority, as published. Not used for eligibility or ordering. */
 	priority: number | null;
 };
@@ -119,6 +163,81 @@ export function faaSuffix(aircraftFaa: string | null | undefined): string {
 	const parts = (aircraftFaa ?? '').toUpperCase().split('/');
 	const last = parts[parts.length - 1];
 	return parts.length > 1 && last.length === 1 ? last : '';
+}
+
+/**
+ * The levels Item 18's NAV/RNV states, by phase: `NAV/RNVD1E2A0` gives D 1, E 2 and A 0. A 0
+ * declines RNAV for the phase.
+ */
+function statedLevels(remarks: string | null | undefined): Map<string, number> {
+	const text = (remarks ?? '').toUpperCase();
+	// The field runs until the next one, which starts with its own `XXX/`.
+	const field = /(?:^|\s)NAV\/(\S*(?:\s+[^\s/]+(?=\s|$))*)/.exec(text)?.[1] ?? '';
+	const entry = field.split(/\s+/).find((token) => token.startsWith('RNV')) ?? '';
+	const pairs = entry.slice(3).matchAll(/([A-Z])(\d+(?:\.\d+)?)/g);
+	return new Map([...pairs].map(([, phase, level]) => [phase, Number(level)]));
+}
+
+/**
+ * What a plan says about one criteria (ict 0016):
+ * - `shown`: the plan proves it.
+ * - `ruled-out`: the pilot declined it, or filed properly and it isn't there; `reason` says which.
+ * - `unsure`: neither. The pilot may fly what they filed, but is asked before being given a
+ *   route that needs it.
+ */
+export type NavState = 'shown' | 'ruled-out' | 'unsure';
+
+export type Judgement = { state: NavState; reason: string | null };
+
+/** The only place a plan's equipment is read. */
+export function judge(
+	plan: NavFlightPlan,
+	criteria: NavCriteria,
+	options: Pick<NavOptions, 'acceptDmeDmeOnly'> = {}
+): Judgement {
+	const shown: Judgement = { state: 'shown', reason: null };
+	const unsure: Judgement = { state: 'unsure', reason: null };
+	const ruledOut = (reason: string): Judgement => ({ state: 'ruled-out', reason });
+
+	const equipment = parseEquipment(plan.aircraft);
+	const has = (letter: string) => equipment.includes(letter);
+	const { equipmentAnyOf, equipmentAllOf, qualifications } = criteria;
+	const equipped =
+		(equipmentAnyOf.length === 0 || equipmentAnyOf.some(has)) && equipmentAllOf.every(has);
+
+	if (qualifications.length === 0) {
+		return equipped ? shown : ruledOut('no area navigation equipment filed');
+	}
+
+	const pbnCodes = parsePbnCodes(plan.remarks);
+	const accepted = options.acceptDmeDmeOnly ? [...RNAV1, 'D3', 'O3'] : RNAV1;
+	const rnav1 = accepted.some((code) => pbnCodes.includes(code));
+	const stated = statedLevels(plan.remarks);
+	/** The plan's level where a qualification asks for one, null when it doesn't say. */
+	const levels = qualifications.map(({ navClass, phase }) => {
+		if (navClass !== 'RNV') return null;
+		// That a PBN/ code for RNAV 1 gives level 1 is ICT's own step (ict 0017).
+		return stated.get(phase) ?? (rnav1 && 'DA'.includes(phase) ? 1 : null);
+	});
+	const joined = (test: (level: number | null, i: number) => boolean) =>
+		criteria.qualificationJoin === 'any' ? levels.some(test) : levels.every(test);
+	const qualified = joined(
+		(level, i) => level !== null && level !== 0 && level <= qualifications[i].level
+	);
+	// Declined when what's left can't meet the join: one 0 under `all`, every one under `any`.
+	const declined = !joined((level) => level !== 0);
+
+	if (declined) return ruledOut('declined RNAV in NAV/RNV');
+	if (!equipped) {
+		// The quick FAA filing: likely RNAV capable, though ERAM would refuse it (ict 0016).
+		const gnss = has('G') || faaSuffix(plan.aircraft_faa) === 'G';
+		return gnss ? unsure : ruledOut('no RNAV equipment filed');
+	}
+	if (qualified) return shown;
+	if (pbnCodes.length > 0 && (!rnav1 || levels.includes(null))) {
+		return ruledOut("PBN/ codes don't include RNAV 1");
+	}
+	return unsure;
 }
 
 export function navCapability(plan: NavFlightPlan, options: NavOptions = {}): NavCapability {
