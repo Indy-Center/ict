@@ -461,6 +461,51 @@ describe('route page', () => {
 			expect(row('TST2').querySelector('details')!.open).toBe(true);
 		});
 
+		describe('with ADRs', () => {
+			const adr = (id: string, text: string) => ({ id, source: 'adr', text, label: id });
+			const silent = fine('TST5', 'accepted', adr('SMPADR9', 'SMPKA SMPKB SMPYY'), {
+				filedRoute: 'SMPXX SMPKB SMPYY'
+			});
+
+			it('names a silent ADR, and opens to its route with no amendment asked for', async () => {
+				show({ scope: all, flights: [], valid: [silent] });
+				expect(within(row('TST5')).getByText('Silent ADR SMPADR9')).toBeInTheDocument();
+				const details = row('TST5').querySelector('details')!;
+				const note = within(details).getByText(
+					'ERAM applies this route for its own track. There is no clearance change; amending the plan is optional.'
+				);
+				const route = within(details).getByText('SMPKA SMPKB SMPYY');
+				expect(note.compareDocumentPosition(route) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+				const copied = vi.fn().mockResolvedValue(undefined);
+				Object.assign(navigator, { clipboard: { writeText: copied } });
+				// The only button: no CRC steps, and no way back, which is a CDR's.
+				await fireEvent.click(within(details).getByRole('button'));
+				expect(copied).toHaveBeenCalledExactlyOnceWith('SMPKA SMPKB SMPYY');
+				expect(within(details).queryByText(/Messages window|^\.fp|^\.am/)).not.toBeInTheDocument();
+			});
+
+			it("has no silent ADR's words on a CDR row", () => {
+				show({ scope: all, flights: [], valid: [onCdr] });
+				expect(within(row('TST2')).queryByText(/ERAM applies/)).not.toBeInTheDocument();
+				expect(within(row('TST2')).queryByRole('button', { name: /Copy/ })).toBeNull();
+			});
+
+			it('says when ADRs were tried and none matched', () => {
+				const tried = fine('TST6', 'no-route', null, { adrTried: true });
+				show({ scope: all, flights: [], valid: [tried, noRoute] });
+				expect(within(row('TST6')).getByText('No ADR matched')).toBeInTheDocument();
+				expect(within(row('TST6')).queryByText('No route on file')).not.toBeInTheDocument();
+				expect(within(row('TST3')).getByText('No route on file')).toBeInTheDocument();
+			});
+
+			it("calls a flight filed on an ADR's route as filed, like any other", () => {
+				const onAdr = fine('TST7', 'as-filed', adr('SMPADR8', 'SMPFA SMPFB'), { adrTried: true });
+				show({ scope: all, flights: [], valid: [onAdr] });
+				expect(within(row('TST7')).getByText('As filed')).toBeInTheDocument();
+				expect(row('TST7')).not.toHaveTextContent('ADR');
+			});
+		});
+
 		it('says when no departure is on the ground', () => {
 			show({ scope: all, flights: [], valid: [] });
 			expect(within(panel()).getByRole('heading', { level: 3 })).toHaveTextContent(

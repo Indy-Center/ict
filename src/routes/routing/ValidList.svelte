@@ -5,6 +5,7 @@
 		Callout,
 		Checkbox,
 		Chip,
+		CopyButton,
 		Disclosure,
 		EmptyState,
 		Icon,
@@ -42,15 +43,15 @@
 	let openRows = $state<Record<string, boolean>>({});
 
 	/** Why the flight is fine, for its chip. The only place a reason and source become words. */
-	function why({ reason, filed }: ValidRow['settlement']): string {
+	function why({ settlement: { reason, filed }, adrTried }: ValidRow): string {
 		switch (reason) {
 			case 'as-filed':
 				return 'As filed';
 			case 'no-route':
-				return 'No route on file';
-			// A CDR is the only source accepted when filed and never given.
+				return adrTried ? 'No ADR matched' : 'No route on file';
+			// Taken when filed and never given: a CDR, or a silent ADR (ict 0020).
 			case 'accepted':
-				return `CDR ${filed?.label}`;
+				return filed?.source === 'adr' ? `Silent ADR ${filed.id}` : `CDR ${filed?.label}`;
 			case 'kept-filed':
 				return 'Kept as filed';
 			case 'cdr-coordinated':
@@ -71,7 +72,7 @@
 		<span class="text-muted-foreground font-mono text-sm">{flight.aircraftType || 'no type'}</span>
 		<span class="text-muted-foreground text-sm">{flight.departure} to {flight.arrival}</span>
 		{#if flight.status === 'prefile'}<Badge variant="gray" size="sm">Prefile</Badge>{/if}
-		<Chip>{why(flight.settlement)}</Chip>
+		<Chip>{why(flight)}</Chip>
 	</span>
 {/snippet}
 
@@ -85,8 +86,10 @@
 	{:else}
 		<ul class="divide-border divide-y">
 			{#each flights as flight (flight.callsign)}
-				{@const ticked = TICKED[flight.settlement.reason]}
-				{#if flight.settlement.reason === 'accepted' || ticked}
+				{@const { reason, filed } = flight.settlement}
+				{@const ticked = TICKED[reason]}
+				{@const silent = reason === 'accepted' && filed?.source === 'adr' ? filed : null}
+				{#if reason === 'accepted' || ticked}
 					<li class="px-4">
 						<Disclosure
 							bind:open={
@@ -95,6 +98,18 @@
 							}
 						>
 							{#snippet summary()}{@render line(flight)}{/snippet}
+							{#if silent}
+								<p class="text-sm">
+									ERAM applies this route for its own track. There is no clearance change; amending
+									the plan is optional.
+								</p>
+								<div class="mt-1 mb-2 flex items-start gap-2">
+									<p class="min-w-0 flex-1 font-mono text-lg font-semibold break-words">
+										{silent.text}
+									</p>
+									<CopyButton text={silent.text} label="{flight.callsign}'s silent ADR route" />
+								</div>
+							{/if}
 							<p class="text-muted-foreground pb-2 text-sm">
 								Filed route:
 								<span class="font-mono break-words">{flight.filedRoute || 'none filed'}</span>
