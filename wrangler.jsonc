@@ -16,6 +16,10 @@
 		"PUBLIC_IDENTITY_URL": "https://auth.flyindycenter.com",
 		"ROUTES_SOURCE": "cms"
 	},
-	"routes": [{ "pattern": "next.tools.flyindycenter.com", "custom_domain": true }],
+	"routes": [
+		{ "pattern": "tools.flyindycenter.com", "custom_domain": true },
+		// The address before the move; the app redirects it to the one above.
+		{ "pattern": "next.tools.flyindycenter.com", "custom_domain": true }
+	],
 	"services": [{ "binding": "IDENTITY", "service": "identity" }]
 }
