@@ -7,7 +7,6 @@ import {
 } from '../src/lib/routing/flight';
 import { routeCandidates, type Candidate } from '../src/lib/routing/candidate';
 import { DEFAULT_NAV_CRITERIA } from '../src/lib/routing/pbn';
-import { pickRoute } from '../src/lib/routing/pick';
 import { formatRoute } from '../src/lib/routing/route-text';
 import { settle } from '../src/lib/routing/settle';
 import type { AircraftClass, Route } from '../src/lib/routing/types';
@@ -58,12 +57,6 @@ function flight(callsign = 'TST123', extra: Partial<VatsimFlightPlan> = {}) {
 	return made.flight;
 }
 
-const pick = (routes: Route[], f = flight()) => pickRoute(f, routes, classes, now);
-const picked = (routes: Route[], f = flight()) => {
-	const result = pick(routes, f);
-	return result.route?.id ?? result;
-};
-
 describe('reading the flight', () => {
 	it('takes the airline from a callsign with digits after three letters', () => {
 		expect(airlineOf('SMP123')).toBe('SMP');
@@ -82,76 +75,6 @@ describe('reading the flight', () => {
 		expect(toFlight('TST1', plan({ flight_rules: 'V' }))).toEqual({ problem: 'vfr' });
 		expect(toFlight('TST1', plan({ altitude: '0' }))).toEqual({ problem: 'no-altitude' });
 		expect(toFlight('TST1', plan({ arrival: '' }))).toEqual({ problem: 'no-airports' });
-	});
-});
-
-describe('pickRoute', () => {
-	it('ends in exactly one route: the lowest order', () => {
-		expect(picked([route('B', { order: 2 }), route('A', { order: 1 })])).toBe('A');
-	});
-
-	it('breaks a tie on order with the lowest id', () => {
-		expect(picked([route('B'), route('A')])).toBe('A');
-	});
-
-	it('needs the departure and the arrival', () => {
-		expect(pick([route('A', { arrivals: ['KMDW'] })])).toEqual({ route: null, reason: 'airports' });
-	});
-
-	it('treats the altitude limits as inclusive', () => {
-		expect(picked([route('A', { lowerAltitude: 35000, upperAltitude: 35000 })])).toBe('A');
-		expect(pick([route('A', { upperAltitude: 34000 })])).toEqual({
-			route: null,
-			reason: 'altitude'
-		});
-	});
-
-	it('matches a class on the aircraft type or the airline', () => {
-		const jets = route('A', { aircraftClasses: ['JET'] });
-		const airline = route('A', { aircraftClasses: ['AIR'] });
-		expect(picked([jets])).toBe('A');
-		expect(picked([airline], flight('SMP1', { aircraft_short: 'C172' }))).toBe('A');
-		expect(pick([airline])).toEqual({ route: null, reason: 'aircraft' });
-	});
-
-	it("doesn't fit a class code it doesn't know", () => {
-		expect(pick([route('A', { aircraftClasses: ['NONE'] })])).toEqual({
-			route: null,
-			reason: 'aircraft'
-		});
-	});
-
-	it('drops a route whose RNAV the flight plan rules out', () => {
-		const rnav = route('A', { navRequirements: [{ criteria: 'rnav-arrival', priority: 1 }] });
-		const noRnav = flight('TST1', { remarks: 'PBN/C1 /V/' });
-		expect(pick([rnav], noRnav)).toEqual({ route: null, reason: 'navigation' });
-		expect(picked([rnav, route('B', { order: 5 })], noRnav)).toBe('B');
-	});
-
-	it('flags a route the controller should confirm RNAV for', () => {
-		const rnav = route('A', { navRequirements: [{ criteria: 'rnav-arrival', priority: 1 }] });
-		const gps = flight('TST1', { aircraft: 'B738/M-SDGW/LB1', remarks: '/V/' });
-		expect(pick([rnav], gps)).toMatchObject({ route: { id: 'A' }, eligibility: 'ask' });
-		expect(pick([rnav])).toMatchObject({ route: { id: 'A' }, eligibility: 'yes' });
-	});
-
-	it('prefers an event route in its window, and ignores one outside it', () => {
-		const on = { name: 'On', start: '2026-06-01T10:00:00Z', end: '2026-06-01T14:00:00Z' };
-		const over = { name: 'Over', start: '2026-05-01T10:00:00Z', end: '2026-05-01T14:00:00Z' };
-		const plain = route('A', { order: 1 });
-		expect(picked([plain, route('E', { order: null, event: on })])).toBe('E');
-		expect(picked([plain, route('E', { order: null, event: over })])).toBe('A');
-		expect(pick([route('E', { order: null, event: over })])).toEqual({
-			route: null,
-			reason: 'event'
-		});
-	});
-
-	it('puts ADAR and manual routes ahead of RMT, whatever the order', () => {
-		expect(picked([route('R', { source: 'rmt', order: 1 }), route('A', { order: 9 })])).toBe('A');
-		expect(
-			picked([route('R', { source: 'rmt', order: 1 }), route('M', { source: 'manual', order: 9 })])
-		).toBe('M');
 	});
 });
 
@@ -506,6 +429,25 @@ describe("a flight against the CMS's routes", () => {
 			route: { id: 'B' },
 			askRoute: { id: 'A' }
 		});
+	});
+
+	it('has only the RNAV route to ask about when there is no conventional one', () => {
+		expect(outcome(gps, [rnav])).toMatchObject({
+			issue: 'reroute',
+			route: null,
+			askRoute: { id: 'A', text: 'SMPAA SMPAB' }
+		});
+	});
+
+	it('gives an aircraft with no RNAV equipment the conventional route, or none', () => {
+		const vor = { aircraft: 'DC6/M-SDF/C', aircraft_faa: 'DC6/A', remarks: '/V/' };
+		expect(outcome(vor)).toMatchObject({
+			issue: 'reroute',
+			route: { id: 'B' },
+			askRoute: null,
+			note: null
+		});
+		expect(outcome(vor, [rnav])).toMatchObject({ kind: 'valid', reason: 'no-route' });
 	});
 
 	it('requires an event route in force, even over a filed ADAR route', () => {

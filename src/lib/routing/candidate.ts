@@ -46,7 +46,7 @@ export function fitsClasses(
 }
 
 /** False only for an event route outside its window. */
-export function inEvent(route: Route, now: Date): boolean {
+function inEvent(route: Route, now: Date): boolean {
 	if (!route.event) return true;
 	const start = Date.parse(route.event.start);
 	const end = Date.parse(route.event.end);
@@ -54,7 +54,7 @@ export function inEvent(route: Route, now: Date): boolean {
 }
 
 /** Event routes first, then ADAR and manual, then RMT. */
-export function tier(route: Route): number {
+function tier(route: Route): number {
 	if (route.event) return 0;
 	return route.source === 'rmt' ? 2 : 1;
 }
