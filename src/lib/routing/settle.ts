@@ -65,7 +65,10 @@ export function settle(
 	const judged = [...candidates]
 		.sort((a, b) => compareRanks(a.rank, b.rank))
 		.map((candidate) => judgeCandidate(flight, candidate, criteria));
-	const filed = judged.find(({ candidate }) => candidate.filedBy(path));
+	// The filed text can fit several: one the plan allows makes it right, whatever ranks above
+	// (ict 0016, 0020).
+	const filedAs = judged.filter(({ candidate }) => candidate.filedBy(path));
+	const filed = filedAs.find(({ state }) => state !== 'ruled-out') ?? filedAs[0];
 	const assignable = judged.filter(({ candidate }) => candidate.assignable);
 	const bestShown = assignable.find(({ state }) => state === 'shown');
 	const bestPossible = assignable.find(({ state }) => state !== 'ruled-out');

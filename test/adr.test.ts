@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { adrCandidates } from '../src/lib/routing/adr';
 import type { Candidate } from '../src/lib/routing/candidate';
+import { cdrCandidates } from '../src/lib/routing/cdr';
 import { toFlight, type VatsimFlightPlan } from '../src/lib/routing/flight';
 import { DEFAULT_NAV_CRITERIA } from '../src/lib/routing/pbn';
 import { routeTokens } from '../src/lib/routing/route-text';
@@ -319,6 +320,28 @@ describe('settling a flight with ADRs', () => {
 			reason: 'accepted',
 			filed: { id: 'TST00', source: 'adr', text: 'TSTB010020 TSTB TSTY', label: 'TST00' },
 			route: null
+		});
+	});
+
+	it("takes a silent record over a filed CDR the plan can't fly", () => {
+		const f = flight(undefined, ruledOut);
+		const coded = {
+			code: 'TSTCODE1',
+			departure: 'KIND',
+			arrival: 'KMEM',
+			departureFix: 'TSTX',
+			routeString: 'KIND TSTX TSTB TSTY KMEM',
+			coordinationRequired: false,
+			navEquipment: 2
+		};
+		const candidates = [
+			...cdrCandidates(f, [coded]),
+			...adrCandidates(f, [silent('TST00', '..TSTB010020..TSTB..')], classes)
+		];
+		expect(settle(f, candidates, DEFAULT_NAV_CRITERIA)).toMatchObject({
+			kind: 'valid',
+			reason: 'accepted',
+			filed: { id: 'TST00', source: 'adr' }
 		});
 	});
 

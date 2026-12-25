@@ -308,6 +308,16 @@ describe('settle', () => {
 			});
 		});
 
+		it('stands when what was filed also fits a route the plan allows', () => {
+			const needing = candidate('A', 1, { ...isFiled, ...rnav });
+			expect(settled(ruledOut, needing, candidate('B', 2, isFiled))).toEqual({
+				kind: 'valid',
+				reason: 'as-filed',
+				filed: as('B'),
+				route: as('B')
+			});
+		});
+
 		it('is valid with no route when there is nothing else to give', () => {
 			const filed = candidate('A', 1, { ...isFiled, ...rnav });
 			expect(settled(ruledOut, filed, candidate('X', 2, cdr))).toEqual({

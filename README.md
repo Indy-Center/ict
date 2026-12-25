@@ -37,6 +37,7 @@ A flight is settled in three parts, in `src/lib/routing/`:
    - **Ruled out:** the pilot declined it (a 0 for that phase in `NAV/RNV`), or filed equipment or `PBN/` codes that don't include it.
    - **Unsure:** neither, such as `G` with no `R`, or `R` with no `PBN/` or `NAV/RNV`. Point-to-point is never unsure.
 3. **Settle** (`settle.ts`): what to do.
+   - What the pilot filed can fit several candidates. The best ranked that isn't ruled out counts; if all are ruled out, the best ranked of them.
    - The pilot filed a candidate that isn't ruled out: nothing to do, their equipment included, unless the plan shows they can fly one that ranks higher. Then it's a reroute to that one. Two candidates whose ranks differ only in the last number, which settles a tie (the id, for a route from the CMS), are equals: a flight that filed either is valid.
    - They filed a CDR that isn't ruled out: accepted, whatever ranks higher. One that needs coordination needs attention instead, with the best shown route as the other choice.
    - They filed one that is ruled out: a reroute to the best one left, with a note saying why.
