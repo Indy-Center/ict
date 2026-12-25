@@ -156,6 +156,17 @@ describe('the route an ADR gives', () => {
 		expect(given(record, 'TSTX TSTB TSTY').text).toBe('TSTP1 TSTB TSTY');
 	});
 
+	it.each(['append', 'implicit'] as const)(
+		"doesn't end the string at an %s fix it already has",
+		(kind) => {
+			const record = adr('TST01', {
+				routeString: '..TSTB..TSTC..',
+				transitionFixes: [fix('TSTB', kind)]
+			});
+			expect(given(record, 'TSTX TSTB TSTY').text).toBe('TSTB TSTC TSTB TSTY');
+		}
+	);
+
 	it('leaves a fix-radial-distance point out of an ordinary record only', () => {
 		const string = '..TSTB004036..TSTB..';
 		expect(given(adr('TST01', { routeString: string }), 'TSTB TSTY')).toEqual({
