@@ -1,4 +1,4 @@
-import { CHARTS_URL } from '$lib/tools';
+import { AIRSPACE_URL, CHARTS_URL } from '$lib/tools';
 
 /** Where the app lives. */
 const HOST = 'tools.flyindycenter.com';
@@ -27,10 +27,10 @@ export function moved(url: URL): Move | null {
 				location: airport ? `${CHARTS_URL}/${encodeURIComponent(airport)}` : CHARTS_URL
 			};
 		}
-		// The old map and restrictions pages; the landing page links to what replaced them.
+		// The old map and restrictions pages. vNAS's airspace manager has both.
 		case '/airspace':
 		case '/restrictions':
-			return { status: 302, location: '/' };
+			return { status: 302, location: AIRSPACE_URL };
 	}
 
 	return null;

@@ -27,8 +27,13 @@ describe('moved', () => {
 		);
 	});
 
-	it('sends the old airspace and restrictions pages to the landing page', () => {
-		expect(at('https://tools.flyindycenter.com/airspace')).toEqual({ status: 302, location: '/' });
-		expect(at('https://tools.flyindycenter.com/restrictions/')?.location).toBe('/');
+	it('sends the old airspace and restrictions pages to the airspace manager', () => {
+		expect(at('https://tools.flyindycenter.com/airspace')).toEqual({
+			status: 302,
+			location: 'https://airspace.virtualnas.net/ZID'
+		});
+		expect(at('https://tools.flyindycenter.com/restrictions/')?.location).toBe(
+			'https://airspace.virtualnas.net/ZID'
+		);
 	});
 });

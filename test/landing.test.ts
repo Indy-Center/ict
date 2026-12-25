@@ -30,7 +30,7 @@ describe('tools', () => {
 			'https://tdls.virtualnas.net/',
 			'/routing',
 			'https://charts.flyindycenter.com',
-			'https://airspace.virtualnas.net/',
+			'https://airspace.virtualnas.net/ZID',
 			'https://wiki.flyindycenter.com/docs/home'
 		]);
 	});
@@ -60,7 +60,7 @@ describe('landing page options', () => {
 		expect(newTab.map((link) => link.getAttribute('href'))).toEqual([
 			'https://strips.virtualnas.net/',
 			'https://tdls.virtualnas.net/',
-			'https://airspace.virtualnas.net/'
+			'https://airspace.virtualnas.net/ZID'
 		]);
 	});
 });

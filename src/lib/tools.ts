@@ -37,6 +37,9 @@ const charts = INDY_CENTER_APPS.find((app) => app.label === 'Charts');
 /** Where Charts is, without a trailing slash. */
 export const CHARTS_URL = (charts?.href ?? 'https://charts.flyindycenter.com').replace(/\/$/, '');
 
+/** The vNAS airspace manager, open at Indy Center. It also has the restrictions. */
+export const AIRSPACE_URL = 'https://airspace.virtualnas.net/ZID';
+
 // "Library" here is the wiki, which calls itself Indy Library: the controller
 // documents, not the Library app's courses. Its address comes from Centerline's
 // footer links.
@@ -75,8 +78,7 @@ const controllerTools: readonly Tool[] = [
 	},
 	{
 		label: 'Airspace manager',
-		// The vNAS airspace manager, which also has the restrictions.
-		href: 'https://airspace.virtualnas.net/',
+		href: AIRSPACE_URL,
 		description: 'Airspace and restrictions, on vNAS',
 		icon: mdiVectorPolygon,
 		newTab: true
