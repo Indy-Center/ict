@@ -1,7 +1,9 @@
 <script lang="ts">
 	import {
 		Badge,
+		Button,
 		Callout,
+		Checkbox,
 		Chip,
 		Disclosure,
 		EmptyState,
@@ -10,18 +12,22 @@
 		Time
 	} from '@indy-center/centerline-svelte';
 	import { mdiAirplaneCheck } from '@mdi/js';
-	import type { ValidFlight, Watch } from '$lib/server/watch';
+	import { canReturn, type Override, type ValidRow } from '$lib/routing/overrides';
+	import type { Watch } from '$lib/server/watch';
 
 	/* The departures that need nothing done, each with why, and how old the CDR list is (ict 0014). */
 	let {
 		flights,
 		cdrFile,
-		openAll = false
+		openAll = false,
+		onchoose
 	}: {
-		flights: ValidFlight[];
+		flights: ValidRow[];
 		cdrFile: Watch['cdrFile'];
 		/** Every row that opens is open from the start (the dev demo's `&open`). */
 		openAll?: boolean;
+		/** The controller's choice about a flight, or null to take it back. */
+		onchoose: (flight: ValidRow, choice: Override | null) => void;
 	} = $props();
 
 	/** The FAA's cycle for CDRs, as ict 0014 takes it. */
@@ -36,7 +42,7 @@
 	let openRows = $state<Record<string, boolean>>({});
 
 	/** Why the flight is fine, for its chip. The only place a reason and source become words. */
-	function why({ reason, filed }: ValidFlight['settlement']): string {
+	function why({ reason, filed }: ValidRow['settlement']): string {
 		switch (reason) {
 			case 'as-filed':
 				return 'As filed';
@@ -45,11 +51,21 @@
 			// A CDR is the only source accepted when filed and never given.
 			case 'accepted':
 				return `CDR ${filed?.label}`;
+			case 'kept-filed':
+				return 'Kept as filed';
+			case 'cdr-coordinated':
+				return `CDR ${filed?.label}, coordinated`;
 		}
 	}
+
+	/** The box a controller ticked to put the flight here, for unticking. */
+	const TICKED: Partial<Record<ValidRow['settlement']['reason'], string>> = {
+		'kept-filed': "Keep the pilot's filed route",
+		'cdr-coordinated': 'Coordinated with traffic management'
+	};
 </script>
 
-{#snippet line(flight: ValidFlight)}
+{#snippet line(flight: ValidRow)}
 	<span class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
 		<span class="font-mono font-semibold">{flight.callsign}</span>
 		<span class="text-muted-foreground font-mono text-sm">{flight.aircraftType || 'no type'}</span>
@@ -69,7 +85,8 @@
 	{:else}
 		<ul class="divide-border divide-y">
 			{#each flights as flight (flight.callsign)}
-				{#if flight.settlement.reason === 'accepted'}
+				{@const ticked = TICKED[flight.settlement.reason]}
+				{#if flight.settlement.reason === 'accepted' || ticked}
 					<li class="px-4">
 						<Disclosure
 							bind:open={
@@ -80,8 +97,25 @@
 							{#snippet summary()}{@render line(flight)}{/snippet}
 							<p class="text-muted-foreground pb-2 text-sm">
 								Filed route:
-								<span class="font-mono break-words">{flight.filedRoute}</span>
+								<span class="font-mono break-words">{flight.filedRoute || 'none filed'}</span>
 							</p>
+							{#if ticked}
+								<Checkbox
+									label={ticked}
+									class="mb-2"
+									checked={true}
+									onchange={() => onchoose(flight, null)}
+								/>
+							{:else if canReturn(flight.settlement)}
+								<Button
+									size="sm"
+									variant="secondary"
+									class="mb-3"
+									onclick={() => onchoose(flight, 'returned')}
+								>
+									Return to ADAR route
+								</Button>
+							{/if}
 						</Disclosure>
 					</li>
 				{:else}

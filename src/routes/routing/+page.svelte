@@ -11,6 +11,15 @@
 		unlockSound,
 		type Volume
 	} from '$lib/routing/alerts';
+	import {
+		applyOverrides,
+		flightKey,
+		pruneOverrides,
+		savedOverrides,
+		saveOverrides,
+		type Override,
+		type Overrides
+	} from '$lib/routing/overrides';
 	import { saveBelow, savedBelow, savedHidden, saveHidden } from '$lib/routing/preferences';
 	import { APP } from '$lib/tools';
 	import Settings from './Settings.svelte';
@@ -39,11 +48,13 @@
 		if (scope?.kind === 'session' || scope?.kind === 'all') return showBelow ? [] : scope.staffed;
 		return [];
 	});
-	const flights = $derived(
-		(data.watch?.flights ?? []).filter((f) => !hidden.includes(f.departure))
-	);
+	/** The controller's choices about flights, kept for the browser session. */
+	let overrides = $state<Overrides>({});
+	/** The two lists with those choices made. */
+	const lists = $derived(applyOverrides(data.watch ?? { flights: [], valid: [] }, overrides));
+	const flights = $derived(lists.flights.filter((f) => !hidden.includes(f.departure)));
 	/** Those that need nothing: shown, but never counted, flashed or chimed for. */
-	const valid = $derived((data.watch?.valid ?? []).filter((f) => !hidden.includes(f.departure)));
+	const valid = $derived(lists.valid.filter((f) => !hidden.includes(f.departure)));
 	const count = $derived(flights.length);
 
 	let volume = $state<Volume>(DEFAULT_VOLUME);
@@ -58,13 +69,33 @@
 	let seen: Set<string> | undefined;
 	/** Chimes waiting out their delay, cleared when the page goes. */
 	const chimes = new Set<ReturnType<typeof setTimeout>>();
-	const keysOf = (list: NonNullable<typeof data.watch>['flights']) =>
+	const keysOf = (list: typeof lists.flights) =>
 		new Set(list.map((f) => `${f.callsign}:${f.settlement.issue}`));
 	/**
 	 * For a change the member makes to what's listed: what it brings in isn't news. A flight that
 	 * comes to them because a position below signed off is.
 	 */
-	const markAllSeen = () => (seen = keysOf(data.watch?.flights ?? []));
+	const markAllSeen = () => (seen = keysOf(lists.flights));
+
+	// Read with every watch, dropping the choices for flights that have gone. This effect comes
+	// before the alerts', so a flight the member returned isn't news when the page loads.
+	$effect(() => {
+		if (!data.watch) return;
+		const kept = pruneOverrides(savedOverrides(), data.watch);
+		saveOverrides(kept);
+		overrides = kept;
+	});
+
+	/** Makes a choice about a flight, or takes it back with null. */
+	function choose(flight: Parameters<typeof flightKey>[0], choice: Override | null) {
+		const next = { ...overrides };
+		if (choice) next[flightKey(flight)] = choice;
+		else delete next[flightKey(flight)];
+		overrides = next;
+		saveOverrides(next);
+		markAllSeen();
+	}
+
 	$effect(() => {
 		const keys = keysOf(flights);
 		const fresh = seen === undefined ? [] : [...keys].filter((key) => !seen!.has(key));
@@ -137,8 +168,18 @@
 		<div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
 			{#if data.watch}
 				<div class="min-w-0 space-y-6">
-					<WatchList watch={{ ...data.watch, flights }} {hidden} openAll={data.openAll} />
-					<ValidList flights={valid} cdrFile={data.watch.cdrFile} openAll={data.openAll} />
+					<WatchList
+						watch={{ ...data.watch, flights }}
+						{hidden}
+						openAll={data.openAll}
+						onchoose={choose}
+					/>
+					<ValidList
+						flights={valid}
+						cdrFile={data.watch.cdrFile}
+						openAll={data.openAll}
+						onchoose={choose}
+					/>
 				</div>
 			{:else if !data.signedIn}
 				<Alert level="danger">

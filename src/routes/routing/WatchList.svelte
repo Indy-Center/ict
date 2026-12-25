@@ -2,6 +2,7 @@
 	import {
 		Badge,
 		Button,
+		Checkbox,
 		Chip,
 		CopyButton,
 		Disclosure,
@@ -12,15 +13,19 @@
 	import { mdiAirplaneAlert } from '@mdi/js';
 	import { amendCommand, loadCommand } from '$lib/routing/crc';
 	import { formatAltitude } from '$lib/routing/flight';
+	import type { AttentionFlight, Override } from '$lib/routing/overrides';
 	import type { NavState } from '$lib/routing/pbn';
 	import type { Watch } from '$lib/server/watch';
 
 	let {
 		watch,
 		openAll = false,
-		hidden = []
+		hidden = [],
+		onchoose
 	}: {
-		watch: Watch;
+		watch: Omit<Watch, 'flights' | 'valid'> & { flights: AttentionFlight[] };
+		/** The controller's choice about a flight. */
+		onchoose: (flight: AttentionFlight, choice: Override | null) => void;
 		/** Every row open from the start (the dev demo's `&open`). */
 		openAll?: boolean;
 		/** Airports whose flights are left out: turned off, or staffed below the member. */
@@ -33,7 +38,7 @@
 		unsure: 'unsure from the plan'
 	};
 
-	type Flight = Watch['flights'][number];
+	type Flight = AttentionFlight;
 
 	function rnav1({ departure, arrival }: Flight['navBasis']): string {
 		if (departure === arrival) return NAV[departure];
@@ -183,6 +188,12 @@
 										Filed route:
 										<span class="font-mono break-words">{flight.filedRoute}</span>
 									</p>
+									<Checkbox
+										label="Coordinated with traffic management"
+										class="mt-2"
+										checked={false}
+										onchange={() => onchoose(flight, 'coordinated')}
+									/>
 								</div>
 							{:else if target}
 								{@const { route, askRoute, note } = flight.settlement}
@@ -209,6 +220,24 @@
 										</Button>
 									{:else if askRoute}
 										<p class="mt-2 text-sm">Only if the pilot confirms RNAV 1.</p>
+									{/if}
+									<!-- A returned flight was accepted on its CDR, so it goes back to that. -->
+									{#if flight.returned}
+										<Button
+											size="sm"
+											variant="secondary"
+											class="mt-3"
+											onclick={() => onchoose(flight, null)}
+										>
+											Accept CDR {flight.settlement.filed?.label}
+										</Button>
+									{:else}
+										<Checkbox
+											label="Keep the pilot's filed route"
+											class="mt-2"
+											checked={false}
+											onchange={() => onchoose(flight, 'kept-filed')}
+										/>
 									{/if}
 								</div>
 							{/if}

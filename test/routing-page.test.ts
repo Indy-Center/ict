@@ -18,6 +18,7 @@ afterEach(() => {
 	vi.unstubAllEnvs();
 	vi.mocked(chime).mockClear();
 	localStorage.clear();
+	sessionStorage.clear();
 });
 
 // Invented values throughout.
@@ -552,6 +553,169 @@ describe('route page', () => {
 					}
 				} as never);
 				expect(panel()).toHaveTextContent(`CDR list loaded on ${date}.`);
+			});
+		});
+	});
+
+	describe("the controller's controls", () => {
+		const all = { kind: 'all', staffed: [] };
+		const filed = { id: 'SMPINDO2', source: 'cdr', text: 'SMPFC SMPFD', label: 'SMPINDO2' };
+		const coordinate = settledAs({ issue: 'coordinate', filed, askRoute: null });
+		const onCdr = (route: object | null = flagged.settlement.route) => ({
+			...flagged,
+			callsign: 'TST2',
+			filedRoute: 'SMPFC SMPFD',
+			settlement: { kind: 'valid', reason: 'accepted', filed, route }
+		});
+		const attention = () => screen.getByRole('region', { name: /^Needs attention/ });
+		const validPanel = () => screen.getByRole('region', { name: /^Valid/ });
+		const titles = (needing: number, fine: number) => {
+			expect(
+				screen.getByRole('heading', { level: 2, name: `Needs attention (${needing})` })
+			).toBeInTheDocument();
+			expect(
+				screen.getByRole('heading', { level: 2, name: `Valid (${fine})` })
+			).toBeInTheDocument();
+		};
+		const keep = "Keep the pilot's filed route";
+		const coordinated = 'Coordinated with traffic management';
+		const box = (name: string) => screen.getByRole('checkbox', { name });
+		const button = (name: string) => screen.queryByRole('button', { name });
+
+		it('moves a reroute kept as filed to the valid list, and back when unticked', async () => {
+			show({ scope: all, flights: [flagged] });
+			expect(box(keep)).not.toBeChecked();
+			await fireEvent.click(box(keep));
+			titles(0, 1);
+			expect(within(attention()).queryByText('TST9')).not.toBeInTheDocument();
+			expect(within(validPanel()).getByText('Kept as filed')).toBeInTheDocument();
+			const row = within(validPanel()).getByText('TST9').closest('details')!;
+			expect(within(row).getByRole('checkbox', { name: keep })).toBeChecked();
+			await fireEvent.click(box(keep));
+			titles(1, 0);
+			expect(box(keep)).not.toBeChecked();
+		});
+
+		it('moves a coordinated CDR to the valid list, and back when unticked', async () => {
+			show({ scope: all, flights: [coordinate] });
+			expect(screen.queryByRole('checkbox', { name: keep })).not.toBeInTheDocument();
+			await fireEvent.click(box(coordinated));
+			titles(0, 1);
+			expect(within(validPanel()).getByText('CDR SMPINDO2, coordinated')).toBeInTheDocument();
+			const row = within(validPanel()).getByText('TST9').closest('details')!;
+			expect(within(row).getByRole('checkbox', { name: coordinated })).toBeChecked();
+			await fireEvent.click(box(coordinated));
+			titles(1, 0);
+			expect(within(attention()).getByText('CDR: coordinate')).toBeInTheDocument();
+		});
+
+		it('returns a CDR to the ADAR route, and accepts it again', async () => {
+			show({ scope: all, flights: [], valid: [onCdr()] });
+			await fireEvent.click(button('Return to ADAR route')!);
+			titles(1, 0);
+			expect(within(attention()).getByText('Amend route to SMPAA SMPAB')).toBeInTheDocument();
+			expect(screen.queryByRole('checkbox', { name: keep })).not.toBeInTheDocument();
+			await fireEvent.click(button('Accept CDR SMPINDO2')!);
+			titles(0, 1);
+			expect(within(validPanel()).getByText('CDR SMPINDO2')).toBeInTheDocument();
+		});
+
+		it('offers no way back when no other route applies', () => {
+			show({ scope: all, flights: [], valid: [onCdr(null)] });
+			expect(within(validPanel()).getByText('CDR SMPINDO2')).toBeInTheDocument();
+			expect(button('Return to ADAR route')).not.toBeInTheDocument();
+		});
+
+		it('keeps the choices over a reload, and drops one whose flight has gone', async () => {
+			const watch = { scope: all, flights: [flagged] };
+			const first = show(watch);
+			await fireEvent.click(box(keep));
+			first.unmount();
+			const second = show(watch);
+			await tick();
+			titles(0, 1);
+			await second.rerender(propsFor({ scope: all, flights: [] }));
+			await tick();
+			await second.rerender(propsFor(watch));
+			await tick();
+			titles(1, 0);
+		});
+
+		describe('the chime', () => {
+			/** Past the delay of any chime a move set off. */
+			const wait = async () => {
+				await tick();
+				vi.advanceTimersByTime(6000);
+			};
+
+			it.each([
+				['a reroute', flagged, keep],
+				['a coordination', coordinate, coordinated]
+			])('stays silent as %s is ticked and unticked', async (_, flight, name) => {
+				vi.useFakeTimers();
+				show({ scope: all, flights: [flight] });
+				await tick();
+				await fireEvent.click(box(name));
+				await wait();
+				expect(chime).not.toHaveBeenCalled();
+				expect(document.title).toMatch(/^Routing/);
+				await fireEvent.click(box(name));
+				await wait();
+				expect(chime).not.toHaveBeenCalled();
+				expect(document.title).toMatch(/^\(1\) Routing/);
+			});
+
+			it("doesn't sound for a flight ticked before its delay is up", async () => {
+				vi.useFakeTimers();
+				const page = show({ scope: all, flights: [] });
+				await tick();
+				await page.rerender(propsFor({ scope: all, flights: [flagged] }));
+				await tick();
+				await fireEvent.click(box(keep));
+				await wait();
+				expect(chime).not.toHaveBeenCalled();
+			});
+
+			it('stays silent on a return to the ADAR route, and on accepting the CDR', async () => {
+				vi.useFakeTimers();
+				show({ scope: all, flights: [], valid: [onCdr()] });
+				await tick();
+				await fireEvent.click(button('Return to ADAR route')!);
+				await wait();
+				expect(chime).not.toHaveBeenCalled();
+				await fireEvent.click(button('Accept CDR SMPINDO2')!);
+				await wait();
+				expect(chime).not.toHaveBeenCalled();
+			});
+
+			it('stays silent for a returned flight when the page is loaded again', async () => {
+				vi.useFakeTimers();
+				const watch = { scope: all, flights: [], valid: [onCdr()] };
+				const first = show(watch);
+				await fireEvent.click(button('Return to ADAR route')!);
+				first.unmount();
+				show(watch);
+				await wait();
+				titles(1, 0);
+				expect(chime).not.toHaveBeenCalled();
+			});
+
+			it('sounds, with the title flashing, when a refile drops the choice', async () => {
+				vi.useFakeTimers();
+				const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+				const page = show({ scope: all, flights: [flagged] });
+				await tick();
+				await fireEvent.click(box(keep));
+				await page.rerender(
+					propsFor({ scope: all, flights: [{ ...flagged, filedRoute: 'SMPYY' }] })
+				);
+				await wait();
+				// An odd number of seconds, while the flashing title shows its alert.
+				vi.advanceTimersByTime(1000);
+				await tick();
+				expect(chime).toHaveBeenCalledOnce();
+				expect(document.title).toBe('● Flight needs attention');
+				hidden.mockRestore();
 			});
 		});
 	});
