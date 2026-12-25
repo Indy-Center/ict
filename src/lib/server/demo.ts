@@ -52,6 +52,16 @@ const DEMO_FEED = {
 				route: 'SMPAA SMPAB SMPAR1'
 			})
 		},
+		// Filed a CDR that needs no coordination, though another route applies: accepted, not listed.
+		{ callsign: 'DEMO8', groundspeed: 0, flight_plan: plan({ route: 'SMPFA SMPFB' }) },
+		// Filed a CDR that needs coordination, with a route that applies to amend to instead.
+		{ callsign: 'DEMO9', groundspeed: 0, flight_plan: plan({ route: 'SMPFC SMPFD' }) },
+		// Filed a CDR that needs coordination, for a pair with no other route.
+		{
+			callsign: 'DEMO10',
+			groundspeed: 0,
+			flight_plan: plan({ arrival: 'KMCO', route: 'SMPFE SMPFF' })
+		},
 		// A DC-6, no RNAV equipment: never offered RNAV.
 		{
 			callsign: 'DEMO4',

@@ -27,6 +27,25 @@ export type Route = {
 	event: { name: string; start: string; end: string } | null;
 };
 
+/**
+ * A coded departure route as `GET /api/public/v1/cdrs` serves it. The CMS doesn't serve it
+ * yet; this is its announced shape.
+ */
+export type Cdr = {
+	/** The FAA's eight-character code. */
+	code: string;
+	/** Airport codes (ICAO). */
+	departure: string;
+	arrival: string;
+	departureFix: string | null;
+	/** Space-separated, with the airports at each end. */
+	routeString: string;
+	/** True when the FAA requires coordination before the route is used. */
+	coordinationRequired: boolean;
+	/** 1 basic navigation, 2 RNAV departure or arrival procedures, 3 Q-routes; null if unsaid. */
+	navEquipment: 1 | 2 | 3 | null;
+};
+
 /** What a class code covers (`GET /api/public/v1/aircraft-classes`). */
 export type AircraftClass = {
 	code: string;

@@ -1,7 +1,7 @@
 import type { Facility } from '$lib/routing/coverage';
-import type { AircraftClass, Route } from '$lib/routing/types';
+import type { AircraftClass, Cdr, Route } from '$lib/routing/types';
 import { cached } from './cache';
-import { SAMPLE_CLASSES, SAMPLE_ROUTES } from './sample-routes';
+import { SAMPLE_CDR_FILE, SAMPLE_CDRS, SAMPLE_CLASSES, SAMPLE_ROUTES } from './sample-routes';
 
 const CMS = 'https://cms.flyindycenter.com/api/public/v1';
 
@@ -10,10 +10,19 @@ const FIVE_MINUTES = 5 * 60 * 1000;
 const routeCache = cached<Route[]>(FIVE_MINUTES);
 const classCache = cached<AircraftClass[]>(FIVE_MINUTES);
 const facilityCache = cached<Facility[]>(FIVE_MINUTES);
+const cdrCache = cached<CdrData>(FIVE_MINUTES);
+
+type CdrData = {
+	/** When the FAA's file was last uploaded to the CMS; null before that, or when unread. */
+	file: { uploadedAt: string | null };
+	cdrs: Cdr[];
+};
 
 export type RouteData = {
 	routes: Route[];
 	classes: AircraftClass[];
+	cdrs: Cdr[];
+	cdrFile: CdrData['file'];
 	/** True while the routes are invented, because the app isn't reading the CMS. */
 	sample: boolean;
 };
@@ -30,7 +39,33 @@ function classes(fetcher: typeof fetch) {
 }
 
 /**
- * Routes and every aircraft class: for one airport pair, or with no pair every route.
+ * For a read the watch list can do without: if it fails with no good copy cached, it's logged
+ * and `fallback` stands in, so its outage doesn't empty the list.
+ */
+async function optional<T>(what: string, fallback: T, read: Promise<T>): Promise<T> {
+	try {
+		return await read;
+	} catch (error) {
+		console.error(`${what} unavailable`, error);
+		return fallback;
+	}
+}
+
+function cdrData(fetcher: typeof fetch): Promise<CdrData> {
+	return optional<CdrData>(
+		'CDRs',
+		{ file: { uploadedAt: null }, cdrs: [] },
+		cdrCache('all', async () => {
+			const body = await getJson<CdrData>(fetcher, `${CMS}/cdrs`);
+			// An answer in another shape is a failed read too: it mustn't break the list.
+			if (!Array.isArray(body.cdrs) || !body.file) throw new Error('CMS sent no CDR list');
+			return body;
+		})
+	);
+}
+
+/**
+ * Routes, CDRs and every aircraft class: for one airport pair, or with no pair all of them.
  * `ROUTES_SOURCE=cms` reads the CMS; anything else serves the invented sample data.
  */
 export async function routeData(
@@ -44,19 +79,37 @@ export async function routeData(
 		arrival === undefined ||
 		(route.departures.includes(departure) && route.arrivals.includes(arrival));
 
+	const cdrPair = (cdr: Cdr) =>
+		departure === undefined ||
+		arrival === undefined ||
+		(cdr.departure === departure && cdr.arrival === arrival);
+
 	if (source !== 'cms') {
-		return { routes: SAMPLE_ROUTES.filter(pair), classes: SAMPLE_CLASSES, sample: true };
+		return {
+			routes: SAMPLE_ROUTES.filter(pair),
+			classes: SAMPLE_CLASSES,
+			cdrs: SAMPLE_CDRS.filter(cdrPair),
+			cdrFile: SAMPLE_CDR_FILE,
+			sample: true
+		};
 	}
 
 	const query = departure && arrival ? `?${new URLSearchParams({ departure, arrival })}` : '';
-	const [routes, all] = await Promise.all([
+	const [routes, all, coded] = await Promise.all([
 		routeCache(query || 'all', async () => {
 			const body = await getJson<{ routes: Route[] }>(fetcher, `${CMS}/routes${query}`);
 			return body.routes;
 		}),
-		classes(fetcher)
+		classes(fetcher),
+		cdrData(fetcher)
 	]);
-	return { routes, classes: all, sample: false };
+	return {
+		routes,
+		classes: all,
+		cdrs: coded.cdrs.filter(cdrPair),
+		cdrFile: coded.file,
+		sample: false
+	};
 }
 
 /** vNAS's facility tree, from the CMS's positions (public, live whatever ROUTES_SOURCE says). */

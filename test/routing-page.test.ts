@@ -168,6 +168,38 @@ describe('route page', () => {
 		expect(above & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 	});
 
+	const coordinate = (extra: object = {}) =>
+		settledAs({
+			issue: 'coordinate',
+			filed: { id: 'SMPINDO2', source: 'cdr', text: 'SMPFC SMPFD', label: 'SMPINDO2' },
+			askRoute: null,
+			...extra
+		});
+
+	it('asks for coordination on a filed CDR that needs it, with the route that applies', () => {
+		show({ scope: { kind: 'all', staffed: [] }, flights: [coordinate()] });
+		const row = screen.getByText('TST9').closest('li')!;
+		expect(within(row).getByText('CDR: coordinate')).toBeInTheDocument();
+		expect(within(row).queryByText('Reroute')).not.toBeInTheDocument();
+		expect(row).toHaveTextContent(
+			'Filed CDR SMPINDO2, which needs coordination with traffic management before it is used.'
+		);
+		expect(within(row).getByText('Or amend to the route that applies:')).toBeInTheDocument();
+		expect(within(row).getByText('SMPAA SMPAB', { selector: 'p' })).toBeInTheDocument();
+		expect(within(row).getByText('.am RTE SMPAA SMPAB')).toBeInTheDocument();
+		// The closed row names no route, so there's none to copy beside it.
+		expect(besideRow('TST9')).toEqual([]);
+	});
+
+	it('offers no route on a coordination CDR when none applies', () => {
+		show({ scope: { kind: 'all', staffed: [] }, flights: [coordinate({ route: null })] });
+		const row = screen.getByText('TST9').closest('li')!;
+		expect(within(row).getByText('CDR: coordinate')).toBeInTheDocument();
+		expect(within(row).queryByText(/Or amend to/)).not.toBeInTheDocument();
+		expect(within(row).queryByText(/Messages window/)).not.toBeInTheDocument();
+		expect(within(row).queryByRole('button', { name: /Copy/ })).not.toBeInTheDocument();
+	});
+
 	it('says what the plan shows of RNAV 1, by phase where they differ', () => {
 		const other = { ...flagged, callsign: 'TST8' };
 		const navBasis = { departure: 'shown', arrival: 'ruled-out' };

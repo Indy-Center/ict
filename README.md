@@ -10,25 +10,27 @@ Indy Center's controller tools: a SvelteKit app on Cloudflare Workers at `tools.
 - `GET /`: the landing page.
 - `GET /charts`, `/airspace`, `/restrictions`: the old tool's pages, redirected. `/charts?airport=KIND` goes to that airport in Charts; the other two go to vNAS's airspace manager.
 - `next.tools.flyindycenter.com` is the test build: the same app built from the `next` branch, as the Worker `ict-next` (the `next` environment in `wrangler.jsonc`). Every push to `next` deploys it, and its pages carry a "Test build" notice. Unfinished routing work goes there first and reaches the live tools by a merge to `main`.
-- `GET /routing`: departures, prefiled or on the ground, that need a reroute. It watches the airports the signed-in member is controlling (from identity's live session), or all of Indy Center when they aren't or are on a center position; below center, the watched airports show as chips over the list. A flight that filed a route it can fly isn't listed unless its plan shows it can fly a better one, and a flight with no route to give isn't listed either ([Routing rules](#routing-rules)). The page refreshes every 15 seconds. A new flight flashes the tab's title and, five seconds later if it's still listed, plays a chime at the volume set by the Sound slider in the Settings panel on the right (0 turns it off). Each row copies the new route. For a connected flight it also gives the two CRC commands that amend it, in order, to paste in CRC's Messages window: `.fp <callsign>` to load the plan into the Flight Plan Editor, then `.am RTE <route>`. A prefile gets only the route until it connects.
+- `GET /routing`: departures, prefiled or on the ground, that need a reroute, or filed a CDR (coded departure route) that needs coordination with traffic management. It watches the airports the signed-in member is controlling (from identity's live session), or all of Indy Center when they aren't or are on a center position; below center, the watched airports show as chips over the list. A flight that filed a route it can fly isn't listed unless its plan shows it can fly a better one, and a flight with no route to give isn't listed either ([Routing rules](#routing-rules)). The page refreshes every 15 seconds. A new flight flashes the tab's title and, five seconds later if it's still listed, plays a chime at the volume set by the Sound slider in the Settings panel on the right (0 turns it off). Each row copies the new route. For a connected flight it also gives the two CRC commands that amend it, in order, to paste in CRC's Messages window: `.fp <callsign>` to load the plan into the Flight Plan Editor, then `.am RTE <route>`. A prefile gets only the route until it connects.
 
 `/routing` reads, server side:
 
 - `https://data.vatsim.net/v3/vatsim-data.json`: flight plans, cached 15 seconds.
 - `https://cms.flyindycenter.com/api/public/v1/routes` and `/aircraft-classes`: routes and what each class code covers, cached five minutes, last good copy kept.
+- `https://cms.flyindycenter.com/api/public/v1/cdrs`: the FAA's CDRs and when their file was uploaded, cached the same way. The CMS doesn't serve it yet. If it can't be read, the list is built without CDRs.
 - `https://cms.flyindycenter.com/api/public/v1/positions`: vNAS's facility tree, to work out which airports a position covers, cached the same way.
 
 ## Routing rules
 
 A flight is settled in three parts, in `src/lib/routing/`:
 
-1. **Candidate** (`candidate.ts`): the routes the flight might fly, in one shape whatever their source. A route from the CMS is a candidate when it matches the flight's city pair, altitude and aircraft class; while an event route that matches is in its window, only event routes are candidates. They rank ADAR and manual routes before RMT, then routes that need RNAV before those that don't, then lowest order, then lowest id.
+1. **Candidate** (`candidate.ts`): the routes the flight might fly, in one shape whatever their source. A route from the CMS is a candidate when it matches the flight's city pair, altitude and aircraft class; while an event route that matches is in its window, only event routes are candidates. They rank ADAR and manual routes before RMT, then routes that need RNAV before those that don't, then lowest order, then lowest id. A CDR (`cdr.ts`) is a candidate when it matches the city pair, unless an event route is a candidate. It is filed only by its whole path, needs RNAV 1 at both ends when the FAA's equipment number is 2 or 3 (the number doesn't say which end), and ranks after every route. ICT accepts a CDR a pilot filed and never gives one.
 2. **Judge** (`pbn.ts`): what the flight plan says about one navigation criteria a route needs. It is the only place equipment is read.
    - **Shown:** the plan proves it. For RNAV 1, `R` in Item 10 with `D1`, `D2`, `D4`, `O1` or `O2` in `PBN/`, or with `NAV/RNV` giving level 1 for that phase (`D1`, `A1`). For point-to-point, any of `G`, `I`, `R` or `X` in Item 10.
    - **Ruled out:** the pilot declined it (a 0 for that phase in `NAV/RNV`), or filed equipment or `PBN/` codes that don't include it.
    - **Unsure:** neither, such as `G` with no `R`, or `R` with no `PBN/` or `NAV/RNV`. Point-to-point is never unsure.
 3. **Settle** (`settle.ts`): what to do.
    - The pilot filed a candidate that isn't ruled out: nothing to do, their equipment included, unless the plan shows they can fly one that ranks higher. Then it's a reroute to that one.
+   - They filed a CDR that isn't ruled out: accepted, whatever ranks higher. One that needs coordination is listed instead, with the best shown route as the other choice.
    - They filed one that is ruled out: a reroute to the best one left, with a note saying why.
    - They filed none: a reroute to the best one that is shown.
    - A route left unsure is never given outright: on a reroute, the row offers it for when the pilot confirms RNAV 1.
@@ -48,16 +50,17 @@ A flight is settled in three parts, in `src/lib/routing/`:
 - `src/routes/routing/`: the watch list page, its server load, `WatchList.svelte` and `Settings.svelte` (the settings column).
 - `src/lib/routing/`: the rules, with no I/O:
   - `candidate.ts`, `pbn.ts`, `settle.ts`: candidate, judge and settle, as [Routing rules](#routing-rules) describes them.
+  - `cdr.ts`: the CDRs as candidates.
   - `route-text.ts`: reading a route's text, and whether a filed route follows it.
   - `coverage.ts`: which airports a position covers.
   - `crc.ts`: the CRC dot command that amends a route.
-  - `flight.ts`, `types.ts`: the flight and the CMS's route and class shapes.
+  - `flight.ts`, `types.ts`: the flight and the CMS's route, CDR and class shapes.
   - `alerts.ts`: the chime, its delay and the volume setting, in the browser.
 - `src/lib/server/`: reading the data:
   - `vatsim.ts`, `routes-api.ts`, `cache.ts`: the VATSIM feed and the CMS, with caching.
   - `watch.ts`: builds the watch list.
   - `identity.ts`, `member.ts`: the session.
-  - `sample-routes.ts`: invented routes for when `ROUTES_SOURCE` isn't `cms`.
+  - `sample-routes.ts`: invented routes and CDRs for when `ROUTES_SOURCE` isn't `cms`.
   - `demo.ts`: the dev-only demo flights.
 - `test/`: Vitest tests.
 

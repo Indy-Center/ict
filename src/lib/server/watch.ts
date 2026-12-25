@@ -9,6 +9,7 @@ import {
 	type Staffing
 } from '$lib/routing/coverage';
 import { routeCandidates } from '$lib/routing/candidate';
+import { cdrCandidates } from '$lib/routing/cdr';
 import { toFlight } from '$lib/routing/flight';
 import {
 	DEFAULT_NAV_CRITERIA,
@@ -121,7 +122,7 @@ function navBasis(plan: NavFlightPlan, criteria: NavCriteria[]): NavBasis {
 	return { departure: stateOf('rnav-departure'), arrival: stateOf('rnav-arrival') };
 }
 
-/** Departures from the member's airports that need a reroute. */
+/** Departures from the member's airports that need a reroute, or a CDR coordinated. */
 export async function watch(
 	fetcher: typeof fetch,
 	source: string | undefined,
@@ -177,7 +178,10 @@ export async function watch(
 		if ('problem' in made) continue;
 
 		const { flight } = made;
-		const candidates = routeCandidates(flight, data.routes, data.classes, now);
+		const routes = routeCandidates(flight, data.routes, data.classes, now);
+		// An event route that applies wins over everything, so no CDR is recognised (ict 0006).
+		const event = routes.some((candidate) => candidate.source === 'event');
+		const candidates = [...routes, ...(event ? [] : cdrCandidates(flight, data.cdrs))];
 		const settlement = settle(flight, candidates, DEFAULT_NAV_CRITERIA);
 		if (settlement.kind === 'valid') continue;
 		flights.push({

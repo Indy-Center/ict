@@ -1,10 +1,52 @@
-import type { AircraftClass, Route } from '$lib/routing/types';
+import type { AircraftClass, Cdr, Route } from '$lib/routing/types';
 
 /*
- * Invented routes, served until the CMS route API is live. Every fix, procedure, id and
- * class code here is made up (fixes start SMP, procedures end in a digit) and none comes from
- * real ADAR data: never fly them. The page says they're samples.
+ * Invented routes and CDRs, served when the app isn't reading the CMS. Every fix, procedure,
+ * id, CDR code and class code here is made up (fixes start SMP, procedures end in a digit) and
+ * none comes from real ADAR or FAA data: never fly them. The page says they're samples.
  */
+
+export const SAMPLE_CDR_FILE = { uploadedAt: '2026-01-01T00:00:00Z' };
+
+export const SAMPLE_CDRS: Cdr[] = [
+	{
+		code: 'SMPINDO1',
+		departure: 'KIND',
+		arrival: 'KORD',
+		departureFix: 'SMPFA',
+		routeString: 'KIND SMPFA SMPFB KORD',
+		coordinationRequired: false,
+		navEquipment: 1
+	},
+	{
+		code: 'SMPINDO2',
+		departure: 'KIND',
+		arrival: 'KORD',
+		departureFix: 'SMPFC',
+		routeString: 'KIND SMPFC SMPFD KORD',
+		coordinationRequired: true,
+		navEquipment: 1
+	},
+	{
+		// No route serves this pair, so there's nothing to amend to instead.
+		code: 'SMPINMC1',
+		departure: 'KIND',
+		arrival: 'KMCO',
+		departureFix: 'SMPFE',
+		routeString: 'KIND SMPFE SMPFF KMCO',
+		coordinationRequired: true,
+		navEquipment: 1
+	},
+	{
+		code: 'SMPCMJF1',
+		departure: 'KCMH',
+		arrival: 'KJFK',
+		departureFix: 'SMPFG',
+		routeString: 'KCMH SMPFG SMPFH KJFK',
+		coordinationRequired: false,
+		navEquipment: 2
+	}
+];
 
 export const SAMPLE_CLASSES: AircraftClass[] = [
 	{

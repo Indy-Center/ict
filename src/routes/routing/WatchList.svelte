@@ -135,7 +135,8 @@
 		<ul class="divide-border divide-y">
 			{#each watch.flights as flight (flight.callsign)}
 				{@const open = openRows[flight.callsign] ?? openAll}
-				{@const target = rerouteTo(flight)}
+				{@const coordinate = flight.settlement.issue === 'coordinate'}
+				{@const target = coordinate ? null : rerouteTo(flight)}
 				<li class="flex items-start gap-2 px-4">
 					<Disclosure
 						class="min-w-0 flex-1"
@@ -150,7 +151,12 @@
 								<span class="text-muted-foreground font-mono text-sm">
 									{flight.departure}–{flight.arrival}
 								</span>
-								{#if target}
+								{#if coordinate}
+									<Badge variant="yellow" size="sm">CDR: coordinate</Badge>
+									<span class="min-w-0 truncate text-sm">
+										Filed {flight.settlement.filed?.label}
+									</span>
+								{:else if target}
 									<Badge variant="orange" size="sm">Reroute</Badge>
 									<span class="min-w-0 truncate text-sm">
 										Amend route to {target.text}{flight.settlement.route ? '' : ' (if RNAV 1)'}
@@ -160,7 +166,25 @@
 						{/snippet}
 
 						<div class="space-y-3 pb-4">
-							{#if target}
+							{#if coordinate}
+								{@const { filed, route } = flight.settlement}
+								<div class="border-border rounded-lg border p-3">
+									<p class="text-sm">
+										Filed CDR {filed?.label}, which needs coordination with traffic management
+										before it is used.
+									</p>
+									{#if route}
+										<p class="text-muted-foreground mt-3 text-sm font-medium">
+											Or amend to the route that applies:
+										</p>
+										{@render amendTo(flight, route.text)}
+									{/if}
+									<p class="text-muted-foreground mt-2 text-sm">
+										Filed route:
+										<span class="font-mono break-words">{flight.filedRoute}</span>
+									</p>
+								</div>
+							{:else if target}
 								{@const { route, askRoute, note } = flight.settlement}
 								<div class="border-border rounded-lg border p-3">
 									{#if note}<p class="mb-3 text-sm">{note}</p>{/if}

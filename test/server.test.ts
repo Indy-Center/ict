@@ -64,14 +64,73 @@ describe('routeData', () => {
 	});
 
 	it('asks the CMS for the pair when switched on', async () => {
-		const fetcher = vi.fn(async (url: string) =>
-			Response.json(url.includes('/routes') ? { release: {}, routes: [] } : [])
-		);
+		const fetcher = vi.fn(async (url: string) => {
+			if (url.includes('/routes')) return Response.json({ release: {}, routes: [] });
+			if (url.includes('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [] });
+			return Response.json([]);
+		});
 		const data = await routeData(fetcher as never, 'cms', 'KAAA', 'KBBB');
-		expect(data).toEqual({ routes: [], classes: [], sample: false });
+		expect(data).toEqual({
+			routes: [],
+			classes: [],
+			cdrs: [],
+			cdrFile: { uploadedAt: null },
+			sample: false
+		});
 		expect(fetcher).toHaveBeenCalledWith(
 			'https://cms.flyindycenter.com/api/public/v1/routes?departure=KAAA&arrival=KBBB'
 		);
+	});
+
+	it('serves invented CDRs with the sample routes', async () => {
+		const data = await routeData(vi.fn(), undefined);
+		expect(data.cdrs.some((c) => c.coordinationRequired)).toBe(true);
+		expect(data.cdrs.some((c) => !c.coordinationRequired)).toBe(true);
+		expect(data.cdrFile.uploadedAt).toEqual(expect.any(String));
+	});
+
+	/** `routeData` with nothing cached yet, against a CMS that answers this. */
+	async function freshRead(answer: (url: string) => Response) {
+		vi.resetModules();
+		const fresh = await import('../src/lib/server/routes-api');
+		return fresh.routeData((async (url: string) => answer(url)) as typeof fetch, 'cms');
+	}
+	const served = { id: 'SMP-1' };
+	const invented = { code: 'SMPAAAA1' };
+
+	it("reads the CDRs and their file's date from the CMS", async () => {
+		const file = { uploadedAt: '2026-06-01T00:00:00Z' };
+		const data = await freshRead((url) => {
+			if (url.endsWith('/routes')) return Response.json({ routes: [served] });
+			if (url.endsWith('/cdrs')) return Response.json({ file, cdrs: [invented] });
+			return Response.json([]);
+		});
+		expect(data.cdrs).toEqual([invented]);
+		expect(data.cdrFile).toEqual(file);
+	});
+
+	it('carries on with no CDRs when that read fails, and logs it', async () => {
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const data = await freshRead((url) => {
+			if (url.endsWith('/routes')) return Response.json({ routes: [served] });
+			if (url.endsWith('/cdrs')) return new Response('down', { status: 500 });
+			return Response.json([]);
+		});
+		expect(data.routes).toEqual([served]);
+		expect(data.cdrs).toEqual([]);
+		expect(data.cdrFile).toEqual({ uploadedAt: null });
+		expect(error).toHaveBeenCalledOnce();
+		error.mockRestore();
+	});
+
+	it("carries on with no CDRs when the answer isn't a CDR list", async () => {
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const data = await freshRead((url) =>
+			Response.json(url.endsWith('/routes') ? { routes: [served] } : [])
+		);
+		expect(data.routes).toEqual([served]);
+		expect(data.cdrs).toEqual([]);
+		error.mockRestore();
 	});
 });
 
@@ -169,14 +228,73 @@ describe('watch', () => {
 		).toBeNull();
 	});
 
+	it('lists a flight on a coordination CDR, and not one on a no-coordination CDR', async () => {
+		expect(await listed('cdr-coordinate', { route: 'SMPFC SMPFD' })).toMatchObject({
+			settlement: {
+				issue: 'coordinate',
+				filed: { source: 'cdr', label: 'SMPINDO2' },
+				route: { id: 'SAMPLE-IND-ORD-1' }
+			}
+		});
+		expect(await listed('cdr-accepted', { route: 'SMPFA SMPFB' })).toBeNull();
+	});
+
+	it('recognises no CDR while an event route that fits is in its window', async () => {
+		const event = { name: 'Invented', start: '2026-06-01T10:00:00Z', end: '2026-06-01T14:00:00Z' };
+		const served = {
+			id: 'SMP-EVENT',
+			source: 'manual',
+			routeString: '..SMPEA..',
+			departures: ['KIND'],
+			arrivals: ['KORD'],
+			lowerAltitude: 0,
+			upperAltitude: 99900,
+			aircraftClasses: [],
+			navRequirements: [],
+			order: null,
+			event
+		};
+		const cdr = {
+			code: 'SMPINDO9',
+			departure: 'KIND',
+			arrival: 'KORD',
+			routeString: 'KIND SMPFA KORD',
+			coordinationRequired: false,
+			navEquipment: 1
+		};
+		const pilots = [{ callsign: 'TST1', flight_plan: plan({ route: 'SMPFA' }), groundspeed: 0 }];
+		const cms = (async (url: string) => {
+			if (url.includes('vatsim')) return Response.json({ pilots, prefiles: [] });
+			if (url.endsWith('/routes')) return Response.json({ routes: [served] });
+			if (url.endsWith('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [cdr] });
+			return Response.json(url.endsWith('/positions') ? positions : []);
+		}) as typeof fetch;
+		vi.resetModules();
+		const fresh = await import('../src/lib/server/watch');
+		const session = { activeSession: controller('1', 'IND_TMU') } as never;
+		const { flights } = await fresh.watch(cms, 'cms', session, now, 'event');
+		expect(flights[0]?.settlement).toMatchObject({
+			issue: 'reroute',
+			filed: null,
+			route: { id: 'SMP-EVENT' }
+		});
+	});
+
 	it('shows every kind of row in the demo', async () => {
 		const { flights } = await demoWatch(fetcher);
+		const coordinate = flights.filter((f) => f.settlement.issue === 'coordinate');
+		expect(coordinate.map((f) => [f.callsign, f.settlement.route !== null])).toEqual([
+			['DEMO10', false],
+			['DEMO9', true]
+		]);
 		const rows = flights.map(({ callsign, settlement: { route, askRoute, note } }) => [
 			callsign,
 			{ route: !!route, ask: !!askRoute, note: !!note }
 		]);
 		expect(Object.fromEntries(rows)).toEqual({
 			DEMO1: { route: true, ask: false, note: false },
+			DEMO10: { route: false, ask: false, note: false },
+			DEMO9: { route: true, ask: false, note: false },
 			DEMO2: { route: true, ask: true, note: false },
 			DEMO3: { route: false, ask: true, note: false },
 			DEMO4: { route: true, ask: false, note: false },
