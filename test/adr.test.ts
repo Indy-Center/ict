@@ -215,14 +215,25 @@ describe('an ADR as a candidate', () => {
 	it('ranks by priority, then order, then id', () => {
 		expect(
 			ranked([
-				adr('TST06', { order: 2 }),
-				adr('TST05', { order: 2 }),
-				adr('TST04', { order: 1, ...rnav(null) }),
-				adr('TST03', { order: 3, ...rnav(100) }),
-				adr('TST02', { order: 9, ...rnav(1) }),
-				adr('TST01', { order: 9, ...rnav(1) })
+				adr('TST06', { order: 2, ...rnav(null) }),
+				adr('TST05', { order: 1, ...rnav(null) }),
+				adr('TST04', { order: 3, ...rnav(100) }),
+				adr('TST03', { order: 9, ...rnav(50) }),
+				adr('TST02', { order: 8, ...rnav(1) }),
+				adr('TST01', { order: 8, ...rnav(1) })
 			])
 		).toEqual(['TST01', 'TST02', 'TST03', 'TST04', 'TST05', 'TST06']);
+	});
+
+	it('ranks a record that needs an RNAV procedure first, whatever its priority and order', () => {
+		const pointToPoint = { navRequirements: [{ criteria: 'point-to-point', priority: 1 }] };
+		expect(
+			ranked([
+				adr('TST03', { order: 1 }),
+				adr('TST02', { order: 2, ...pointToPoint }),
+				adr('TST01', { order: 9, ...rnav(100) })
+			])
+		).toEqual(['TST01', 'TST02', 'TST03']);
 	});
 
 	it('goes by the lowest of several priorities', () => {

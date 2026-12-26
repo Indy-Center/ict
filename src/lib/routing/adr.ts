@@ -89,7 +89,7 @@ function toCandidate(adr: Adr, transition: TransitionFix, place: number): Candid
 		},
 		amendTo: (filed) => [...start, ...filed.slice(afterFix(filed))].join(' '),
 		// Records alike in all but the last number differ only in their route.
-		rank: [ADR_TIER, priority(adr), adr.order, place],
+		rank: [ADR_TIER, withoutRnav(adr), priority(adr), adr.order, place],
 		label: adr.id,
 		hidesRest: silent
 	};
@@ -111,9 +111,23 @@ function isSilent(adr: Adr): boolean {
 	return adr.routeString === null;
 }
 
-/** Assumption (ict 0019): the best priority, then the best order; then id, to settle a tie. */
+/**
+ * A record that needs an RNAV procedure first (the user, 2026-12-26: ERAM's numbers don't always
+ * put it there). Then, by assumption (ict 0019), the best priority, then the best order; then id,
+ * to settle a tie.
+ */
 function compareAdrs(a: Adr, b: Adr): number {
-	return priority(a) - priority(b) || a.order - b.order || (a.id < b.id ? -1 : 1);
+	return (
+		withoutRnav(a) - withoutRnav(b) ||
+		priority(a) - priority(b) ||
+		a.order - b.order ||
+		(a.id < b.id ? -1 : 1)
+	);
+}
+
+/** 0 when the record needs an RNAV procedure, 1 when it doesn't: point-to-point isn't one. */
+function withoutRnav(adr: Adr): number {
+	return Number(!adr.navRequirements.some(({ criteria }) => criteria.startsWith('rnav-')));
 }
 
 function priority(adr: Adr): number {
