@@ -111,6 +111,21 @@
 	});
 </script>
 
+<!-- A route's text, opening the whole route in SkyVector (the user, 2026-12-26). -->
+{#snippet onSkyVector(text: string)}
+	<a
+		href="https://skyvector.com/?fpl={encodeURIComponent(
+			`${flight.departure} ${text} ${flight.arrival}`
+		)}"
+		target="_blank"
+		rel="noopener"
+		title="Open in SkyVector"
+		class="decoration-muted-foreground underline decoration-dotted underline-offset-4 hover:decoration-solid"
+	>
+		{text}
+	</a>
+{/snippet}
+
 <li class="flex items-start gap-2 px-4">
 	<Disclosure class="min-w-0 flex-1" bind:open>
 		{#snippet summary()}
@@ -141,7 +156,9 @@
 					<div>
 						<dt>Reroute</dt>
 						<dd class="flex items-center gap-2">
-							<p class="min-w-0 flex-1 font-mono font-semibold break-words">{amend.text}</p>
+							<p class="min-w-0 flex-1 font-mono font-semibold break-words">
+								{@render onSkyVector(amend.text)}
+							</p>
 							{#if routeNote}<span class="text-muted-foreground shrink-0">{routeNote}</span>{/if}
 							<CopyButton text={amend.text} label="{flight.callsign}'s new route" />
 						</dd>
@@ -157,14 +174,18 @@
 					<div>
 						<dt>ADR route</dt>
 						<dd class="flex items-center gap-2">
-							<p class="min-w-0 flex-1 font-mono font-semibold break-words">{named.text}</p>
+							<p class="min-w-0 flex-1 font-mono font-semibold break-words">
+								{@render onSkyVector(named.text)}
+							</p>
 							<CopyButton text={named.text} label="{flight.callsign}'s route" />
 						</dd>
 					</div>
 				{/if}
 				<div>
 					<dt>Filed</dt>
-					<dd class="font-mono break-words">{flight.filedRoute || 'none filed'}</dd>
+					<dd class="font-mono break-words">
+						{#if flight.filedRoute}{@render onSkyVector(flight.filedRoute)}{:else}none filed{/if}
+					</dd>
 				</div>
 				<div>
 					<dt>Flight</dt>
@@ -188,7 +209,7 @@
 							<li class="flex items-center gap-3 py-2">
 								<div class="min-w-0 flex-1 space-y-1">
 									<Chip>{SOURCE[other.source]} {other.label ?? other.id}</Chip>
-									<p class="font-mono break-words">{other.text}</p>
+									<p class="font-mono break-words">{@render onSkyVector(other.text)}</p>
 									{#each other.notes as note (note)}
 										<p class="text-muted-foreground text-sm">{note}</p>
 									{/each}

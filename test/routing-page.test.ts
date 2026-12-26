@@ -79,7 +79,11 @@ describe('route page', () => {
 		expect(within(row.querySelector('summary')!).getByText('Reroute')).toBeInTheDocument();
 		expect(within(row).getByRole('button', { name: "Copy TST9's new route" })).toBeInTheDocument();
 		expect(screen.getByText('Amend route to SMPAA SMPAB')).toBeInTheDocument();
-		expect(screen.getByText('SMPAA SMPAB', { selector: 'p' })).toBeInTheDocument();
+		// The route is a link to the whole of it in SkyVector.
+		expect(screen.getByRole('link', { name: 'SMPAA SMPAB' })).toHaveAttribute(
+			'href',
+			'https://skyvector.com/?fpl=KIND%20SMPAA%20SMPAB%20KORD'
+		);
 		// The chip names the route to give.
 		expect(within(row).getByText('ADAR T')).toBeInTheDocument();
 	});
@@ -106,7 +110,7 @@ describe('route page', () => {
 		expect(confirm).toHaveAttribute('aria-pressed', 'false');
 		await fireEvent.click(confirm);
 		expect(confirm).toHaveAttribute('aria-pressed', 'true');
-		expect(screen.getByText('SMPRA SMPRR1', { selector: 'p' })).toBeInTheDocument();
+		expect(screen.getByText('SMPRA SMPRR1', { selector: 'p a' })).toBeInTheDocument();
 		expect(screen.getByText('RNAV 1 route')).toBeInTheDocument();
 		// The row's one line follows it.
 		expect(screen.getByText('Amend route to SMPRA SMPRR1')).toBeInTheDocument();
@@ -243,7 +247,7 @@ describe('route page', () => {
 			'Filed CDR SMPINDO2, which needs coordination with traffic management before it is used.'
 		);
 		expect(within(row).getByText('Or amend to the route that applies:')).toBeInTheDocument();
-		expect(within(row).getByText('SMPAA SMPAB', { selector: 'p' })).toBeInTheDocument();
+		expect(within(row).getByText('SMPAA SMPAB', { selector: 'p a' })).toBeInTheDocument();
 		// The chip names the CDR the flight is on, not the route offered in its place.
 		expect(within(row).getByText('CDR SMPINDO2')).toBeInTheDocument();
 		// The closed row names no route, so there's none to copy beside it.
@@ -649,7 +653,7 @@ describe('route page', () => {
 		async function expectGiven({ id, text }: { id: string; text: string }) {
 			expect(within(item()).getByText(/^ADR /)).toHaveTextContent(`ADR ${id}`);
 			expect(within(item()).getByText(`Amend route to ${text}`)).toBeInTheDocument();
-			expect(inRow().getByText(text, { selector: 'p' })).toBeInTheDocument();
+			expect(inRow().getByText(text, { selector: 'p a' })).toBeInTheDocument();
 			// None of `SMPXX` is kept, so the remark is FRC alone.
 			expect(await copies()).toEqual([text, 'FRC', text]);
 		}

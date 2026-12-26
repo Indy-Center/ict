@@ -5,8 +5,8 @@
 	/*
 	 * The routes of one flight, drawn (ict 0020): ICT's own SVG, with no base map and no outline
 	 * (the user, 2026-12-26), so only fixes, routes and ADR crossing lines. Neither Centerline nor
-	 * the tech docs covers maps. Drawn as far as the CMS's navigation data goes; SkyVector has the
-	 * rest.
+	 * the tech docs covers maps. Drawn as far as the CMS's navigation data goes; the row's routes
+	 * link to SkyVector for the rest.
 	 */
 	let {
 		departure,
@@ -69,9 +69,6 @@
 
 	const path = (points: { x: number; y: number }[]) =>
 		points.map(({ x, y }) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
-
-	const skyVector = (text: string) =>
-		`https://skyvector.com/?fpl=${encodeURIComponent(`${departure} ${text} ${arrival}`)}`;
 </script>
 
 {#if !loading}
@@ -154,14 +151,6 @@
 					{#if map.available && missed.length > 0}
 						<span class="text-muted-foreground">Not drawn: {missed.join(', ')}.</span>
 					{/if}
-					<a
-						class="text-link underline"
-						href={skyVector(route.text)}
-						target="_blank"
-						rel="noopener"
-					>
-						Whole route in SkyVector
-					</a>
 				</li>
 			{/each}
 		</ul>
