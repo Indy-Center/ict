@@ -161,10 +161,10 @@ export async function watch(
 		facilities(fetcher),
 		othersOnline(fetcher, self, now, feedKey)
 	]);
-	const coverage = buildCoverage(
-		tree,
-		data.routes.map((route) => route.departures)
-	);
+	const coverage = buildCoverage(tree, [
+		...data.routes.map((route) => route.departures),
+		...data.adrs.map((adr) => adr.airports)
+	]);
 	const { level, positions } = worked;
 	const covered = coveredAirports(positions, coverage);
 	const below = staffedBelow(level, online, coverage);

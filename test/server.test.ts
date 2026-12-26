@@ -470,6 +470,50 @@ describe('watch', () => {
 		);
 	});
 
+	describe('airports only ADRs name', () => {
+		// KTYQ is untowered beside KIND; KBMG shares no list with a towered airport.
+		const adrs = [
+			servedAdr('SMPADR20', { airports: ['KIND', 'KTYQ'] }),
+			servedAdr('SMPADR21', { airports: ['KBMG'] })
+		];
+		const plans = ['KIND', 'KTYQ', 'KBMG', 'KCMH'].map((departure) => ({
+			departure,
+			route: 'SMPXX SMPHB SMPYY'
+		}));
+		const seen = async (callsign: string, others?: object[]) => {
+			const { scope, flights } = await watchAdrs(adrs, plans, callsign, others);
+			return { scope, departures: flights.map((f) => f.departure) };
+		};
+
+		it('are watched by center', async () => {
+			expect(await seen('IND_83_CTR')).toEqual({
+				scope: { kind: 'all', staffed: [] },
+				departures: ['KIND', 'KTYQ', 'KBMG']
+			});
+		});
+
+		it('are among those traffic management picks from', async () => {
+			expect(await seen('IND_TMU')).toEqual({
+				scope: { kind: 'pick', airports: ['KBMG', 'KCMH', 'KIND', 'KTYQ'] },
+				departures: ['KIND', 'KTYQ', 'KBMG']
+			});
+		});
+
+		it('are watched by the approach whose airports share an ADR with them', async () => {
+			expect(await seen('IND_APP')).toMatchObject({
+				scope: { airports: ['KIND', 'KTYQ'] },
+				departures: ['KIND', 'KTYQ']
+			});
+			expect(await seen('CMH_APP')).toMatchObject({ scope: { airports: ['KCMH'] } });
+			expect(await seen('IND_TWR')).toMatchObject({ scope: { airports: ['KIND'] } });
+		});
+
+		it('are taken from center by that approach', async () => {
+			const { scope } = await seen('IND_83_CTR', [controller('2', 'IND_APP')]);
+			expect(scope).toEqual({ kind: 'all', staffed: ['KIND', 'KTYQ'] });
+		});
+	});
+
 	it("doesn't try the ADRs when a route fits, though the flight filed one", async () => {
 		const { flights } = await watchOne('adr-not-tried', { route: 'SMPDP7 SMPGA SMPYY' });
 		expect(flights[0]).toMatchObject({

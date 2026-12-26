@@ -8,7 +8,8 @@
  *
  * Facilities come from the CMS's positions, which give vNAS's tree: each facility with its
  * parent. Untowered fields aren't in that tree, so each goes to the approach facility whose
- * airports it most often shares a route's departure list with.
+ * airports it most often shares a departure list with, a route's or an ADR's. One that shares none
+ * goes to no approach: only center and traffic management have it.
  *
  * An airport is watched by the lowest level staffed there: the cab, then the TRACON, then center.
  */
@@ -51,7 +52,7 @@ export const isRamp = (position: WorkedPosition) =>
 	position.callsign.toUpperCase().endsWith('_RMP');
 
 export type Coverage = {
-	/** Every airport in Indy Center: tower airports and route departures. */
+	/** Every airport in Indy Center: tower airports, and those routes and ADRs depart from. */
 	all: Set<string>;
 	/** Airports under each approach facility (the facilities just below ZID). */
 	byApproach: Map<string, Set<string>>;
