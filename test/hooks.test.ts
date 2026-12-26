@@ -14,8 +14,12 @@ vi.mock('@sveltejs/kit/hooks', () => ({
 			)(event)
 }));
 
-/** A request through every hook, with identity answering this way. */
-async function visit(path: string, identity?: () => Promise<unknown>) {
+/** A request through every hook, with identity answering this way and the app with `response`. */
+async function visit(
+	path: string,
+	identity?: () => Promise<unknown>,
+	response = new Response('page')
+) {
 	const url = new URL(path, 'https://tools.flyindycenter.com');
 	const event = {
 		url,
@@ -29,7 +33,7 @@ async function visit(path: string, identity?: () => Promise<unknown>) {
 			}
 		}
 	};
-	const resolve = vi.fn(async () => new Response('page'));
+	const resolve = vi.fn(async () => response);
 	try {
 		await handle({ event, resolve } as never);
 	} catch (thrown) {
@@ -37,6 +41,25 @@ async function visit(path: string, identity?: () => Promise<unknown>) {
 	}
 	return { served: resolve.mock.calls.length > 0 };
 }
+
+// Pages are drawn in the member's time zone, so no shared cache may hand one to someone else.
+describe('caching pages', () => {
+	const page = (headers: Record<string, string> = {}) =>
+		new Response('page', { headers: { 'content-type': 'text/html', ...headers } });
+	const cacheControl = async (response: Response) => {
+		await visit('/', undefined, response);
+		return response.headers.get('cache-control');
+	};
+
+	it('keeps a page out of shared caches', async () => {
+		expect(await cacheControl(page())).toBe('private');
+	});
+
+	it('leaves a page that says how to cache it, and whatever is no page', async () => {
+		expect(await cacheControl(page({ 'cache-control': 'no-store' }))).toBe('no-store');
+		expect(await cacheControl(new Response('{}'))).toBeNull();
+	});
+});
 
 describe('the sign-in gate', () => {
 	const signIn = {

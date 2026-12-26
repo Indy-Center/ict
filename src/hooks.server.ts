@@ -15,6 +15,17 @@ const redirects: Handle = ({ event, resolve }) => {
 	return resolve(event);
 };
 
+// The root layout draws every page in the member's time zone, so shared caches mustn't keep one
+// (Centerline's time zone guidance). A route's own header stands.
+const privatePages: Handle = async ({ event, resolve }) => {
+	const response = await resolve(event);
+	const isPage = response.headers.get('content-type')?.startsWith('text/html');
+	if (isPage && !response.headers.has('cache-control')) {
+		response.headers.set('cache-control', 'private');
+	}
+	return response;
+};
+
 const session: Handle = async ({ event, resolve }) => {
 	event.locals.session = await getSessionContext(event);
 	return resolve(event);
@@ -36,4 +47,4 @@ const gate: Handle = ({ event, resolve }) => {
 // say), where it may not, so the types differ though the hook awaits either.
 const colorScheme = colorSchemeHandle({ fallback: 'dark' }) as Handle;
 
-export const handle = sequence(redirects, colorScheme, session, gate);
+export const handle = sequence(redirects, privatePages, colorScheme, session, gate);
