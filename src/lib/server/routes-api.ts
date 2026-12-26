@@ -1,8 +1,10 @@
 import type { Facility } from '$lib/routing/coverage';
+import { navIndex, type NavData, type NavIndex } from '$lib/routing/path';
 import { DEFAULT_NAV_CRITERIA, type NavCriteria } from '$lib/routing/pbn';
 import type { Adr, AircraftClass, Cdr, Route } from '$lib/routing/types';
 import { cached } from './cache';
 import {
+	SAMPLE_NAV,
 	SAMPLE_ADRS,
 	SAMPLE_CDR_FILE,
 	SAMPLE_CDRS,
@@ -170,4 +172,36 @@ export function facilities(fetcher: typeof fetch): Promise<Facility[]> {
 		for (const { facility } of positions) tree.set(facility.id, facility.parent?.id ?? null);
 		return [...tree].map(([id, parent]) => ({ id, parent }));
 	});
+}
+
+const HOUR = 60 * 60 * 1000;
+const navCache = cached<NavIndex>(HOUR);
+const NO_NAV: NavData = { fixes: [], airways: [], procedures: [] };
+
+/**
+ * The fixes, airways and departure procedures the route map draws from, indexed. They change with
+ * the NASR cycle, so they're kept an hour. Sample data unless `ROUTES_SOURCE=cms`; empty when the
+ * CMS can't be read, or has none yet.
+ */
+export function navigation(fetcher: typeof fetch, source: string | undefined): Promise<NavIndex> {
+	if (source !== 'cms') return Promise.resolve(navIndex(SAMPLE_NAV));
+	return optional(
+		'Navigation data',
+		navIndex(NO_NAV),
+		navCache('all', async () => {
+			const [fixes, airways, procedures] = await Promise.all([
+				getJson<{ fixes: NavData['fixes'] }>(fetcher, `${CMS}/fixes`),
+				getJson<{ airways: NavData['airways'] }>(fetcher, `${CMS}/airways`),
+				getJson<{ procedures: NavData['procedures'] }>(fetcher, `${CMS}/departure-procedures`)
+			]);
+			if (![fixes.fixes, airways.airways, procedures.procedures].every(Array.isArray)) {
+				throw new Error('CMS sent no navigation lists');
+			}
+			return navIndex({
+				fixes: fixes.fixes,
+				airways: airways.airways,
+				procedures: procedures.procedures
+			});
+		})
+	);
 }

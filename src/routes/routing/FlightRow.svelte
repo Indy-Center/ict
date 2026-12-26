@@ -11,6 +11,7 @@
 	import type { AttentionFlight } from '$lib/routing/overrides';
 	import { remark } from '$lib/routing/remark';
 	import type { SettledRoute } from '$lib/routing/settle';
+	import RouteMap from './RouteMap.svelte';
 
 	/*
 	 * One flight's line in either list, and what it opens to: the same rows in the same order for
@@ -81,6 +82,17 @@
 	} as const;
 
 	const others = $derived(flight.others ?? []);
+
+	let mapOpen = $state(false);
+	/** What the map draws: the filed route, then the route to give or a silent ADR's. */
+	const mapped = $derived.by(() => {
+		const second = amend ?? (copyable ? named : null);
+		const name = (route: SettledRoute) => `${SOURCE[route.source]} ${route.label ?? route.id}`;
+		return [
+			{ label: 'Filed', text: flight.filedRoute },
+			...(second ? [{ label: name(second), text: second.text }] : [])
+		];
+	});
 
 	/** The route the chip names. */
 	const chip = $derived(named ?? amend);
@@ -190,6 +202,15 @@
 					</ul>
 				</Disclosure>
 			{/if}
+			<Disclosure bind:open={mapOpen}>
+				{#snippet summary()}Route map{/snippet}
+				<!-- Read only once it's opened: every row has one. -->
+				{#if mapOpen}
+					<div class="space-y-3 pt-1">
+						<RouteMap departure={flight.departure} arrival={flight.arrival} routes={mapped} />
+					</div>
+				{/if}
+			</Disclosure>
 		</div>
 	</Disclosure>
 	<!-- The route the line names, without opening the row. -->

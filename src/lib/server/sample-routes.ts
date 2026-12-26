@@ -1,3 +1,4 @@
+import type { NavData } from '$lib/routing/path';
 import type { Adr, AircraftClass, Cdr, Route } from '$lib/routing/types';
 
 /*
@@ -262,3 +263,43 @@ export const SAMPLE_ROUTES: Route[] = [
 		event: null
 	}
 ];
+
+/**
+ * Invented positions for the route map: places for some of the sample fixes and one procedure.
+ * The latitudes and longitudes are made up, like the fixes.
+ */
+const place = (fix: string, latitude: number, longitude: number) => ({
+	fix,
+	region: 'X1',
+	kind: 'WAYPOINT',
+	latitude,
+	longitude,
+	inArea: true
+});
+const ref = (fix: string) => ({ fix, region: 'X1' });
+
+export const SAMPLE_NAV: NavData = {
+	fixes: [
+		place('SMPXX', 38.6, -85.2),
+		place('SMPYY', 37.2, -84.1),
+		place('SMPDA', 38.1, -85.9),
+		place('SMPDB', 37.7, -85.8),
+		place('SMPCE', 36.9, -85.3),
+		place('SMPCF', 36.1, -84.6),
+		place('SMPCC', 37.9, -85.1),
+		place('SMPCD', 36.8, -84.7),
+		place('SMPBF', 40.3, -82.2),
+		place('SMPBG', 40.6, -80.9),
+		place('SMPBC', 40.8, -79.4)
+	],
+	airways: [],
+	procedures: [
+		{
+			id: 'SMPDP6',
+			rnav: true,
+			commonRoute: [ref('SMPDA'), ref('SMPDB')],
+			airports: [],
+			transitions: []
+		}
+	]
+};

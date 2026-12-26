@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { drawRoute, navIndex, type Fix } from '../src/lib/routing/path';
+
+// Invented fixes, airways, procedures and positions.
+const at = (fix: string, latitude: number, longitude: number, region = 'X1'): Fix => ({
+	fix,
+	region,
+	kind: 'WAYPOINT',
+	latitude,
+	longitude,
+	inArea: true
+});
+const ref = (fix: string, region = 'X1') => ({ fix, region });
+
+const index = navIndex({
+	fixes: [
+		at('SMPAA', 38, -86),
+		at('SMPAB', 38, -85),
+		at('SMPAC', 38, -84),
+		at('SMPAD', 38, -83),
+		at('SMPDA', 39, -86),
+		at('SMPDB', 39, -85),
+		at('SMPDC', 40, -85),
+		// The same name far away, in another region.
+		at('SMPAD', 10, -40, 'X9')
+	],
+	airways: [{ id: 'V999', fixes: [ref('SMPAA'), ref('SMPAB'), ref('SMPAC'), ref('SMPAD')] }],
+	procedures: [
+		{
+			id: 'SMPDP1',
+			rnav: true,
+			commonRoute: [ref('SMPDA'), ref('SMPDB')],
+			airports: [],
+			transitions: [{ id: 'SMPDC', fixes: [ref('SMPDB'), ref('SMPDC')] }]
+		}
+	]
+});
+
+const names = (text: string) =>
+	drawRoute(text, 'KSMA', 'KSMB', index).points.map(({ name }) => name);
+
+describe('a route as points', () => {
+	it('places the fixes a route names, in order, without the airports', () => {
+		expect(drawRoute('KSMA SMPAA DCT SMPAC KSMB', 'KSMA', 'KSMB', index)).toEqual({
+			points: [
+				{ name: 'SMPAA', latitude: 38, longitude: -86 },
+				{ name: 'SMPAC', latitude: 38, longitude: -84 }
+			],
+			missed: []
+		});
+	});
+
+	it('fills in an airway between the fixes either side of it, in either direction', () => {
+		expect(names('SMPAA V999 SMPAD')).toEqual(['SMPAA', 'SMPAB', 'SMPAC', 'SMPAD']);
+		expect(names('SMPAC V999 SMPAA')).toEqual(['SMPAC', 'SMPAB', 'SMPAA']);
+	});
+
+	it("names an airway it can't join as not drawn, and goes on", () => {
+		expect(drawRoute('SMPDA V999 SMPAC', 'KSMA', 'KSMB', index)).toMatchObject({
+			points: [{ name: 'SMPDA' }, { name: 'SMPAC' }],
+			missed: ['V999']
+		});
+	});
+
+	it("gives a departure procedure's common route, then the transition named next", () => {
+		expect(names('SMPDP1 SMPAB')).toEqual(['SMPDA', 'SMPDB', 'SMPAB']);
+		expect(names('SMPDP1.SMPDC SMPAB')).toEqual(['SMPDA', 'SMPDB', 'SMPDC', 'SMPAB']);
+	});
+
+	it('takes the nearest of the fixes that share a name', () => {
+		const drawn = drawRoute('SMPAC SMPAD', 'KSMA', 'KSMB', index);
+		expect(drawn.points.at(-1)).toEqual({ name: 'SMPAD', latitude: 38, longitude: -83 });
+	});
+
+	it("names what isn't in the data as not drawn", () => {
+		expect(drawRoute('SMPAA SMPZZ SMPST4', 'KSMA', 'KSMB', index)).toMatchObject({
+			points: [{ name: 'SMPAA' }],
+			missed: ['SMPZZ', 'SMPST4']
+		});
+	});
+});
