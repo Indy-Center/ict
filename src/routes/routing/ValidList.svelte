@@ -1,25 +1,17 @@
 <script lang="ts">
-	import {
-		Badge,
-		Button,
-		CopyButton,
-		Disclosure,
-		EmptyState,
-		Icon,
-		Panel,
-		Switch
-	} from '@indy-center/centerline-svelte';
+	import { Button, EmptyState, Icon, Panel, Switch } from '@indy-center/centerline-svelte';
 	import { mdiAirplaneCheck } from '@mdi/js';
 	import { canReturn, type Override, type ValidRow } from '$lib/routing/overrides';
+	import FlightRow from './FlightRow.svelte';
 
-	/* The departures that need nothing done, each with why (ict 0014). */
+	/* The departures that need nothing done, each with the route it's on (ict 0014). */
 	let {
 		flights,
 		openAll = false,
 		onchoose
 	}: {
 		flights: ValidRow[];
-		/** Every row that opens is open from the start (the dev demo's `&open`). */
+		/** Every row open from the start (the dev demo's `&open`). */
 		openAll?: boolean;
 		/** The controller's choice about a flight, or null to take it back. */
 		onchoose: (flight: ValidRow, choice: Override | null) => void;
@@ -28,21 +20,24 @@
 	/** Which rows are open, by callsign, kept here so the 15-second refresh leaves them open. */
 	let openRows = $state<Record<string, boolean>>({});
 
-	/** Why the flight is fine, for its badge. The only place a reason and source become words. */
-	function why({ settlement: { reason, filed }, adrTried, adrsRuledOut }: ValidRow): string {
+	/**
+	 * What the row says beside the route's chip. The chip names the route the flight is on; these
+	 * are the words that aren't a route. The only place a reason becomes words.
+	 */
+	function tags({ settlement: { reason, filed }, adrsRuledOut }: ValidRow): string[] {
 		switch (reason) {
 			case 'as-filed':
-				return 'As filed';
+				return [];
+			// Everything was looked at (routes, CDRs, ADRs) and nothing applies.
 			case 'no-route':
-				if (adrsRuledOut) return 'ADR ruled out';
-				return adrTried ? 'No ADR matched' : 'No route on file';
+				return [adrsRuledOut ? 'ADR ruled out' : 'No adapted route'];
 			// Taken when filed and never given: a CDR, or a silent ADR (ict 0020).
 			case 'accepted':
-				return filed?.source === 'adr' ? `Silent ADR ${filed.id}` : `CDR ${filed?.label}`;
+				return filed?.source === 'adr' ? ['Silent'] : [];
 			case 'kept-filed':
-				return 'Kept as filed';
+				return ['Kept as filed'];
 			case 'cdr-coordinated':
-				return `CDR ${filed?.label}, coordinated`;
+				return ['Coordinated'];
 		}
 	}
 
@@ -53,16 +48,6 @@
 	};
 </script>
 
-{#snippet line(flight: ValidRow)}
-	<span class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-		<span class="font-mono font-semibold">{flight.callsign}</span>
-		<span class="text-muted-foreground font-mono text-sm">{flight.aircraftType || 'no type'}</span>
-		<span class="text-muted-foreground text-sm">{flight.departure} to {flight.arrival}</span>
-		{#if flight.status === 'prefile'}<Badge variant="gray" size="sm">Prefile</Badge>{/if}
-		<Badge variant="gray" size="sm" pill>{why(flight)}</Badge>
-	</span>
-{/snippet}
-
 <Panel title="Valid ({flights.length})" level={2} flush>
 	{#snippet icon()}<Icon path={mdiAirplaneCheck} />{/snippet}
 	{#if flights.length === 0}
@@ -72,55 +57,32 @@
 			{#each flights as flight (flight.callsign)}
 				{@const { reason, filed } = flight.settlement}
 				{@const ticked = TICKED[reason]}
-				{@const silent = reason === 'accepted' && filed?.source === 'adr' ? filed : null}
-				{#if reason === 'accepted' || ticked}
-					<li class="px-4">
-						<Disclosure
-							bind:open={
-								() => openRows[flight.callsign] ?? openAll,
-								(open) => (openRows[flight.callsign] = open)
-							}
-						>
-							{#snippet summary()}{@render line(flight)}{/snippet}
-							{#if silent}
-								<p class="text-sm">
-									ERAM applies this route for its own track. There is no clearance change; amending
-									the plan is optional.
-								</p>
-								<div class="mt-1 mb-2 flex items-start gap-2">
-									<p class="min-w-0 flex-1 font-mono text-lg font-semibold break-words">
-										{silent.text}
-									</p>
-									<CopyButton text={silent.text} label="{flight.callsign}'s silent ADR route" />
-								</div>
-							{/if}
-							<p class="text-muted-foreground pb-2 text-sm">
-								Filed route:
-								<span class="font-mono break-words">{flight.filedRoute || 'none filed'}</span>
+				{@const silent = reason === 'accepted' && filed?.source === 'adr'}
+				<FlightRow
+					{flight}
+					named={filed}
+					tags={tags(flight)}
+					copyable={silent}
+					bind:open={
+						() => openRows[flight.callsign] ?? openAll, (open) => (openRows[flight.callsign] = open)
+					}
+				>
+					{#snippet before()}
+						{#if silent}
+							<p class="text-sm">
+								ERAM applies this route for its own track. There is no clearance change; amending
+								the plan is optional.
 							</p>
-							{#if ticked}
-								<Switch
-									label={ticked}
-									class="mb-2"
-									checked={true}
-									onchange={() => onchoose(flight, null)}
-								/>
-							{:else if canReturn(flight.settlement)}
-								<Button
-									size="sm"
-									variant="secondary"
-									class="mb-3"
-									onclick={() => onchoose(flight, 'returned')}
-								>
-									Assign ADAR route
-								</Button>
-							{/if}
-						</Disclosure>
-					</li>
-				{:else}
-					<!-- Padded past where a row that opens has its chevron, so the callsigns line up. -->
-					<li class="flex min-h-11 items-center py-2 pr-4 pl-11">{@render line(flight)}</li>
-				{/if}
+						{/if}
+					{/snippet}
+					{#if ticked}
+						<Switch label={ticked} checked={true} onchange={() => onchoose(flight, null)} />
+					{:else if canReturn(flight.settlement)}
+						<Button size="sm" variant="secondary" onclick={() => onchoose(flight, 'returned')}>
+							Assign ADAR route
+						</Button>
+					{/if}
+				</FlightRow>
 			{/each}
 		</ul>
 	{/if}

@@ -115,7 +115,7 @@ const DEMO_FEED = {
 	],
 	prefiles: [
 		// G but no R in Item 10: the conventional route, and the RNAV one once the pilot confirms.
-		// Prefiled, so it gets the route to copy for the Flight Plan Editor, not the CRC command.
+		// Prefiled: its row is the same as a connected flight's.
 		{
 			callsign: 'DEMO2',
 			flight_plan: plan({ aircraft: 'B738/M-SDGW/LB1', remarks: '/V/' })

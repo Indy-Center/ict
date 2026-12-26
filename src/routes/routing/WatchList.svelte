@@ -1,10 +1,7 @@
 <script lang="ts">
 	import {
-		Badge,
 		Button,
 		Chip,
-		CopyButton,
-		Disclosure,
 		EmptyState,
 		Fieldset,
 		Icon,
@@ -13,16 +10,14 @@
 		Switch
 	} from '@indy-center/centerline-svelte';
 	import { mdiAirplaneAlert } from '@mdi/js';
-	import { amendCommand, loadCommand } from '$lib/routing/crc';
-	import { formatAltitude } from '$lib/routing/flight';
 	import {
 		flightKey,
 		type AttentionFlight,
 		type Override,
 		type Picks
 	} from '$lib/routing/overrides';
-	import type { NavState } from '$lib/routing/pbn';
 	import type { Watch } from '$lib/server/watch';
+	import FlightRow from './FlightRow.svelte';
 
 	let {
 		watch,
@@ -44,18 +39,7 @@
 		hidden?: string[];
 	} = $props();
 
-	const NAV: Record<NavState, string> = {
-		shown: 'shown by the plan',
-		'ruled-out': 'ruled out by the plan',
-		unsure: 'unsure from the plan'
-	};
-
 	type Flight = AttentionFlight;
-
-	function rnav1({ departure, arrival }: Flight['navBasis']): string {
-		if (departure === arrival) return NAV[departure];
-		return `${NAV[departure]} for departures, ${NAV[arrival]} for arrivals`;
-	}
 
 	/**
 	 * Flights whose pilot has confirmed RNAV, so their RNAV route shows. By `flightKey()`, so a
@@ -117,40 +101,6 @@
 	});
 </script>
 
-<!--
-	The route to amend to, then, once the aircraft has connected, the two CRC commands that amend
-	it, in order: `.fp` loads the plan into the Flight Plan Editor, `.am RTE` sets its route.
-	Prefiles get the route only (the user's call).
--->
-{#snippet amendTo(flight: Flight, text: string)}
-	<div class="mt-1 flex items-start gap-2">
-		<p class="min-w-0 flex-1 font-mono text-lg font-semibold break-words">{text}</p>
-		<CopyButton {text} label="{flight.callsign}'s new route" />
-	</div>
-	{#if flight.status === 'ground'}
-		{@render crcSteps(flight, text)}
-	{/if}
-{/snippet}
-
-{#snippet crcSteps(flight: Flight, text: string)}
-	<p class="text-muted-foreground mt-3 text-sm font-medium">In CRC's Messages window</p>
-	<ol class="mt-1 space-y-1">
-		<li class="flex items-center gap-2">
-			<span class="text-muted-foreground w-4 text-sm">1</span>
-			<p class="min-w-0 flex-1 font-mono break-words">{loadCommand(flight.callsign)}</p>
-			<CopyButton
-				text={loadCommand(flight.callsign)}
-				label="{flight.callsign}'s Flight Plan Editor command"
-			/>
-		</li>
-		<li class="flex items-center gap-2">
-			<span class="text-muted-foreground w-4 text-sm">2</span>
-			<p class="min-w-0 flex-1 font-mono break-words">{amendCommand(text)}</p>
-			<CopyButton text={amendCommand(text)} label="{flight.callsign}'s route amendment command" />
-		</li>
-	</ol>
-{/snippet}
-
 <Panel title="Needs attention ({count})" level={2} flush>
 	{#snippet icon()}<Icon path={mdiAirplaneAlert} />{/snippet}
 	<!--
@@ -177,149 +127,100 @@
 	{:else}
 		<ul class="divide-border divide-y">
 			{#each watch.flights as flight (flight.callsign)}
-				{@const open = openRows[flight.callsign] ?? openAll}
-				{@const coordinate = flight.settlement.issue === 'coordinate'}
-				{@const target = coordinate ? null : rerouteTo(flight)}
-				<li class="flex items-start gap-2 px-4">
-					<Disclosure
-						class="min-w-0 flex-1"
+				{#if flight.settlement.issue === 'coordinate'}
+					{@const { filed, route } = flight.settlement}
+					<FlightRow
+						{flight}
+						status="coordinate"
+						named={filed}
+						amend={route}
 						bind:open={
 							() => openRows[flight.callsign] ?? openAll,
 							(open) => (openRows[flight.callsign] = open)
 						}
 					>
-						{#snippet summary()}
-							<!--
-								No width of its own, then all of its parent's: Disclosure's wrapper would
-								otherwise grow to the whole of a truncated line.
-							-->
-							<span class="flex w-0 min-w-full flex-wrap items-center gap-x-3 gap-y-1">
-								<span class="font-mono font-semibold">{flight.callsign}</span>
-								<span class="text-muted-foreground font-mono text-sm">
-									{flight.departure}–{flight.arrival}
-								</span>
-								{#if coordinate}
-									<Badge variant="yellow" size="sm">CDR: coordinate</Badge>
-									<span class="min-w-0 truncate text-sm">
-										Filed {flight.settlement.filed?.label}
-									</span>
-								{:else if target}
-									<Badge variant="orange" size="sm">Reroute</Badge>
-									{#if target.source === 'adr'}<Chip>ADR {target.id}</Chip>{/if}
-									<span class="min-w-0 truncate text-sm">
-										Amend route to {target.text}{flight.settlement.route ? '' : ' (if RNAV 1)'}
-									</span>
-								{/if}
-							</span>
-						{/snippet}
-
-						<div class="space-y-3 pb-4">
-							{#if coordinate}
-								{@const { filed, route } = flight.settlement}
-								<div class="border-border rounded-lg border p-3">
-									<p class="text-sm">
-										Filed CDR {filed?.label}, which needs coordination with traffic management
-										before it is used.
-									</p>
-									{#if route}
-										<p class="text-muted-foreground mt-3 text-sm font-medium">
-											Or amend to the route that applies:
-										</p>
-										{@render amendTo(flight, route.text)}
-									{/if}
-									<p class="text-muted-foreground mt-2 text-sm">
-										Filed route:
-										<span class="font-mono break-words">{flight.filedRoute}</span>
-									</p>
-									<Switch
-										label="Coordinated with traffic management"
-										class="mt-2"
-										checked={false}
-										onchange={() => onchoose(flight, 'coordinated')}
-									/>
-								</div>
-							{:else if target}
-								{@const { route, askRoute, note } = flight.settlement}
-								{@const options = optionsFor(flight)}
-								{@const pick = pickOf(flight)}
-								<div class="border-border rounded-lg border p-3">
-									{#if note}<p class="mb-3 text-sm">{note}</p>{/if}
-									<!-- They choose between the routes to give, so not while the asked one is shown. -->
-									{#if !target.asked && options.length > 0}
-										<Fieldset
-											legend="Pick the departure for the runway in use"
-											class="mb-3 min-w-0"
-										>
-											<!-- Mono from here: Radio's own class is for layout only. -->
-											<div class="font-mono">
-												{#each options as option (option.id)}
-													<Radio
-														label={option.text}
-														name="departure-{flight.callsign}"
-														value={option.id}
-														bind:group={pick.id}
-													/>
-												{/each}
-											</div>
-										</Fieldset>
-									{/if}
-									<p class="text-muted-foreground text-sm font-medium">
-										Amend the route to{target.asked ? ' (RNAV 1 route)' : ''}
-									</p>
-									{@render amendTo(flight, target.text)}
-									<p class="text-muted-foreground mt-2 text-sm">
-										Filed route:
-										<span class="font-mono break-words">{flight.filedRoute || 'none filed'}</span>
-									</p>
-									<!-- Of the default criteria, a plan can only leave the RNAV 1 ones unsure. -->
-									{#if askRoute && route}
-										<Button
-											size="sm"
-											variant="secondary"
-											class="mt-3"
-											pressed={target.asked}
-											onclick={() => (confirmedRnav[flightKey(flight)] = !target.asked)}
-										>
-											Pilot confirms RNAV 1
-										</Button>
-									{:else if askRoute}
-										<p class="mt-2 text-sm">Only if the pilot confirms RNAV 1.</p>
-									{/if}
-									<!-- A returned flight was accepted on its CDR, so it goes back to that. -->
-									{#if flight.returned}
-										<Button
-											size="sm"
-											variant="secondary"
-											class="mt-3"
-											onclick={() => onchoose(flight, null)}
-										>
-											Accept CDR {flight.settlement.filed?.label}
-										</Button>
-									{:else}
-										<Switch
-											label="Keep the pilot's filed route"
-											class="mt-2"
-											checked={false}
-											onchange={() => onchoose(flight, 'kept-filed')}
-										/>
-									{/if}
-								</div>
-							{/if}
-
-							<p class="text-muted-foreground text-sm">
-								<span class="font-mono">{flight.departure} → {flight.arrival}</span>
-								· <span class="font-mono">{flight.aircraftType || 'no type'}</span>
-								· {formatAltitude(flight.altitude)}
-								· {flight.status === 'prefile' ? 'Prefiled' : 'On the ground'}
-								· RNAV 1: {rnav1(flight.navBasis)}
+						{#snippet before()}
+							<p class="text-sm">
+								Filed CDR {filed?.label}, which needs coordination with traffic management before it
+								is used.
 							</p>
-						</div>
-					</Disclosure>
-					<!-- The route the line names; the CRC commands need two steps, so they're inside. -->
-					{#if target && !open}
-						<CopyButton text={target.text} label="{flight.callsign}'s new route" class="shrink-0" />
-					{/if}
-				</li>
+							{#if route}
+								<p class="text-muted-foreground text-sm font-medium">
+									Or amend to the route that applies:
+								</p>
+							{/if}
+						{/snippet}
+						<Switch
+							label="Coordinated with traffic management"
+							checked={false}
+							onchange={() => onchoose(flight, 'coordinated')}
+						/>
+					</FlightRow>
+				{:else}
+					{@const target = rerouteTo(flight)}
+					{@const { route, askRoute, note } = flight.settlement}
+					{@const options = optionsFor(flight)}
+					{@const pick = pickOf(flight)}
+					<FlightRow
+						{flight}
+						status="reroute"
+						amend={target}
+						routeNote={target?.asked ? 'RNAV 1 route' : undefined}
+						line={target
+							? `Amend route to ${target.text}${route ? '' : ' (if RNAV 1)'}`
+							: undefined}
+						copyClosed
+						bind:open={
+							() => openRows[flight.callsign] ?? openAll,
+							(open) => (openRows[flight.callsign] = open)
+						}
+					>
+						{#snippet before()}
+							{#if note}<p class="text-sm">{note}</p>{/if}
+							<!-- They choose between the routes to give, so not while the asked one is shown. -->
+							{#if target && !target.asked && options.length > 0}
+								<Fieldset legend="Pick the departure for the runway in use" class="min-w-0">
+									<!-- Mono from here: Radio's own class is for layout only. -->
+									<div class="font-mono">
+										{#each options as option (option.id)}
+											<Radio
+												label={option.text}
+												name="departure-{flight.callsign}"
+												value={option.id}
+												bind:group={pick.id}
+											/>
+										{/each}
+									</div>
+								</Fieldset>
+							{/if}
+						{/snippet}
+						<!-- Of the default criteria, a plan can only leave the RNAV 1 ones unsure. -->
+						{#if askRoute && route}
+							<Button
+								size="sm"
+								variant="secondary"
+								pressed={target?.asked}
+								onclick={() => (confirmedRnav[flightKey(flight)] = !target?.asked)}
+							>
+								Pilot confirms RNAV 1
+							</Button>
+						{:else if askRoute}
+							<p class="text-sm">Only if the pilot confirms RNAV 1.</p>
+						{/if}
+						<!-- A returned flight was accepted on its CDR, so it goes back to that. -->
+						{#if flight.returned}
+							<Button size="sm" variant="secondary" onclick={() => onchoose(flight, null)}>
+								Accept CDR {flight.settlement.filed?.label}
+							</Button>
+						{:else}
+							<Switch
+								label="Keep the pilot's filed route"
+								checked={false}
+								onchange={() => onchoose(flight, 'kept-filed')}
+							/>
+						{/if}
+					</FlightRow>
+				{/if}
 			{/each}
 		</ul>
 	{/if}
