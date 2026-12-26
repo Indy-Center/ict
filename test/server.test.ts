@@ -699,6 +699,7 @@ describe('watch', () => {
 			['DEMO11', 'ground', 'accepted'],
 			['DEMO14', 'ground', 'accepted'],
 			['DEMO15', 'ground', 'no-route'],
+			['DEMO16', 'ground', 'no-route'],
 			['DEMO5', 'prefile', 'no-route'],
 			['DEMO7', 'ground', 'as-filed'],
 			['DEMO8', 'ground', 'accepted']
@@ -740,7 +741,10 @@ describe('watch', () => {
 			['DEMO14', 'SMPADR6']
 		]);
 		const unmatched = valid.filter((f) => f.settlement.reason === 'no-route' && f.adrTried);
-		expect(unmatched.map((f) => f.callsign)).toEqual(['DEMO15']);
+		expect(unmatched.map((f) => [f.callsign, f.adrsRuledOut === true])).toEqual([
+			['DEMO15', false],
+			['DEMO16', true]
+		]);
 	});
 
 	it('narrows to the airports a controller is working', async () => {

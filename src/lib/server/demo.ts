@@ -92,6 +92,12 @@ const DEMO_FEED = {
 			groundspeed: 0,
 			flight_plan: plan({ arrival: 'KMEM', route: 'SMPXX SMPYY' })
 		},
+		// The only ADR on its fix needs RNAV 1, which the plan rules out: valid.
+		{
+			callsign: 'DEMO16',
+			groundspeed: 0,
+			flight_plan: plan({ arrival: 'KMEM', route: 'SMPXX SMPGK SMPYY', remarks: 'NAV/RNVD0 /V/' })
+		},
 		// A DC-6, no RNAV equipment: never offered RNAV.
 		{
 			callsign: 'DEMO4',

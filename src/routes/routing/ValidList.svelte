@@ -42,11 +42,12 @@
 	let openRows = $state<Record<string, boolean>>({});
 
 	/** Why the flight is fine, for its badge. The only place a reason and source become words. */
-	function why({ settlement: { reason, filed }, adrTried }: ValidRow): string {
+	function why({ settlement: { reason, filed }, adrTried, adrsRuledOut }: ValidRow): string {
 		switch (reason) {
 			case 'as-filed':
 				return 'As filed';
 			case 'no-route':
+				if (adrsRuledOut) return 'ADR ruled out';
 				return adrTried ? 'No ADR matched' : 'No route on file';
 			// Taken when filed and never given: a CDR, or a silent ADR (ict 0020).
 			case 'accepted':

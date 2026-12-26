@@ -110,7 +110,13 @@ export const SAMPLE_ADRS: Adr[] = [
 	// Silent: ERAM's own track, through a fix-radial-distance point.
 	sampleAdr('SMPADR6', 5, 'SMPGH', { silentRouteString: '..SMPGH045012..SMPGH..' }),
 	// Parked: no flight's altitude is in the band.
-	sampleAdr('SMPADR7', 6, 'SMPGI', { routeString: '..SMPGJ..SMPGI..', upperAltitude: 1 })
+	sampleAdr('SMPADR7', 6, 'SMPGI', { routeString: '..SMPGJ..SMPGI..', upperAltitude: 1 }),
+	// Alone on its fix and RNAV only: a plan without RNAV 1 rules out every match.
+	sampleAdr('SMPADR8', 7, 'SMPGK', {
+		routeString: '.SMPDP4.SMPGK..',
+		procedure: 'SMPDP4',
+		navRequirements: [{ criteria: 'rnav-departure', priority: 1 }]
+	})
 ];
 
 export const SAMPLE_CLASSES: AircraftClass[] = [

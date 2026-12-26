@@ -510,6 +510,13 @@ describe('route page', () => {
 				expect(within(row('TST3')).getByText('No route on file')).toBeInTheDocument();
 			});
 
+			it('says when every ADR that matched is ruled out', () => {
+				const out = fine('TST8', 'no-route', null, { adrTried: true, adrsRuledOut: true });
+				show({ scope: all, flights: [], valid: [out] });
+				expect(within(row('TST8')).getByText('ADR ruled out')).toBeInTheDocument();
+				expect(within(row('TST8')).queryByText('No ADR matched')).not.toBeInTheDocument();
+			});
+
 			it("calls a flight filed on an ADR's route as filed, like any other", () => {
 				const onAdr = fine('TST7', 'as-filed', adr('SMPADR8', 'SMPFA SMPFB'), { adrTried: true });
 				show({ scope: all, flights: [], valid: [onAdr] });
