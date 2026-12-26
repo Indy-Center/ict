@@ -523,6 +523,11 @@ describe('route page', () => {
 			expect(within(panel()).getByRole('heading', { level: 3 })).toHaveTextContent(
 				'No departures on the ground'
 			);
+			expect(
+				within(panel()).getByText(
+					'IFR departures on the ground at the airports you watch are listed here once their route needs no change.'
+				)
+			).toBeInTheDocument();
 		});
 
 		it('leaves out an airport turned off in Settings, as the other list does', async () => {

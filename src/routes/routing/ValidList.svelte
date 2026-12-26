@@ -80,8 +80,8 @@
 	{#snippet icon()}<Icon path={mdiAirplaneCheck} />{/snippet}
 	{#if flights.length === 0}
 		<EmptyState title="No departures on the ground" level={3} class="py-8">
-			<!-- Centerline requires text here; the title says it all. -->
-			{#snippet children()}{/snippet}
+			IFR departures on the ground at the airports you watch are listed here once their route needs
+			no change.
 		</EmptyState>
 	{:else}
 		<ul class="divide-border divide-y">
