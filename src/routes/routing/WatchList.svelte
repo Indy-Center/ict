@@ -188,7 +188,11 @@
 						}
 					>
 						{#snippet summary()}
-							<span class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+							<!--
+								No width of its own, then all of its parent's: Disclosure's wrapper would
+								otherwise grow to the whole of a truncated line.
+							-->
+							<span class="flex w-0 min-w-full flex-wrap items-center gap-x-3 gap-y-1">
 								<span class="font-mono font-semibold">{flight.callsign}</span>
 								<span class="text-muted-foreground font-mono text-sm">
 									{flight.departure}–{flight.arrival}
