@@ -1,7 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import Layout from '../src/routes/+layout.svelte';
 import Page from '../src/routes/routing/+page.svelte';
 import { chime } from '../src/lib/routing/alerts';
 
@@ -362,7 +361,7 @@ describe('route page', () => {
 	});
 
 	describe('positions staffed below', () => {
-		const setting = () => screen.queryByRole('switch', { name: /Show staffed positions below/ });
+		const setting = () => screen.queryByRole('switch', { name: 'Show positions below' });
 
 		it('lists their flights and airports once the member asks, and keeps the choice', async () => {
 			const watch = { scope: session(['KIND', 'KMQJ'], ['KIND']), flights: [flagged] };
@@ -570,61 +569,9 @@ describe('route page', () => {
 			hidden.mockRestore();
 		});
 
-		describe("the CDR list's age", () => {
-			const withList = (uploadedAt: string | null) => ({
-				scope: all,
-				flights: [],
-				valid: [asFiled],
-				cdrFile: { uploadedAt }
-			});
-			const at = (now: string) => {
-				vi.useFakeTimers({ toFake: ['Date'] });
-				vi.setSystemTime(new Date(now));
-			};
-
-			it('gives the date the list was loaded', () => {
-				// 56 days on, to the second: not yet more than that.
-				at('2026-07-27T12:00:00Z');
-				show(withList('2026-06-01T12:00:00Z'));
-				expect(panel()).toHaveTextContent('CDR list loaded on Mon 1 Jun.');
-				expect(within(panel()).queryByRole('status')).not.toBeInTheDocument();
-			});
-
-			it('warns once the list is more than 56 days old', () => {
-				at('2026-07-27T12:00:01Z');
-				show(withList('2026-06-01T12:00:00Z'));
-				const warning = within(panel()).getByRole('status');
-				expect(warning).toHaveTextContent('Caution:');
-				expect(warning).toHaveTextContent(
-					'The CDR list was loaded on Mon 1 Jun and may be out of date.'
-				);
-				expect(panel()).not.toHaveTextContent('CDR list loaded on');
-			});
-
-			it('says when none has been loaded', () => {
-				show(withList(null));
-				expect(within(panel()).getByText('No CDR list has been loaded yet.')).toBeInTheDocument();
-				expect(within(panel()).queryByRole('status')).not.toBeInTheDocument();
-			});
-
-			// Each device is in a zone where it's another day, so its own date would be wrong.
-			it.each([
-				[{ kind: 'zone', zone: 'Pacific/Kiritimati' }, 'UTC', 'Tue 2 Jun'],
-				[{ kind: 'zone', zone: 'Pacific/Pago_Pago' }, 'UTC', 'Sun 31 May'],
-				[{ kind: 'zulu' }, 'Pacific/Kiritimati', 'Mon 1 Jun']
-			])('gives the date in the time zone the member saved (%o)', (timeZone, device, date) => {
-				vi.stubEnv('TZ', device);
-				at('2026-06-10T12:00:00Z');
-				const data = { timeZone, member: undefined, identityUrl: '', deployment: null };
-				const { data: pageData } = propsFor(withList('2026-06-01T10:30:00Z')) as { data: never };
-				render(Layout, {
-					props: {
-						data,
-						children: (anchor: never) => Page(anchor, { data: pageData } as never)
-					}
-				} as never);
-				expect(panel()).toHaveTextContent(`CDR list loaded on ${date}.`);
-			});
+		it("says nothing about the CDR list's age", () => {
+			show({ scope: all, flights: [], valid: [asFiled] });
+			expect(panel()).not.toHaveTextContent('CDR list');
 		});
 	});
 
@@ -824,7 +771,7 @@ describe('route page', () => {
 
 		it('returns a CDR to the ADAR route, and accepts it again', async () => {
 			show({ scope: all, flights: [], valid: [onCdr()] });
-			await fireEvent.click(button('Return to ADAR route')!);
+			await fireEvent.click(button('Assign ADAR route')!);
 			titles(1, 0);
 			expect(within(attention()).getByText('Amend route to SMPAA SMPAB')).toBeInTheDocument();
 			expect(screen.queryByRole('switch', { name: keep })).not.toBeInTheDocument();
@@ -836,7 +783,7 @@ describe('route page', () => {
 		it('offers no way back when no other route applies', () => {
 			show({ scope: all, flights: [], valid: [onCdr(null)] });
 			expect(within(validPanel()).getByText('CDR SMPINDO2')).toBeInTheDocument();
-			expect(button('Return to ADAR route')).not.toBeInTheDocument();
+			expect(button('Assign ADAR route')).not.toBeInTheDocument();
 		});
 
 		it('keeps the choices over a reload, and drops one whose flight has gone', async () => {
@@ -893,7 +840,7 @@ describe('route page', () => {
 				vi.useFakeTimers();
 				show({ scope: all, flights: [], valid: [onCdr()] });
 				await tick();
-				await fireEvent.click(button('Return to ADAR route')!);
+				await fireEvent.click(button('Assign ADAR route')!);
 				await wait();
 				expect(chime).not.toHaveBeenCalled();
 				await fireEvent.click(button('Accept CDR SMPINDO2')!);
@@ -905,7 +852,7 @@ describe('route page', () => {
 				vi.useFakeTimers();
 				const watch = { scope: all, flights: [], valid: [onCdr()] };
 				const first = show(watch);
-				await fireEvent.click(button('Return to ADAR route')!);
+				await fireEvent.click(button('Assign ADAR route')!);
 				first.unmount();
 				show(watch);
 				await wait();

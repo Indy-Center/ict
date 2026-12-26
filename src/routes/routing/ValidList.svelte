@@ -1,6 +1,5 @@
 <script lang="ts">
 	import {
-		Alert,
 		Badge,
 		Button,
 		CopyButton,
@@ -8,35 +7,23 @@
 		EmptyState,
 		Icon,
 		Panel,
-		Switch,
-		Time
+		Switch
 	} from '@indy-center/centerline-svelte';
 	import { mdiAirplaneCheck } from '@mdi/js';
 	import { canReturn, type Override, type ValidRow } from '$lib/routing/overrides';
-	import type { Watch } from '$lib/server/watch';
 
-	/* The departures that need nothing done, each with why, and how old the CDR list is (ict 0014). */
+	/* The departures that need nothing done, each with why (ict 0014). */
 	let {
 		flights,
-		cdrFile,
 		openAll = false,
 		onchoose
 	}: {
 		flights: ValidRow[];
-		cdrFile: Watch['cdrFile'];
 		/** Every row that opens is open from the start (the dev demo's `&open`). */
 		openAll?: boolean;
 		/** The controller's choice about a flight, or null to take it back. */
 		onchoose: (flight: ValidRow, choice: Override | null) => void;
 	} = $props();
-
-	/** The FAA's cycle for CDRs, as ict 0014 takes it. */
-	const CDR_CYCLE_MS = 56 * 24 * 60 * 60 * 1000;
-
-	const { uploadedAt } = $derived(cdrFile);
-	const outOfDate = $derived(
-		uploadedAt !== null && Date.now() - Date.parse(uploadedAt) > CDR_CYCLE_MS
-	);
 
 	/** Which rows are open, by callsign, kept here so the 15-second refresh leaves them open. */
 	let openRows = $state<Record<string, boolean>>({});
@@ -128,7 +115,7 @@
 									class="mb-3"
 									onclick={() => onchoose(flight, 'returned')}
 								>
-									Return to ADAR route
+									Assign ADAR route
 								</Button>
 							{/if}
 						</Disclosure>
@@ -140,18 +127,4 @@
 			{/each}
 		</ul>
 	{/if}
-
-	<div class="border-border border-t px-4 py-3">
-		{#if uploadedAt === null}
-			<p class="text-muted-foreground text-sm">No CDR list has been loaded yet.</p>
-		{:else if outOfDate}
-			<Alert level="caution">
-				The CDR list was loaded on <Time value={uploadedAt} show="date" /> and may be out of date.
-			</Alert>
-		{:else}
-			<p class="text-muted-foreground text-sm">
-				CDR list loaded on <Time value={uploadedAt} show="date" />.
-			</p>
-		{/if}
-	</div>
 </Panel>

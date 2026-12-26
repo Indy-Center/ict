@@ -191,12 +191,7 @@
 						{picks}
 						onpick={pick}
 					/>
-					<ValidList
-						flights={valid}
-						cdrFile={data.watch.cdrFile}
-						openAll={data.openAll}
-						onchoose={choose}
-					/>
+					<ValidList flights={valid} openAll={data.openAll} onchoose={choose} />
 				</div>
 			{:else if !data.signedIn}
 				<Alert level="danger">

@@ -57,12 +57,10 @@
 	</Field>
 	{#if below !== undefined}
 		<Switch
-			label="Show staffed positions below"
+			label="Show positions below"
 			class="mt-6"
 			bind:checked={() => below, (on) => onbelow?.(on)}
-		>
-			Also list flights the positions below you are handling.
-		</Switch>
+		/>
 	{/if}
 	{#if airports}
 		<div role="group" aria-labelledby="airports-label" class="mt-6">
