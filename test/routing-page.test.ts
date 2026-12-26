@@ -667,7 +667,7 @@ describe('route page', () => {
 		it('offers each route above the one to amend to, in order, with the first picked', async () => {
 			show(watching(choice));
 			const group = inRow().getByRole('group', {
-				name: 'Pick the departure for the runway in use:'
+				name: 'Pick the departure for the runway in use'
 			});
 			expect(options().map((radio) => radio.closest('label')?.textContent?.trim())).toEqual([
 				first.text,

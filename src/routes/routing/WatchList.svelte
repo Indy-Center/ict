@@ -242,7 +242,7 @@
 									<!-- They choose between the routes to give, so not while the asked one is shown. -->
 									{#if !target.asked && options.length > 0}
 										<Fieldset
-											legend="Pick the departure for the runway in use:"
+											legend="Pick the departure for the runway in use"
 											class="mb-3 min-w-0"
 										>
 											<!-- Mono from here: Radio's own class is for layout only. -->
