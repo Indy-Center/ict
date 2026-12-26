@@ -580,13 +580,15 @@ describe('route page', () => {
 				at('2026-07-27T12:00:00Z');
 				show(withList('2026-06-01T12:00:00Z'));
 				expect(panel()).toHaveTextContent('CDR list loaded on Mon 1 Jun.');
-				expect(within(panel()).queryByRole('complementary')).not.toBeInTheDocument();
+				expect(within(panel()).queryByRole('status')).not.toBeInTheDocument();
 			});
 
 			it('warns once the list is more than 56 days old', () => {
 				at('2026-07-27T12:00:01Z');
 				show(withList('2026-06-01T12:00:00Z'));
-				expect(within(panel()).getByRole('complementary', { name: /Caution/ })).toHaveTextContent(
+				const warning = within(panel()).getByRole('status');
+				expect(warning).toHaveTextContent('Caution:');
+				expect(warning).toHaveTextContent(
 					'The CDR list was loaded on Mon 1 Jun and may be out of date.'
 				);
 				expect(panel()).not.toHaveTextContent('CDR list loaded on');
@@ -595,7 +597,7 @@ describe('route page', () => {
 			it('says when none has been loaded', () => {
 				show(withList(null));
 				expect(within(panel()).getByText('No CDR list has been loaded yet.')).toBeInTheDocument();
-				expect(within(panel()).queryByRole('complementary')).not.toBeInTheDocument();
+				expect(within(panel()).queryByRole('status')).not.toBeInTheDocument();
 			});
 
 			// Each device is in a zone where it's another day, so its own date would be wrong.

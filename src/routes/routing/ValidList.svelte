@@ -1,9 +1,8 @@
 <script lang="ts">
 	import {
+		Alert,
 		Badge,
 		Button,
-		Callout,
-		Chip,
 		CopyButton,
 		Disclosure,
 		EmptyState,
@@ -42,7 +41,7 @@
 	/** Which rows are open, by callsign, kept here so the 15-second refresh leaves them open. */
 	let openRows = $state<Record<string, boolean>>({});
 
-	/** Why the flight is fine, for its chip. The only place a reason and source become words. */
+	/** Why the flight is fine, for its badge. The only place a reason and source become words. */
 	function why({ settlement: { reason, filed }, adrTried }: ValidRow): string {
 		switch (reason) {
 			case 'as-filed':
@@ -72,7 +71,7 @@
 		<span class="text-muted-foreground font-mono text-sm">{flight.aircraftType || 'no type'}</span>
 		<span class="text-muted-foreground text-sm">{flight.departure} to {flight.arrival}</span>
 		{#if flight.status === 'prefile'}<Badge variant="gray" size="sm">Prefile</Badge>{/if}
-		<Chip>{why(flight)}</Chip>
+		<Badge variant="gray" size="sm" pill>{why(flight)}</Badge>
 	</span>
 {/snippet}
 
@@ -145,11 +144,9 @@
 		{#if uploadedAt === null}
 			<p class="text-muted-foreground text-sm">No CDR list has been loaded yet.</p>
 		{:else if outOfDate}
-			<Callout level="caution">
-				<p>
-					The CDR list was loaded on <Time value={uploadedAt} show="date" /> and may be out of date.
-				</p>
-			</Callout>
+			<Alert level="caution">
+				The CDR list was loaded on <Time value={uploadedAt} show="date" /> and may be out of date.
+			</Alert>
 		{:else}
 			<p class="text-muted-foreground text-sm">
 				CDR list loaded on <Time value={uploadedAt} show="date" />.
