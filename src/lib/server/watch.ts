@@ -12,6 +12,7 @@ import { adrCandidates } from '$lib/routing/adr';
 import { routeCandidates } from '$lib/routing/candidate';
 import { cdrCandidates } from '$lib/routing/cdr';
 import { toFlight } from '$lib/routing/flight';
+import { otherRoutes, type OtherRoute } from '$lib/routing/others';
 import { judge, type NavCriteria, type NavFlightPlan, type NavState } from '$lib/routing/pbn';
 import { settle, type Settlement } from '$lib/routing/settle';
 import { facilities, routeData, type RouteData } from './routes-api';
@@ -33,6 +34,8 @@ type ListedFlight = {
 	/** `prefile` hasn't connected yet; `ground` is connected and not yet moving. */
 	status: 'prefile' | 'ground';
 	navBasis: NavBasis;
+	/** Other routes the controller could give, best first, for the row's "More routes". */
+	others: OtherRoute[];
 	/** No route fits, so ERAM's departure routes were looked at, with some for this airport. */
 	adrTried: boolean;
 };
@@ -48,7 +51,8 @@ export type ValidFlight = ListedFlight & {
 };
 
 /** What the plan says of RNAV 1, by phase: a pilot can decline one and not the other. */
-export type NavBasis = { departure: NavState; arrival: NavState };
+/** What the plan shows of each criteria; point-to-point is only ever shown or ruled out. */
+export type NavBasis = { departure: NavState; arrival: NavState; pointToPoint: NavState };
 
 export type Watch = {
 	/**
@@ -132,7 +136,11 @@ function navBasis(plan: NavFlightPlan, criteria: NavCriteria[]): NavBasis {
 		const found = criteria.find((known) => known.criteria === name);
 		return found ? judge(plan, found).state : 'unsure';
 	};
-	return { departure: stateOf('rnav-departure'), arrival: stateOf('rnav-arrival') };
+	return {
+		departure: stateOf('rnav-departure'),
+		arrival: stateOf('rnav-arrival'),
+		pointToPoint: stateOf('point-to-point')
+	};
 }
 
 /**
@@ -203,10 +211,17 @@ export async function watch(
 		const adrs = tryAdrs ? adrCandidates(flight, data.adrs, data.classes) : [];
 		const candidates = [...routes, ...(event ? [] : cdrCandidates(flight, data.cdrs)), ...adrs];
 		const settlement = settle(flight, candidates, data.navCriteria);
+		// What the row gives already: the routes to give, on a flight that needs one.
+		const given =
+			settlement.kind === 'issue'
+				? [settlement.route, settlement.askRoute, ...(settlement.alternatives ?? [])]
+				: [];
+		const shown = [settlement.filed, ...given].flatMap((route) => route?.text ?? []);
 		const listed = {
 			...base,
 			aircraftType: flight.aircraftType,
 			altitude: flight.altitude,
+			others: otherRoutes(flight, data, data.navCriteria, now, shown),
 			adrTried: tryAdrs && data.adrs.some((adr) => adr.airports.includes(departure))
 		};
 		if (settlement.kind === 'valid') {

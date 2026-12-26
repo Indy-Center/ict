@@ -1,4 +1,4 @@
-import { fitsClasses, type Candidate } from './candidate';
+import { fitsClasses, type Candidate, type CandidateOptions } from './candidate';
 import type { Flight } from './flight';
 import { follows, formatRoute, routeTokens } from './route-text';
 import type { Adr, AircraftClass } from './types';
@@ -18,12 +18,17 @@ type TransitionFix = Adr['transitionFixes'][number];
  * The ADRs that fit the flight and have a transition fix in its filed route, as candidates. An
  * ADR replaces the route only as far as that fix; the rest is the pilot's own.
  */
-export function adrCandidates(flight: Flight, adrs: Adr[], classes: AircraftClass[]): Candidate[] {
+export function adrCandidates(
+	flight: Flight,
+	adrs: Adr[],
+	classes: AircraftClass[],
+	{ anyAltitude = false }: CandidateOptions = {}
+): Candidate[] {
 	const byCode = new Map(classes.map((found) => [found.code, found]));
 	const path = routeTokens(flight.filedRoute, flight.departure, flight.arrival);
 
 	const matched = adrs
-		.filter((adr) => fits(adr, flight, path, byCode))
+		.filter((adr) => fits(adr, flight, path, byCode, anyAltitude))
 		.flatMap((adr) => {
 			const transition = transitionFix(adr, path);
 			return transition ? [{ adr, transition }] : [];
@@ -46,13 +51,14 @@ function fits(
 	adr: Adr,
 	flight: Flight,
 	path: string[],
-	classes: Map<string, AircraftClass>
+	classes: Map<string, AircraftClass>,
+	anyAltitude: boolean
 ): boolean {
 	return (
 		adr.airports.includes(flight.departure) &&
 		// Assumption (ict 0019): the filed cruise altitude is the one ERAM compares.
-		flight.altitude >= adr.lowerAltitude &&
-		flight.altitude <= adr.upperAltitude &&
+		(anyAltitude ||
+			(flight.altitude >= adr.lowerAltitude && flight.altitude <= adr.upperAltitude)) &&
 		fitsClasses(adr.aircraftClasses, flight, classes) &&
 		// Assumption: the filed route has to contain one of them. ERAM's schema says only
 		// "content criteria".
@@ -91,7 +97,8 @@ function toCandidate(adr: Adr, transition: TransitionFix, place: number): Candid
 		// Records alike in all but the last number differ only in their route.
 		rank: [ADR_TIER, withoutRnav(adr), priority(adr), adr.order, place],
 		label: adr.id,
-		hidesRest: silent
+		hidesRest: silent,
+		altitudes: { lower: adr.lowerAltitude, upper: adr.upperAltitude }
 	};
 }
 

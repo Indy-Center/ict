@@ -28,6 +28,14 @@ export type Candidate = {
 	 * it's as if it weren't there (a silent ADR, ict 0020).
 	 */
 	hidesRest?: boolean;
+	/** The requested altitudes it applies to, in feet. Absent for a route with no range (a CDR). */
+	altitudes?: { lower: number; upper: number };
+};
+
+/** How a source picks its candidates. */
+export type CandidateOptions = {
+	/** Keep those the requested altitude is outside of: for the list of other routes. */
+	anyAltitude?: boolean;
 };
 
 /**
@@ -73,7 +81,8 @@ export function routeCandidates(
 	flight: Flight,
 	routes: Route[],
 	classes: AircraftClass[],
-	now: Date
+	now: Date,
+	{ anyAltitude = false }: CandidateOptions = {}
 ): Candidate[] {
 	const byCode = new Map(classes.map((found) => [found.code, found]));
 	const fitting = routes.filter(
@@ -81,8 +90,8 @@ export function routeCandidates(
 			route.departures.includes(flight.departure) &&
 			route.arrivals.includes(flight.arrival) &&
 			inEvent(route, now) &&
-			flight.altitude >= route.lowerAltitude &&
-			flight.altitude <= route.upperAltitude &&
+			(anyAltitude ||
+				(flight.altitude >= route.lowerAltitude && flight.altitude <= route.upperAltitude)) &&
 			fitsClasses(route.aircraftClasses, flight, byCode)
 	);
 	const events = fitting.filter((route) => route.event);
@@ -105,7 +114,8 @@ export function routeCandidates(
 					amendTo: () => text,
 					// An RNAV route before a conventional one, then the lowest order, none last.
 					rank: [tier(route), Number(conventional), route.order ?? Infinity, place],
-					label: null
+					label: null,
+					altitudes: { lower: route.lowerAltitude, upper: route.upperAltitude }
 				};
 			})
 	);

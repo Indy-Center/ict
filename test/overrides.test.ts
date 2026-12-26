@@ -22,7 +22,12 @@ const base = {
 	altitude: 36000,
 	filedRoute: 'SMPFA SMPFB',
 	status: 'ground' as const,
-	navBasis: { departure: 'shown' as const, arrival: 'shown' as const },
+	navBasis: {
+		departure: 'shown' as const,
+		arrival: 'shown' as const,
+		pointToPoint: 'shown' as const
+	},
+	others: [],
 	adrTried: false
 };
 const cdr = route('SMPFA SMPFB', 'cdr', 'SMPINDO1');

@@ -9,8 +9,7 @@
 	import type { Snippet } from 'svelte';
 	import { formatAltitude } from '$lib/routing/flight';
 	import type { AttentionFlight } from '$lib/routing/overrides';
-	import type { NavState } from '$lib/routing/pbn';
-	import { amendment } from '$lib/routing/remark';
+	import { remark } from '$lib/routing/remark';
 	import type { SettledRoute } from '$lib/routing/settle';
 
 	/*
@@ -42,13 +41,14 @@
 			| 'filedRoute'
 			| 'status'
 			| 'navBasis'
-		>;
+		> &
+			Partial<Pick<AttentionFlight, 'others'>>;
 		open?: boolean;
 		/** What the flight needs, for a flight that needs something. */
 		status?: 'reroute' | 'coordinate';
 		/** The route the flight is on, for its chip. Left out, the chip names `amend`. */
 		named?: SettledRoute | null;
-		/** The route to give: it gets the strip remark, a copy button and the line to read. */
+		/** The route to give: the only one the rows show, with its strip remark. */
 		amend?: SettledRoute | null;
 		/** A few words after the route, such as "RNAV 1 route". */
 		routeNote?: string;
@@ -56,7 +56,7 @@
 		tags?: string[];
 		/** What the closed row says after its chips. */
 		line?: string;
-		/** A route that isn't given but may be copied (a silent ADR's). */
+		/** Show the route the flight is on, to copy: a silent ADR's, which the plan doesn't have. */
 		copyable?: boolean;
 		/** Whether the route to give can be copied beside the closed row. */
 		copyClosed?: boolean;
@@ -75,26 +75,27 @@
 		adr: 'ADR'
 	};
 
-	const NAV: Record<NavState, string> = {
-		shown: 'shown by the plan',
-		'ruled-out': 'ruled out by the plan',
-		unsure: 'unsure from the plan'
-	};
-
 	const STATUS = {
 		reroute: { text: 'Reroute', variant: 'orange' },
 		coordinate: { text: 'CDR: coordinate', variant: 'yellow' }
 	} as const;
 
-	/** The route the chip names, and the one the Route row shows. */
-	const chip = $derived(named ?? amend);
-	const route = $derived(amend ?? named);
-	const given = $derived(amend ? amendment(flight, amend.text) : null);
+	const others = $derived(flight.others ?? []);
 
-	const rnav1 = $derived.by(() => {
-		const { departure, arrival } = flight.navBasis;
-		if (departure === arrival) return NAV[departure];
-		return `${NAV[departure]} for departures, ${NAV[arrival]} for arrivals`;
+	/** The route the chip names. */
+	const chip = $derived(named ?? amend);
+	const given = $derived(amend ? remark(flight, amend.text) : null);
+
+	/** The best navigation the plan shows, by phase where the two differ. */
+	const navigation = $derived.by(() => {
+		const { departure, arrival, pointToPoint } = flight.navBasis;
+		const spec = {
+			shown: 'RNAV 1',
+			unsure: 'RNAV 1 if the pilot confirms',
+			'ruled-out': pointToPoint === 'shown' ? 'Point-to-point' : 'Conventional'
+		};
+		if (departure === arrival) return spec[departure];
+		return `${spec[departure]} on departure, ${spec[arrival]} on arrival`;
 	});
 </script>
 
@@ -124,35 +125,29 @@
 		<div class="space-y-3 pb-4">
 			{@render before?.()}
 			<DescriptionList terms="fit">
-				{#if given}
+				{#if amend && given}
+					<div>
+						<dt>Reroute</dt>
+						<dd class="flex items-center gap-2">
+							<p class="min-w-0 flex-1 font-mono font-semibold break-words">{amend.text}</p>
+							{#if routeNote}<span class="text-muted-foreground shrink-0">{routeNote}</span>{/if}
+							<CopyButton text={amend.text} label="{flight.callsign}'s new route" />
+						</dd>
+					</div>
 					<div>
 						<dt>Remarks</dt>
 						<dd class="flex items-center gap-2">
-							<p class="min-w-0 flex-1 font-mono font-semibold break-words">{given.remark}</p>
-							<CopyButton text={given.remark} label="{flight.callsign}'s remarks" />
+							<p class="min-w-0 flex-1 font-mono font-semibold break-words">{given}</p>
+							<CopyButton text={given} label="{flight.callsign}'s remarks" />
 						</dd>
 					</div>
-				{/if}
-				<div>
-					<dt>Route</dt>
-					<dd class="flex items-center gap-2">
-						{#if route}
-							<p class="min-w-0 flex-1 font-mono font-semibold break-words">{route.text}</p>
-							{#if routeNote}<span class="text-muted-foreground shrink-0">{routeNote}</span>{/if}
-							{#if amend}
-								<CopyButton text={route.text} label="{flight.callsign}'s new route" />
-							{:else if copyable}
-								<CopyButton text={route.text} label="{flight.callsign}'s route" />
-							{/if}
-						{:else}
-							None
-						{/if}
-					</dd>
-				</div>
-				{#if given}
+				{:else if copyable && named}
 					<div>
-						<dt>Read</dt>
-						<dd>{given.read}</dd>
+						<dt>ADR route</dt>
+						<dd class="flex items-center gap-2">
+							<p class="min-w-0 flex-1 font-mono font-semibold break-words">{named.text}</p>
+							<CopyButton text={named.text} label="{flight.callsign}'s route" />
+						</dd>
 					</div>
 				{/if}
 				<div>
@@ -168,11 +163,33 @@
 					</dd>
 				</div>
 				<div>
-					<dt>RNAV 1</dt>
-					<dd>{rnav1}</dd>
+					<dt>Navigation</dt>
+					<dd>{navigation}</dd>
 				</div>
 			</DescriptionList>
 			{@render children?.()}
+			{#if others.length > 0}
+				<Disclosure>
+					{#snippet summary()}More routes ({others.length}){/snippet}
+					<ul class="divide-border divide-y pt-1">
+						{#each others as other (other.source + other.id + other.text)}
+							<li class="flex items-center gap-3 py-2">
+								<div class="min-w-0 flex-1 space-y-1">
+									<Chip>{SOURCE[other.source]} {other.label ?? other.id}</Chip>
+									<p class="font-mono break-words">{other.text}</p>
+									{#each other.notes as note (note)}
+										<p class="text-muted-foreground text-sm">{note}</p>
+									{/each}
+								</div>
+								<CopyButton
+									text={other.text}
+									label="{SOURCE[other.source]} {other.label ?? other.id} for {flight.callsign}"
+								/>
+							</li>
+						{/each}
+					</ul>
+				</Disclosure>
+			{/if}
 		</div>
 	</Disclosure>
 	<!-- The route the line names, without opening the row. -->

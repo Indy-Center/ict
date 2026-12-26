@@ -150,7 +150,7 @@ function arePeers(a: Candidate, b: Candidate): boolean {
 	);
 }
 
-function compareRanks(a: number[], b: number[]): number {
+export function compareRanks(a: number[], b: number[]): number {
 	for (let i = 0; i < Math.min(a.length, b.length); i++) {
 		if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
 	}
@@ -158,7 +158,11 @@ function compareRanks(a: number[], b: number[]): number {
 }
 
 /** The worst of what the plan says about each requirement; none means shown. */
-function judgeCandidate(flight: Flight, candidate: Candidate, criteria: NavCriteria[]): Judged {
+export function judgeCandidate(
+	flight: Flight,
+	candidate: Candidate,
+	criteria: NavCriteria[]
+): Judged {
 	let state: NavState = 'shown';
 	const ruledOut: Judged['ruledOut'] = [];
 	for (const name of candidate.requirements) {

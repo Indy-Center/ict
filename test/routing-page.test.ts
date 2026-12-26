@@ -59,7 +59,7 @@ const flagged = {
 		askRoute: { id: 'R', source: 'adar', text: 'SMPRA SMPRR1', label: null },
 		note: null
 	},
-	navBasis: { departure: 'unsure', arrival: 'unsure' }
+	navBasis: { departure: 'unsure', arrival: 'unsure', pointToPoint: 'shown' }
 };
 /** The same flight, settled another way. */
 const settledAs = (extra: object) => ({
@@ -74,9 +74,9 @@ describe('route page', () => {
 		expect(
 			screen.getByRole('heading', { level: 2, name: 'Needs attention (1)' })
 		).toBeInTheDocument();
-		expect(screen.getByText('Reroute')).toBeInTheDocument();
 		// The one inside the row; jsdom counts a closed row's content, which browsers hide.
 		const row = screen.getByText('TST9').closest('details')!;
+		expect(within(row.querySelector('summary')!).getByText('Reroute')).toBeInTheDocument();
 		expect(within(row).getByRole('button', { name: "Copy TST9's new route" })).toBeInTheDocument();
 		expect(screen.getByText('Amend route to SMPAA SMPAB')).toBeInTheDocument();
 		expect(screen.getByText('SMPAA SMPAB', { selector: 'p' })).toBeInTheDocument();
@@ -95,9 +95,9 @@ describe('route page', () => {
 			[...screen.getByText(callsign).closest('details')!.querySelectorAll('dt')].map(
 				(dt) => dt.textContent
 			);
-		expect(terms('TST9')).toEqual(['Remarks', 'Route', 'Read', 'Filed', 'Flight', 'RNAV 1']);
+		expect(terms('TST9')).toEqual(['Reroute', 'Remarks', 'Filed', 'Flight', 'Navigation']);
 		// The same, without the two that go with a route to give.
-		expect(terms('TST1')).toEqual(['Route', 'Filed', 'Flight', 'RNAV 1']);
+		expect(terms('TST1')).toEqual(['Filed', 'Flight', 'Navigation']);
 	});
 
 	it('swaps in the RNAV route once the pilot confirms RNAV', async () => {
@@ -156,19 +156,42 @@ describe('route page', () => {
 			expect(copied).toHaveBeenLastCalledWith('FRC/SMPAB');
 			await fireEvent.click(within(row).getByRole('button', { name: "Copy TST9's new route" }));
 			expect(copied).toHaveBeenLastCalledWith('SMPAA SMPAB');
-			expect(
-				within(row).getByText('Cleared to KORD via SMPAA SMPAB, then as filed.')
-			).toBeInTheDocument();
+			expect(row).not.toHaveTextContent('Cleared to');
 			expect(row).not.toHaveTextContent(/Messages window|\.fp|\.am RTE/);
 			expect(within(row).queryByRole('button', { name: /command/ })).not.toBeInTheDocument();
 		}
 	);
 
-	it('gives FRC alone, and the whole route to read, when none of the filed route is kept', () => {
+	it('gives FRC alone when none of the filed route is kept', () => {
 		show({ scope: { kind: 'all', staffed: [] }, flights: [flagged] });
 		const row = screen.getByText('TST9').closest('details')!;
 		expect(within(row).getByText('FRC', { selector: 'p' })).toBeInTheDocument();
-		expect(within(row).getByText('Cleared to KORD via SMPAA SMPAB.')).toBeInTheDocument();
+	});
+
+	it('lists the other routes under More routes, each with its notes and a copy button', async () => {
+		const others = [
+			{ id: 'LOW', source: 'adar', label: null, text: 'SMPLA SMPLB', notes: [] },
+			{
+				id: 'SMPINDO2',
+				source: 'cdr',
+				label: 'SMPINDO2',
+				text: 'SMPFC SMPFD',
+				notes: ['Coordinate with traffic management.']
+			}
+		];
+		show({ scope: { kind: 'all', staffed: [] }, flights: [{ ...flagged, others }] });
+		const more = screen.getByText('More routes (2)').closest('details')!;
+		expect(within(more).getByText('ADAR LOW')).toBeInTheDocument();
+		expect(within(more).getByText('Coordinate with traffic management.')).toBeInTheDocument();
+		const copied = vi.fn().mockResolvedValue(undefined);
+		Object.assign(navigator, { clipboard: { writeText: copied } });
+		await fireEvent.click(within(more).getByRole('button', { name: 'Copy CDR SMPINDO2 for TST9' }));
+		expect(copied).toHaveBeenLastCalledWith('SMPFC SMPFD');
+	});
+
+	it('has no More routes when there are none', () => {
+		show({ scope: { kind: 'all', staffed: [] }, flights: [flagged] });
+		expect(screen.queryByText(/More routes/)).not.toBeInTheDocument();
 	});
 
 	it('hides the copy button beside the row once the row is open', async () => {
@@ -215,7 +238,7 @@ describe('route page', () => {
 		show({ scope: { kind: 'all', staffed: [] }, flights: [coordinate()] });
 		const row = screen.getByText('TST9').closest('li')!;
 		expect(within(row).getByText('CDR: coordinate')).toBeInTheDocument();
-		expect(within(row).queryByText('Reroute')).not.toBeInTheDocument();
+		expect(within(row.querySelector('summary')!).queryByText('Reroute')).not.toBeInTheDocument();
 		expect(row).toHaveTextContent(
 			'Filed CDR SMPINDO2, which needs coordination with traffic management before it is used.'
 		);
@@ -236,17 +259,27 @@ describe('route page', () => {
 		expect(within(row).queryByRole('button', { name: /Copy/ })).not.toBeInTheDocument();
 	});
 
-	it('says what the plan shows of RNAV 1, by phase where they differ', () => {
-		const other = { ...flagged, callsign: 'TST8' };
-		const navBasis = { departure: 'shown', arrival: 'ruled-out' };
-		show({ scope: { kind: 'all', staffed: [] }, flights: [flagged, { ...other, navBasis }] });
-		const row = (callsign: string) => screen.getByText(callsign).closest('details')!;
-		expect(within(row('TST9')).getByText('unsure from the plan')).toBeInTheDocument();
-		expect(
-			within(row('TST8')).getByText(
-				'shown by the plan for departures, ruled out by the plan for arrivals'
-			)
-		).toBeInTheDocument();
+	it('names the navigation the plan shows, by phase where they differ', () => {
+		const as = (callsign: string, departure: string, arrival: string, pointToPoint: string) => ({
+			...flagged,
+			callsign,
+			navBasis: { departure, arrival, pointToPoint }
+		});
+		const flights = [
+			flagged,
+			as('TST8', 'shown', 'ruled-out', 'shown'),
+			as('TST7', 'shown', 'shown', 'shown'),
+			as('TST6', 'ruled-out', 'ruled-out', 'shown'),
+			as('TST5', 'ruled-out', 'ruled-out', 'ruled-out')
+		];
+		show({ scope: { kind: 'all', staffed: [] }, flights });
+		const navigation = (callsign: string) =>
+			screen.getByText(callsign).closest('details')!.querySelector('dl > div:last-child dd');
+		expect(navigation('TST9')).toHaveTextContent('RNAV 1 if the pilot confirms');
+		expect(navigation('TST8')).toHaveTextContent('RNAV 1 on departure, Point-to-point on arrival');
+		expect(navigation('TST7')).toHaveTextContent(/^RNAV 1$/);
+		expect(navigation('TST6')).toHaveTextContent(/^Point-to-point$/);
+		expect(navigation('TST5')).toHaveTextContent(/^Conventional$/);
 	});
 
 	it('keeps an open row open when the list refreshes', async () => {
@@ -475,14 +508,17 @@ describe('route page', () => {
 			expect(row('TST3')).toHaveTextContent('Prefiled');
 		});
 
-		it('opens every row, with None for a flight no route applies to, and keeps it open on a refresh', async () => {
+		it('opens every row, with no reroute where none is given, and keeps it open on a refresh', async () => {
 			const watch = { scope: all, flights: [], valid: [asFiled, onCdr, noRoute] };
 			const page = show(watch);
 			expect(row('TST1').querySelector('details')).not.toBeNull();
-			expect(within(row('TST3').querySelector('details')!).getByText('None')).toBeInTheDocument();
+			for (const callsign of ['TST1', 'TST2', 'TST3']) {
+				expect(within(row(callsign)).queryByText('Reroute')).not.toBeInTheDocument();
+			}
 			const details = row('TST2').querySelector('details')!;
 			expect(details.open).toBe(false);
-			expect(within(details).getAllByText('SMPFA SMPFB')).toHaveLength(2);
+			// Once, as filed: the route the flight is on isn't repeated.
+			expect(within(details).getAllByText('SMPFA SMPFB')).toHaveLength(1);
 			details.open = true;
 			details.dispatchEvent(new Event('toggle'));
 			await tick();
@@ -609,14 +645,13 @@ describe('route page', () => {
 			for (const copy of copyButtons()) await fireEvent.click(copy);
 			return copied.mock.calls.map(([text]) => text);
 		}
-		/** The row gives this ADR everywhere: chip, line, route, the line to read and copy buttons. */
+		/** The row gives this ADR everywhere: chip, line, route and copy buttons. */
 		async function expectGiven({ id, text }: { id: string; text: string }) {
 			expect(within(item()).getByText(/^ADR /)).toHaveTextContent(`ADR ${id}`);
 			expect(within(item()).getByText(`Amend route to ${text}`)).toBeInTheDocument();
 			expect(inRow().getByText(text, { selector: 'p' })).toBeInTheDocument();
-			expect(inRow().getByText(`Cleared to KORD via ${text}.`)).toBeInTheDocument();
 			// None of `SMPXX` is kept, so the remark is FRC alone.
-			expect(await copies()).toEqual(['FRC', text, text]);
+			expect(await copies()).toEqual([text, 'FRC', text]);
 		}
 
 		it('names the ADR and gives the whole amended route', async () => {

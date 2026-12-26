@@ -345,7 +345,31 @@ describe('watch', () => {
 				altitude: 24000,
 				filedRoute: 'SMPFA SMPFB',
 				status: 'ground',
-				navBasis: { departure: 'shown', arrival: 'shown' },
+				navBasis: { departure: 'shown', arrival: 'shown', pointToPoint: 'shown' },
+				// Everything else known for the pair, the route to go back to included.
+				others: [
+					{
+						id: 'SAMPLE-IND-ORD-1',
+						source: 'adar',
+						text: 'SMPAA SMPAB SMPAR1',
+						label: null,
+						notes: []
+					},
+					{
+						id: 'SAMPLE-IND-ORD-2',
+						source: 'adar',
+						text: 'SMPAA SMPAC SMPAD SMPAC2',
+						label: null,
+						notes: []
+					},
+					{
+						id: 'SMPINDO2',
+						source: 'cdr',
+						text: 'SMPFC SMPFD',
+						label: 'SMPINDO2',
+						notes: ['Coordinate with traffic management.']
+					}
+				],
 				adrTried: false,
 				settlement: {
 					kind: 'valid',
