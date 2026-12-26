@@ -2,7 +2,6 @@
 	import {
 		Badge,
 		Button,
-		Checkbox,
 		Chip,
 		CopyButton,
 		Disclosure,
@@ -10,7 +9,8 @@
 		Fieldset,
 		Icon,
 		Panel,
-		Radio
+		Radio,
+		Switch
 	} from '@indy-center/centerline-svelte';
 	import { mdiAirplaneAlert } from '@mdi/js';
 	import { amendCommand, loadCommand } from '$lib/routing/crc';
@@ -226,7 +226,7 @@
 										Filed route:
 										<span class="font-mono break-words">{flight.filedRoute}</span>
 									</p>
-									<Checkbox
+									<Switch
 										label="Coordinated with traffic management"
 										class="mt-2"
 										checked={false}
@@ -291,7 +291,7 @@
 											Accept CDR {flight.settlement.filed?.label}
 										</Button>
 									{:else}
-										<Checkbox
+										<Switch
 											label="Keep the pilot's filed route"
 											class="mt-2"
 											checked={false}

@@ -649,7 +649,7 @@ describe('route page', () => {
 			await expectGiven(first);
 			expect(inRow().getByText('SMPXX')).toBeInTheDocument();
 			expect(
-				inRow().getByRole('checkbox', { name: "Keep the pilot's filed route" })
+				inRow().getByRole('switch', { name: "Keep the pilot's filed route" })
 			).toBeInTheDocument();
 		});
 
@@ -734,10 +734,10 @@ describe('route page', () => {
 			show(watching(choice));
 			await fireEvent.click(option(second.text));
 			const keep = { name: "Keep the pilot's filed route" };
-			await fireEvent.click(screen.getByRole('checkbox', keep));
+			await fireEvent.click(screen.getByRole('switch', keep));
 			const validPanel = within(screen.getByRole('region', { name: 'Valid (1)' }));
 			expect(validPanel.getByText('Kept as filed')).toBeInTheDocument();
-			await fireEvent.click(validPanel.getByRole('checkbox', keep));
+			await fireEvent.click(validPanel.getByRole('switch', keep));
 			await expectGiven(second);
 		});
 
@@ -778,7 +778,7 @@ describe('route page', () => {
 		};
 		const keep = "Keep the pilot's filed route";
 		const coordinated = 'Coordinated with traffic management';
-		const box = (name: string) => screen.getByRole('checkbox', { name });
+		const box = (name: string) => screen.getByRole('switch', { name });
 		const button = (name: string) => screen.queryByRole('button', { name });
 
 		it('moves a reroute kept as filed to the valid list, and back when unticked', async () => {
@@ -789,7 +789,7 @@ describe('route page', () => {
 			expect(within(attention()).queryByText('TST9')).not.toBeInTheDocument();
 			expect(within(validPanel()).getByText('Kept as filed')).toBeInTheDocument();
 			const row = within(validPanel()).getByText('TST9').closest('details')!;
-			expect(within(row).getByRole('checkbox', { name: keep })).toBeChecked();
+			expect(within(row).getByRole('switch', { name: keep })).toBeChecked();
 			await fireEvent.click(box(keep));
 			titles(1, 0);
 			expect(box(keep)).not.toBeChecked();
@@ -797,12 +797,12 @@ describe('route page', () => {
 
 		it('moves a coordinated CDR to the valid list, and back when unticked', async () => {
 			show({ scope: all, flights: [coordinate] });
-			expect(screen.queryByRole('checkbox', { name: keep })).not.toBeInTheDocument();
+			expect(screen.queryByRole('switch', { name: keep })).not.toBeInTheDocument();
 			await fireEvent.click(box(coordinated));
 			titles(0, 1);
 			expect(within(validPanel()).getByText('CDR SMPINDO2, coordinated')).toBeInTheDocument();
 			const row = within(validPanel()).getByText('TST9').closest('details')!;
-			expect(within(row).getByRole('checkbox', { name: coordinated })).toBeChecked();
+			expect(within(row).getByRole('switch', { name: coordinated })).toBeChecked();
 			await fireEvent.click(box(coordinated));
 			titles(1, 0);
 			expect(within(attention()).getByText('CDR: coordinate')).toBeInTheDocument();
@@ -813,7 +813,7 @@ describe('route page', () => {
 			await fireEvent.click(button('Return to ADAR route')!);
 			titles(1, 0);
 			expect(within(attention()).getByText('Amend route to SMPAA SMPAB')).toBeInTheDocument();
-			expect(screen.queryByRole('checkbox', { name: keep })).not.toBeInTheDocument();
+			expect(screen.queryByRole('switch', { name: keep })).not.toBeInTheDocument();
 			await fireEvent.click(button('Accept CDR SMPINDO2')!);
 			titles(0, 1);
 			expect(within(validPanel()).getByText('CDR SMPINDO2')).toBeInTheDocument();

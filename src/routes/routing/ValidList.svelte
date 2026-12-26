@@ -3,13 +3,13 @@
 		Badge,
 		Button,
 		Callout,
-		Checkbox,
 		Chip,
 		CopyButton,
 		Disclosure,
 		EmptyState,
 		Icon,
 		Panel,
+		Switch,
 		Time
 	} from '@indy-center/centerline-svelte';
 	import { mdiAirplaneCheck } from '@mdi/js';
@@ -59,7 +59,7 @@
 		}
 	}
 
-	/** The box a controller ticked to put the flight here, for unticking. */
+	/** The switch a controller turned on to put the flight here, for turning off. */
 	const TICKED: Partial<Record<ValidRow['settlement']['reason'], string>> = {
 		'kept-filed': "Keep the pilot's filed route",
 		'cdr-coordinated': 'Coordinated with traffic management'
@@ -115,7 +115,7 @@
 								<span class="font-mono break-words">{flight.filedRoute || 'none filed'}</span>
 							</p>
 							{#if ticked}
-								<Checkbox
+								<Switch
 									label={ticked}
 									class="mb-2"
 									checked={true}
