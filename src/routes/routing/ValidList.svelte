@@ -66,10 +66,7 @@
 <Panel title="Valid ({flights.length})" level={2} flush>
 	{#snippet icon()}<Icon path={mdiAirplaneCheck} />{/snippet}
 	{#if flights.length === 0}
-		<EmptyState title="No departures on the ground" level={3} class="py-8">
-			IFR departures on the ground at the airports you watch are listed here once their route needs
-			no change.
-		</EmptyState>
+		<EmptyState size="inline" class="px-4 py-3">No valid departures.</EmptyState>
 	{:else}
 		<ul class="divide-border divide-y">
 			{#each flights as flight (flight.callsign)}

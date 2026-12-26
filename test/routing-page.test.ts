@@ -289,7 +289,7 @@ describe('route page', () => {
 			scope: session(['KIND', 'KMQJ']),
 			flights: []
 		});
-		expect(screen.getByText('Nothing needs attention')).toBeInTheDocument();
+		expect(screen.getByText('Nothing needs attention.')).toBeInTheDocument();
 		const watched = screen.getByRole('list', { name: 'Departure airports watched' });
 		expect(
 			within(watched)
@@ -524,16 +524,9 @@ describe('route page', () => {
 			});
 		});
 
-		it('says when no departure is on the ground', () => {
+		it('says when no departure is valid', () => {
 			show({ scope: all, flights: [], valid: [] });
-			expect(within(panel()).getByRole('heading', { level: 3 })).toHaveTextContent(
-				'No departures on the ground'
-			);
-			expect(
-				within(panel()).getByText(
-					'IFR departures on the ground at the airports you watch are listed here once their route needs no change.'
-				)
-			).toBeInTheDocument();
+			expect(within(panel()).getByText('No valid departures.')).toBeInTheDocument();
 		});
 
 		it('leaves out an airport turned off in Settings, as the other list does', async () => {

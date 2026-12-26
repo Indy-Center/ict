@@ -108,10 +108,9 @@
 			? watch.scope.airports.filter((code) => !hidden.includes(code))
 			: null
 	);
+	/** Why the list is empty, when it's because no airport is watched; otherwise nothing. */
 	const why = $derived.by(() => {
-		if (airports?.length !== 0) {
-			return 'Every departure you watch has filed the route that applies to it.';
-		}
+		if (airports?.length !== 0) return null;
 		return watch.scope.kind === 'pick'
 			? 'Every departure airport is turned off in Settings.'
 			: 'Every airport you cover is staffed below you. Settings can show their flights too.';
@@ -170,9 +169,11 @@
 	{/if}
 
 	{#if count === 0}
-		<EmptyState title="Nothing needs attention" level={3} class="py-8">
-			{why}
-		</EmptyState>
+		{#if why}
+			<EmptyState title="Nothing needs attention" level={3} class="py-8">{why}</EmptyState>
+		{:else}
+			<EmptyState size="inline" class="px-4 py-3">Nothing needs attention.</EmptyState>
+		{/if}
 	{:else}
 		<ul class="divide-border divide-y">
 			{#each watch.flights as flight (flight.callsign)}
