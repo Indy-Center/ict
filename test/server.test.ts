@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { canReturn } from '../src/lib/routing/overrides';
 import { DEFAULT_NAV_CRITERIA, type NavCriteria } from '../src/lib/routing/pbn';
+import type { Adr } from '../src/lib/routing/types';
 import { cached } from '../src/lib/server/cache';
 import { demoWatch } from '../src/lib/server/demo';
 import { routeData } from '../src/lib/server/routes-api';
@@ -403,6 +404,70 @@ describe('watch', () => {
 			adrTried: true,
 			settlement: { reason: 'no-route', filed: null }
 		});
+	});
+
+	/** An invented ADR in the CMS's shape: from KIND, through one fix, at any altitude. */
+	const servedAdr = (id: string, extra: Partial<Adr> = {}): Adr => ({
+		id,
+		airports: ['KIND'],
+		lowerAltitude: 0,
+		upperAltitude: 99900,
+		aircraftClasses: [],
+		navRequirements: [],
+		order: 1,
+		autoRouteLimit: null,
+		routeString: '..SMPHA..SMPHB..',
+		silentRouteString: null,
+		clearanceText: null,
+		procedure: null,
+		contentCriteria: [],
+		transitionFixes: [{ fix: 'SMPHB', kind: 'explicit', index: null, procedure: null }],
+		crossingLines: [],
+		...extra
+	});
+	/** The watch from one position, against a CMS that serves these ADRs and no routes or CDRs. */
+	async function watchAdrs(adrs: Adr[], plans: object[], callsign: string, others: object[] = []) {
+		const pilots = plans.map((extra, i) => ({
+			callsign: `TST${i + 1}`,
+			flight_plan: plan({ arrival: 'KMEM', ...extra }),
+			groundspeed: 0
+		}));
+		const cms = (async (url: string) => {
+			if (url.includes('vnas'))
+				return Response.json({ updatedAt: now.toISOString(), controllers: others });
+			if (url.includes('vatsim')) return Response.json({ pilots, prefiles: [] });
+			if (url.endsWith('/nav-criteria')) return Response.json({ release: {}, criteria: [] });
+			if (url.endsWith('/adrs')) return Response.json({ release: {}, adrs });
+			if (url.endsWith('/routes')) return Response.json({ routes: [] });
+			if (url.endsWith('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [] });
+			return Response.json(url.endsWith('/positions') ? positions : []);
+		}) as typeof fetch;
+		vi.resetModules();
+		const fresh = await import('../src/lib/server/watch');
+		const session = { activeSession: controller('1', callsign) } as never;
+		return fresh.watch(cms, 'cms', session, now, 'adrs');
+	}
+
+	it('tells ADRs the plan rules out, every one, from none that matched', async () => {
+		const rnav = { navRequirements: [{ criteria: 'rnav-departure', priority: 1 }] };
+		const silent = { routeString: null, silentRouteString: '..SMPHA..SMPHB..' };
+		const declined = { remarks: 'NAV/RNVD0 /V/' };
+		const { valid } = await watchAdrs(
+			[servedAdr('SMPADR20', rnav), servedAdr('SMPADR21', { ...rnav, ...silent, order: 0 })],
+			[
+				{ ...declined, route: 'SMPXX SMPHB SMPYY' },
+				{ ...declined, route: 'SMPXX SMPYY' },
+				{ route: 'SMPXX SMPHB SMPYY' }
+			],
+			'IND_TMU'
+		);
+		expect(valid.map((f) => [f.callsign, f.settlement.reason, f.adrTried, f.adrsRuledOut])).toEqual(
+			[
+				['TST1', 'no-route', true, true],
+				['TST2', 'no-route', true, undefined],
+				['TST3', 'accepted', true, undefined]
+			]
+		);
 	});
 
 	it("doesn't try the ADRs when a route fits, though the flight filed one", async () => {

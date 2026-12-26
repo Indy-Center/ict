@@ -62,9 +62,12 @@ export function settle(
 	});
 	const describe = (from: Judged | undefined) => (from ? toRoute(from) : null);
 
-	const judged = [...candidates]
+	const ranked = [...candidates]
 		.sort((a, b) => compareRanks(a.rank, b.rank))
-		.map((candidate) => judgeCandidate(flight, candidate, criteria));
+		.map((candidate) => judgeCandidate(flight, candidate, criteria))
+		.filter(({ candidate, state }) => !(candidate.hidesRest && state === 'ruled-out'));
+	const last = ranked.findIndex(({ candidate }) => candidate.hidesRest);
+	const judged = last === -1 ? ranked : ranked.slice(0, last + 1);
 	// The filed text can fit several: one the plan allows makes it right, whatever ranks above
 	// (ict 0016, 0020).
 	const filedAs = judged.filter(({ candidate }) => candidate.filedBy(path));

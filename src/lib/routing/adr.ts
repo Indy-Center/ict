@@ -34,9 +34,12 @@ export function adrCandidates(flight: Flight, adrs: Adr[], classes: AircraftClas
 			candidate: toCandidate(adr, transition, place)
 		}));
 
-	// A silent record counts only when it's the one ERAM would choose (ict 0020).
-	if (matched[0]?.silent) return [matched[0].candidate];
-	return matched.filter(({ silent }) => !silent).map(({ candidate }) => candidate);
+	// A silent record counts only when it's the one ERAM would choose, so never behind an ordinary
+	// one (ict 0020). The rest stay behind it, for a plan that rules it out.
+	const ordinary = matched.findIndex(({ silent }) => !silent);
+	return matched
+		.filter(({ silent }, place) => !silent || ordinary === -1 || place < ordinary)
+		.map(({ candidate }) => candidate);
 }
 
 function fits(
@@ -87,7 +90,8 @@ function toCandidate(adr: Adr, transition: TransitionFix, place: number): Candid
 		amendTo: (filed) => [...start, ...filed.slice(afterFix(filed))].join(' '),
 		// Records alike in all but the last number differ only in their route.
 		rank: [ADR_TIER, priority(adr), adr.order, place],
-		label: adr.id
+		label: adr.id,
+		hidesRest: silent
 	};
 }
 

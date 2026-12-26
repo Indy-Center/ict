@@ -41,7 +41,11 @@ type ListedFlight = {
 export type WatchedFlight = ListedFlight & { settlement: Extract<Settlement, { kind: 'issue' }> };
 
 /** One flight that needs nothing done, and why. */
-export type ValidFlight = ListedFlight & { settlement: Extract<Settlement, { kind: 'valid' }> };
+export type ValidFlight = ListedFlight & {
+	settlement: Extract<Settlement, { kind: 'valid' }>;
+	/** Reason `no-route`, though ADRs matched: the plan rules out every one. Absent otherwise. */
+	adrsRuledOut?: true;
+};
 
 /** What the plan says of RNAV 1, by phase: a pilot can decline one and not the other. */
 export type NavBasis = { departure: NavState; arrival: NavState };
@@ -196,11 +200,8 @@ export async function watch(
 		const event = routes.some((candidate) => candidate.source === 'event');
 		// The last resort, only when no route fits: an ADR never competes with one (ict 0010).
 		const tryAdrs = routes.length === 0;
-		const candidates = [
-			...routes,
-			...(event ? [] : cdrCandidates(flight, data.cdrs)),
-			...(tryAdrs ? adrCandidates(flight, data.adrs, data.classes) : [])
-		];
+		const adrs = tryAdrs ? adrCandidates(flight, data.adrs, data.classes) : [];
+		const candidates = [...routes, ...(event ? [] : cdrCandidates(flight, data.cdrs)), ...adrs];
 		const settlement = settle(flight, candidates, data.navCriteria);
 		const listed = {
 			...base,
@@ -208,8 +209,11 @@ export async function watch(
 			altitude: flight.altitude,
 			adrTried: tryAdrs && data.adrs.some((adr) => adr.airports.includes(departure))
 		};
-		if (settlement.kind === 'valid') valid.push({ ...listed, settlement });
-		else flights.push({ ...listed, settlement });
+		if (settlement.kind === 'valid') {
+			// One the plan allowed would have been given, or accepted if silent.
+			const ruledOut = settlement.reason === 'no-route' && adrs.length > 0;
+			valid.push({ ...listed, settlement, ...(ruledOut ? { adrsRuledOut: true } : {}) });
+		} else flights.push({ ...listed, settlement });
 	}
 
 	const byCallsign = (a: ListedFlight, b: ListedFlight) =>

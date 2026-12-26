@@ -323,6 +323,62 @@ describe('settling a flight with ADRs', () => {
 		});
 	});
 
+	describe('with a silent record ranked first that needs RNAV 1', () => {
+		const needy = silent('TST00', '..TSTB010020..TSTB..', rnav(1));
+
+		it('accepts any filed route unless the plan rules the record out', () => {
+			const accepted = { kind: 'valid', reason: 'accepted', filed: { id: 'TST00' }, route: null };
+			expect(outcome([needy, adr('TST02')])).toMatchObject(accepted);
+			expect(outcome([needy, adr('TST02')], undefined, unsure)).toMatchObject(accepted);
+		});
+
+		it('gives the ordinary record behind it when the plan rules it out', () => {
+			expect(outcome([needy, adr('TST02')], undefined, ruledOut)).toEqual({
+				kind: 'issue',
+				issue: 'reroute',
+				filed: null,
+				route: { id: 'TST02', source: 'adr', text: 'TSTA TSTB TSTY', label: 'TST02' },
+				askRoute: null,
+				note: null
+			});
+		});
+
+		it('is valid as filed on the ordinary record behind it when the plan rules it out', () => {
+			expect(outcome([needy, adr('TST02')], 'TSTA TSTB TSTY', ruledOut)).toMatchObject({
+				kind: 'valid',
+				reason: 'as-filed',
+				filed: { id: 'TST02' }
+			});
+		});
+
+		it('accepts by the next silent record when the plan rules out the first', () => {
+			const next = silent('TST01', '..TSTB030040..TSTB..', { order: 1 });
+			expect(outcome([needy, next, adr('TST02')], undefined, ruledOut)).toMatchObject({
+				reason: 'accepted',
+				filed: { id: 'TST01' },
+				route: null
+			});
+		});
+
+		it('still ignores a silent record behind an ordinary one', () => {
+			const last = silent('TST03', '..TSTB030040..TSTB..', { order: 99 });
+			expect(outcome([needy, adr('TST02'), last], undefined, ruledOut)).toMatchObject({
+				issue: 'reroute',
+				filed: null,
+				route: { id: 'TST02' }
+			});
+		});
+
+		it('has nothing to give when the plan rules it out and no other record matches', () => {
+			expect(outcome([needy], undefined, ruledOut)).toEqual({
+				kind: 'valid',
+				reason: 'no-route',
+				filed: null,
+				route: null
+			});
+		});
+	});
+
 	it("takes a silent record over a filed CDR the plan can't fly", () => {
 		const f = flight(undefined, ruledOut);
 		const coded: Cdr = {
