@@ -264,34 +264,36 @@ describe('settling a flight with ADRs', () => {
 		expect(outcome(pair)).toMatchObject({
 			issue: 'reroute',
 			filed: null,
-			route: { id: 'TST01', source: 'adr', text: 'TSTP1 TSTB TSTY', label: 'TST01' },
-			askRoute: null
+			route: { id: 'TST01', source: 'adr', text: 'TSTP1 TSTB TSTY', label: 'TST01' }
 		});
 	});
 
 	it('gives the conventional record when the plan rules RNAV 1 out', () => {
 		expect(outcome(pair, undefined, ruledOut)).toMatchObject({
 			issue: 'reroute',
-			route: { id: 'TST02', text: 'TSTA TSTB TSTY' },
-			askRoute: null
+			route: { id: 'TST02', text: 'TSTA TSTB TSTY' }
 		});
 	});
 
-	it('gives the conventional record and asks about the RNAV one when unsure', () => {
+	it('gives the RNAV record, assumed, when the plan leaves RNAV 1 unsure', () => {
 		expect(outcome(pair, undefined, unsure)).toMatchObject({
 			issue: 'reroute',
-			route: { id: 'TST02' },
-			askRoute: { id: 'TST01' }
+			route: { id: 'TST01', assumed: true }
 		});
 	});
 
-	it('moves a flight off the conventional record only when RNAV 1 is shown', () => {
+	it('moves a flight off the conventional record unless the plan rules RNAV 1 out', () => {
 		expect(outcome(pair, 'TSTA TSTB TSTY')).toMatchObject({
 			issue: 'reroute',
 			filed: { id: 'TST02' },
 			route: { id: 'TST01' }
 		});
 		expect(outcome(pair, 'TSTA TSTB TSTY', unsure)).toMatchObject({
+			issue: 'reroute',
+			filed: { id: 'TST02' },
+			route: { id: 'TST01', assumed: true }
+		});
+		expect(outcome(pair, 'TSTA TSTB TSTY', ruledOut)).toMatchObject({
 			kind: 'valid',
 			reason: 'as-filed',
 			filed: { id: 'TST02' }
@@ -349,7 +351,6 @@ describe('settling a flight with ADRs', () => {
 				issue: 'reroute',
 				filed: null,
 				route: { id: 'TST02', source: 'adr', text: 'TSTA TSTB TSTY', label: 'TST02' },
-				askRoute: null,
 				note: null
 			});
 		});

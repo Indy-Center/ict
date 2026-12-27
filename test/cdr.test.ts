@@ -161,8 +161,7 @@ describe('settling a flight with CDRs', () => {
 		});
 		expect(outcome([cdr('SMPAAAA1')], { route: 'SMPXX' })).toMatchObject({
 			issue: 'reroute',
-			route: { id: 'A' },
-			askRoute: null
+			route: { id: 'A' }
 		});
 	});
 

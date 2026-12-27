@@ -122,7 +122,6 @@ export function applyOverrides(
 					issue: 'reroute',
 					filed,
 					route,
-					askRoute: null,
 					note: null
 				}
 			});

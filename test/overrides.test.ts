@@ -41,7 +41,6 @@ const flagged = (callsign: string, issue: 'reroute' | 'coordinate'): WatchedFlig
 		issue,
 		filed: cdr,
 		route: best,
-		askRoute: null,
 		note: issue === 'reroute' ? 'An invented note.' : null
 	}
 });
@@ -107,7 +106,6 @@ describe('applyOverrides', () => {
 				issue: 'reroute',
 				filed: cdr,
 				route: best,
-				askRoute: null,
 				note: null
 			}
 		});

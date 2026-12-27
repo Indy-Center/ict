@@ -69,16 +69,23 @@ describe('judge', () => {
 		expect(judge(filed('SDRW', `PBN/B2${code}`), arrival)).toEqual(SHOWN);
 	});
 
-	it('reads NAV/RNV without PBN/, each phase by itself', () => {
-		expect(judge(filed('SDRW', 'NAV/RNVD1'), departure)).toEqual(SHOWN);
+	it('takes no level from NAV/RNV: only PBN/ proves RNAV 1', () => {
+		// A planner's default line, on a plan whose PBN/ codes leave RNAV 1 out.
+		const defaulted = filed('SWHYDFIR', 'PBN/A1B5L1 NAV/RNVD1E2A1');
+		expect(judge(defaulted, departure)).toEqual(NOT_RNAV1);
+		expect(judge(defaulted, arrival)).toEqual(NOT_RNAV1);
+		expect(judge(filed('SDRW', 'NAV/RNVD1A1'), departure)).toEqual(UNSURE);
+	});
+
+	it('reads a decline in NAV/RNV, each phase by itself', () => {
 		const split = filed('SDRW', 'PBN/D1 NAV/RNVD1E2A0 DOF/261224');
 		expect(judge(split, departure)).toEqual(SHOWN);
 		expect(judge(split, arrival)).toEqual(DECLINED);
 	});
 
 	it('finds RNV among the other NAV/ entries, and not in the next field', () => {
-		expect(judge(filed('SDRW', 'NAV/SMPX RNVD1A1 DOF/261224'), arrival)).toEqual(SHOWN);
-		expect(judge(filed('SDRW', 'NAV/SMPX RMK/TEST RNVD1'), departure)).toEqual(UNSURE);
+		expect(judge(filed('SDRW', 'PBN/D1 NAV/SMPX RNVD1A0 DOF/261224'), arrival)).toEqual(DECLINED);
+		expect(judge(filed('SDRW', 'PBN/D1 NAV/SMPX RMK/TEST RNVD0'), departure)).toEqual(SHOWN);
 	});
 
 	it('lets a decline win over a PBN/ code, and over G alone', () => {
@@ -95,9 +102,9 @@ describe('judge', () => {
 		expect(judge(filed('SDGRW', 'PBN/B2 NAV/RNVD2'), departure)).toEqual(NOT_RNAV1);
 	});
 
-	it('is unsure when NAV/RNV answers for another phase or a wider level', () => {
-		expect(judge(filed('SDRW', 'NAV/RNVA1'), departure)).toEqual(UNSURE);
-		expect(judge(filed('SDRW', 'NAV/RNVD2'), departure)).toEqual(UNSURE);
+	it('is not declined by a 0 for another phase', () => {
+		expect(judge(filed('SDRW', 'NAV/RNVA0'), departure)).toEqual(UNSURE);
+		expect(judge(filed('SDRW', 'PBN/D1 NAV/RNVA0'), departure)).toEqual(SHOWN);
 	});
 
 	it('is unsure of G without R, in Item 10 or as the FAA suffix, and only /G', () => {
@@ -151,19 +158,24 @@ describe('judge', () => {
 
 		it('meets a level with the same or a finer one', () => {
 			const rule = invented({ qualifications: [rnv('E', 2)] });
-			expect(judge(filed('R', 'NAV/RNVE2'), rule)).toEqual(SHOWN);
-			expect(judge(filed('R', 'NAV/RNVE1'), rule)).toEqual(SHOWN);
-			expect(judge(filed('R', 'NAV/RNVE99'), rule)).toEqual(UNSURE);
+			// RNAV 2 by a C code, RNAV 1 by a D code; C3, DME/DME only, is neither.
+			expect(judge(filed('R', 'PBN/C2'), rule)).toEqual(SHOWN);
+			expect(judge(filed('R', 'PBN/D1'), rule)).toEqual(SHOWN);
+			expect(judge(filed('R', 'PBN/C3'), rule)).toEqual(NOT_RNAV1);
+			expect(judge(filed('R', 'NAV/RNVE2'), rule)).toEqual(UNSURE);
+			expect(judge(filed('R', 'PBN/C2'), invented({ qualifications: [rnv('E', 1)] }))).toEqual(
+				NOT_RNAV1
+			);
 		});
 
 		it('joins qualifications by all or any', () => {
 			const qualifications = [rnv('D', 1), rnv('A', 1)];
 			const all = invented({ qualifications });
 			const any = invented({ qualifications, qualificationJoin: 'any' });
-			const departureOnly = filed('R', 'NAV/RNVD1A0');
+			const departureOnly = filed('R', 'PBN/D1 NAV/RNVD1A0');
 			expect(judge(departureOnly, all)).toEqual(DECLINED);
 			expect(judge(departureOnly, any)).toEqual(SHOWN);
-			expect(judge(filed('R', 'NAV/RNVD0A0'), any)).toEqual(DECLINED);
+			expect(judge(filed('R', 'PBN/D1 NAV/RNVD0A0'), any)).toEqual(DECLINED);
 		});
 	});
 });

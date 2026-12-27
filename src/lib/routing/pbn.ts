@@ -17,8 +17,12 @@
  *     specification letter and a sensor digit. What matters here:
  *       D1 D2 D4   RNAV 1 (D3, DME/DME only, isn't accepted by the FAA)
  *       O1 O2      RNP 1, which covers RNAV 1
- *     PBN codes don't say departure or arrival: an RNAV 1 code covers both.
- *   - `remarks` may also hold `NAV/RNVD1A1`: the RNAV level for each phase, 0 to decline it.
+ *       C1 C2 C4   RNAV 2, for a criteria that asks no more
+ *     PBN codes don't say departure or arrival: a code covers every phase.
+ *   - `remarks` may also hold `NAV/RNVD1E2A1`: the RNAV level for each phase, 0 to decline it.
+ *     Only the 0 is read. A level there proves nothing (the user, 2026-12-26; ict 0026):
+ *     SimBrief writes `NAV/RNVD1E2A1` into plans whose pilot never set it, so a 747 with
+ *     `PBN/A1B5L1` was shown as RNAV 1 on that line alone. PBN/ is the only proof.
  */
 
 /**
@@ -116,6 +120,8 @@ const VALID_PBN = new Set([
 ]);
 
 const RNAV1 = ['D1', 'D2', 'D4', 'O1', 'O2'];
+/** RNAV 2. C3, DME/DME only, is left out as D3 is. */
+const RNAV2 = ['C1', 'C2', 'C4'];
 
 /** PBN codes from remarks: `… PBN/A1B1C1D1 DOF/…` gives `["A1", "B1", "C1", "D1"]`. */
 export function parsePbnCodes(remarks: string | null | undefined): string[] {
@@ -147,7 +153,7 @@ export function faaSuffix(aircraftFaa: string | null | undefined): string {
 
 /**
  * The levels Item 18's NAV/RNV states, by phase: `NAV/RNVD1E2A0` gives D 1, E 2 and A 0. A 0
- * declines RNAV for the phase.
+ * declines RNAV for the phase, and is the only level `judge` uses.
  */
 function statedLevels(remarks: string | null | undefined): Map<string, number> {
 	const text = (remarks ?? '').toUpperCase();
@@ -162,8 +168,7 @@ function statedLevels(remarks: string | null | undefined): Map<string, number> {
  * What a plan says about one criteria (ict 0016):
  * - `shown`: the plan proves it.
  * - `ruled-out`: the pilot declined it, or filed properly and it isn't there; `reason` says which.
- * - `unsure`: neither. The pilot may fly what they filed, but is asked before being given a
- *   route that needs it.
+ * - `unsure`: neither. `settle` takes the plan to have it, and marks the route `assumed`.
  */
 export type NavState = 'shown' | 'ruled-out' | 'unsure';
 
@@ -192,12 +197,15 @@ export function judge(
 	const pbnCodes = parsePbnCodes(plan.remarks);
 	const accepted = options.acceptDmeDmeOnly ? [...RNAV1, 'D3', 'O3'] : RNAV1;
 	const rnav1 = accepted.some((code) => pbnCodes.includes(code));
+	const rnav2 = RNAV2.some((code) => pbnCodes.includes(code));
+	// That a PBN/ code gives a level, in every phase, is ICT's own step (ict 0017).
+	const pbnLevel = rnav1 ? 1 : rnav2 ? 2 : null;
 	const stated = statedLevels(plan.remarks);
 	/** The plan's level where a qualification asks for one, null when it doesn't say. */
 	const levels = qualifications.map(({ navClass, phase }) => {
 		if (navClass !== 'RNV') return null;
-		// That a PBN/ code for RNAV 1 gives level 1 is ICT's own step (ict 0017).
-		return stated.get(phase) ?? (rnav1 && 'DA'.includes(phase) ? 1 : null);
+		// NAV/RNV can decline a phase and prove nothing: only PBN/ gives a level (ict 0026).
+		return stated.get(phase) === 0 ? 0 : pbnLevel;
 	});
 	const joined = (test: (level: number | null, i: number) => boolean) =>
 		criteria.qualificationJoin === 'any' ? levels.some(test) : levels.every(test);
@@ -214,8 +222,6 @@ export function judge(
 		return gnss ? unsure : ruledOut('no RNAV equipment filed');
 	}
 	if (qualified) return shown;
-	if (pbnCodes.length > 0 && (!rnav1 || levels.includes(null))) {
-		return ruledOut("PBN/ codes don't include RNAV 1");
-	}
-	return unsure;
+	// Filed properly, and it isn't there. With no PBN/ at all, the plan doesn't say.
+	return pbnCodes.length > 0 ? ruledOut("PBN/ codes don't include RNAV 1") : unsure;
 }

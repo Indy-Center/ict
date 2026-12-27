@@ -58,12 +58,12 @@ export function otherRoutes(
 			notes.push(`Update the requested altitude: ${formatAltitude(altitudes.lower)} or above.`);
 		}
 		if (candidate.needsCoordination) notes.push('Coordinate with traffic management.');
-		if (state === 'unsure') notes.push('Only if the pilot confirms RNAV 1.');
 		others.push({
 			id: candidate.id,
 			source: candidate.source,
 			text,
 			label: candidate.label,
+			...(state === 'unsure' ? { assumed: true as const } : {}),
 			notes
 		});
 	}

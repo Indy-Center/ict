@@ -56,7 +56,6 @@ const flagged = {
 		issue: 'reroute',
 		filed: null,
 		route: { id: 'T', source: 'adar', text: 'SMPAA SMPAB', label: null },
-		askRoute: { id: 'R', source: 'adar', text: 'SMPRA SMPRR1', label: null },
 		note: null
 	},
 	navBasis: { departure: 'unsure', arrival: 'unsure', pointToPoint: 'shown' }
@@ -104,29 +103,22 @@ describe('route page', () => {
 		expect(terms('TST1')).toEqual(['Filed', 'Flight', 'Navigation']);
 	});
 
-	it('swaps in the RNAV route once the pilot confirms RNAV', async () => {
-		show({ scope: { kind: 'all', staffed: [] }, flights: [flagged] });
-		const confirm = screen.getByRole('button', { name: 'Pilot confirms RNAV 1' });
-		expect(confirm).toHaveAttribute('aria-pressed', 'false');
-		await fireEvent.click(confirm);
-		expect(confirm).toHaveAttribute('aria-pressed', 'true');
-		expect(screen.getByText('SMPRA SMPRR1', { selector: 'p a' })).toBeInTheDocument();
-		expect(screen.getByText('RNAV 1 route')).toBeInTheDocument();
-		// The row's one line follows it.
+	it('marks a route that needs RNAV 1 the plan only lets us assume, and asks nothing', () => {
+		const assumed = { id: 'R', source: 'adar', text: 'SMPRA SMPRR1', label: null, assumed: true };
+		const other = { ...flagged, callsign: 'TST8' };
+		show({
+			scope: { kind: 'all', staffed: [] },
+			flights: [settledAs({ route: assumed }), other]
+		});
+		const line = (callsign: string) =>
+			within(screen.getByText(callsign).closest('details')!.querySelector('summary')!);
+		expect(line('TST9').getByText('RNAV 1 assumed')).toBeInTheDocument();
 		expect(screen.getByText('Amend route to SMPRA SMPRR1')).toBeInTheDocument();
+		// Not on a route that doesn't need it, whatever the plan shows.
+		expect(line('TST8').queryByText('RNAV 1 assumed')).not.toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: /Pilot confirms/ })).not.toBeInTheDocument();
+		expect(screen.queryByText(/if the pilot confirms|if RNAV 1/)).not.toBeInTheDocument();
 		expect(screen.getByRole('slider', { name: /Sound/ })).toHaveValue('60');
-	});
-
-	it('asks again once the same callsign has another route filed', async () => {
-		const scope = { kind: 'all', staffed: [] };
-		const page = show({ scope, flights: [flagged] });
-		await fireEvent.click(screen.getByRole('button', { name: 'Pilot confirms RNAV 1' }));
-		await page.rerender(propsFor({ scope, flights: [{ ...flagged, filedRoute: 'SMPYY' }] }));
-		expect(screen.getByRole('button', { name: 'Pilot confirms RNAV 1' })).toHaveAttribute(
-			'aria-pressed',
-			'false'
-		);
-		expect(screen.getByText('Amend route to SMPAA SMPAB')).toBeInTheDocument();
 	});
 
 	const besideRow = (callsign: string) => {
@@ -139,7 +131,6 @@ describe('route page', () => {
 	it('puts the route beside a closed row, for the route it asks for', async () => {
 		show({ scope: { kind: 'all', staffed: [] }, flights: [flagged] });
 		expect(names(besideRow('TST9'))).toEqual(["Copy TST9's new route"]);
-		// It copies what the row asks for: the conventional route, until RNAV is confirmed.
 		const copied = vi.fn().mockResolvedValue(undefined);
 		Object.assign(navigator, { clipboard: { writeText: copied } });
 		await fireEvent.click(besideRow('TST9')[0]);
@@ -208,24 +199,9 @@ describe('route page', () => {
 		expect([...item.querySelectorAll('button')].filter((b) => !b.closest('details'))).toEqual([]);
 	});
 
-	it('asks nothing when the plan settles the route', () => {
-		show({ scope: { kind: 'all', staffed: [] }, flights: [settledAs({ askRoute: null })] });
-		expect(screen.getByText('Amend route to SMPAA SMPAB')).toBeInTheDocument();
-		expect(screen.queryByRole('button', { name: /Pilot confirms/ })).not.toBeInTheDocument();
-		expect(screen.queryByText(/Only if the pilot confirms/)).not.toBeInTheDocument();
-	});
-
-	it('marks the only route as one to give if the pilot confirms RNAV 1', () => {
-		show({ scope: { kind: 'all', staffed: [] }, flights: [settledAs({ route: null })] });
-		expect(screen.getByText('Amend route to SMPRA SMPRR1 (if RNAV 1)')).toBeInTheDocument();
-		expect(screen.getByText('RNAV 1 route')).toBeInTheDocument();
-		expect(screen.getByText('Only if the pilot confirms RNAV 1.')).toBeInTheDocument();
-		expect(screen.queryByRole('button', { name: /Pilot confirms/ })).not.toBeInTheDocument();
-	});
-
 	it('says above the route to amend to why the filed route was ruled out', () => {
 		const note = 'Filed a route needing RNAV 1, but the plan shows an invented reason.';
-		show({ scope: { kind: 'all', staffed: [] }, flights: [settledAs({ askRoute: null, note })] });
+		show({ scope: { kind: 'all', staffed: [] }, flights: [settledAs({ note })] });
 		const above = screen.getByText(note).compareDocumentPosition(screen.getByText('Remarks'));
 		expect(above & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 	});
@@ -234,7 +210,6 @@ describe('route page', () => {
 		settledAs({
 			issue: 'coordinate',
 			filed: { id: 'SMPINDO2', source: 'cdr', text: 'SMPFC SMPFD', label: 'SMPINDO2' },
-			askRoute: null,
 			...extra
 		});
 
@@ -279,7 +254,8 @@ describe('route page', () => {
 		show({ scope: { kind: 'all', staffed: [] }, flights });
 		const navigation = (callsign: string) =>
 			screen.getByText(callsign).closest('details')!.querySelector('dl > div:last-child dd');
-		expect(navigation('TST9')).toHaveTextContent('RNAV 1 if the pilot confirms');
+		// Neither shown nor ruled out: taken as RNAV 1, and marked.
+		expect(navigation('TST9')).toHaveTextContent(/^RNAV 1 Assumed$/);
 		expect(navigation('TST8')).toHaveTextContent('RNAV 1 on departure, Point-to-point on arrival');
 		expect(navigation('TST7')).toHaveTextContent(/^RNAV 1$/);
 		expect(navigation('TST6')).toHaveTextContent(/^Point-to-point$/);
@@ -633,8 +609,8 @@ describe('route page', () => {
 		const first = adr('SMPADR1', 'SMPDPA1 SMPKC SMPYY');
 		const second = adr('SMPADR2', 'SMPDPB2 SMPKC SMPYY');
 		const third = adr('SMPADR3', 'SMPDPC3 SMPKC SMPYY');
-		const given = settledAs({ route: first, askRoute: null });
-		const choice = settledAs({ route: first, alternatives: [second, third], askRoute: null });
+		const given = settledAs({ route: first });
+		const choice = settledAs({ route: first, alternatives: [second, third] });
 		const watching = (...flights: object[]) => ({ scope: all, flights });
 
 		const item = () => screen.getByText('TST9').closest('li')!;
@@ -735,9 +711,7 @@ describe('route page', () => {
 		it('ignores a pick that is no longer an option', async () => {
 			const page = show(watching(choice));
 			await fireEvent.click(option(second.text));
-			await page.rerender(
-				propsFor(watching(settledAs({ route: first, alternatives: [third], askRoute: null })))
-			);
+			await page.rerender(propsFor(watching(settledAs({ route: first, alternatives: [third] }))));
 			await tick();
 			expect(options()).toHaveLength(2);
 			expect(option(first.text)).toBeChecked();
@@ -754,26 +728,12 @@ describe('route page', () => {
 			await fireEvent.click(validPanel.getByRole('switch', keep));
 			await expectGiven(second);
 		});
-
-		it('never lists the route to ask the pilot about, and puts it in place of the options', async () => {
-			const askRoute = adr('SMPADR4', 'SMPDPD4 SMPKC SMPYY');
-			show(watching(settledAs({ route: first, alternatives: [second], askRoute })));
-			expect(options()).toHaveLength(2);
-			expect(inRow().queryByRole('radio', { name: askRoute.text })).not.toBeInTheDocument();
-			await fireEvent.click(option(second.text));
-			const confirm = screen.getByRole('button', { name: 'Pilot confirms RNAV 1' });
-			await fireEvent.click(confirm);
-			expect(options()).toEqual([]);
-			await expectGiven(askRoute);
-			await fireEvent.click(confirm);
-			await expectGiven(second);
-		});
 	});
 
 	describe("the controller's controls", () => {
 		const all = { kind: 'all', staffed: [] };
 		const filed = { id: 'SMPINDO2', source: 'cdr', text: 'SMPFC SMPFD', label: 'SMPINDO2' };
-		const coordinate = settledAs({ issue: 'coordinate', filed, askRoute: null });
+		const coordinate = settledAs({ issue: 'coordinate', filed });
 		const onCdr = (route: object | null = flagged.settlement.route) => ({
 			...flagged,
 			callsign: 'TST2',

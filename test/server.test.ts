@@ -395,14 +395,14 @@ describe('watch', () => {
 		const gps = { aircraft: 'B738/M-SDGW/LB1', remarks: '/V/' };
 		expect(await listed('unsure', { ...gps, route: 'SMPXX' })).toMatchObject({
 			settlement: {
-				route: { id: 'SAMPLE-IND-ORD-2', text: 'SMPAA SMPAC SMPAD SMPAC2' },
-				askRoute: { id: 'SAMPLE-IND-ORD-1', text: 'SMPAA SMPAB SMPAR1' },
+				// Neither shown nor ruled out, so the RNAV route, marked as assumed.
+				route: { id: 'SAMPLE-IND-ORD-1', text: 'SMPAA SMPAB SMPAR1', assumed: true },
 				note: null
 			},
 			navBasis: { departure: 'unsure', arrival: 'unsure' }
 		});
-		expect(await listed('phases', { remarks: 'NAV/RNVD1A0' })).toMatchObject({
-			settlement: { route: { id: 'SAMPLE-IND-ORD-2' }, askRoute: null, note: expect.any(String) },
+		expect(await listed('phases', { remarks: 'PBN/D1 NAV/RNVD1A0' })).toMatchObject({
+			settlement: { route: { id: 'SAMPLE-IND-ORD-2' }, note: expect.any(String) },
 			navBasis: { departure: 'shown', arrival: 'ruled-out' }
 		});
 	});
@@ -697,9 +697,9 @@ describe('watch', () => {
 		});
 
 	it('judges a flight by the served criteria, for the route and for the RNAV basis', async () => {
-		const level2 = { route: 'SMPCA', aircraft: 'B738/M-SDZ/LB1', remarks: 'NAV/RNVD2A2' };
+		const level2 = { route: 'SMPCA', aircraft: 'B738/M-SDZ/LB1', remarks: 'PBN/C2' };
 		expect(await judgedBy(servedArrival, level2)).toMatchObject({
-			settlement: { issue: 'reroute', route: { id: 'SMP-RNAV' }, askRoute: null },
+			settlement: { issue: 'reroute', route: { id: 'SMP-RNAV' } },
 			// The departure isn't served, so the default's level 1 still decides it.
 			navBasis: { departure: 'ruled-out', arrival: 'shown' }
 		});
@@ -733,20 +733,20 @@ describe('watch', () => {
 			['DEMO10', false],
 			['DEMO9', true]
 		]);
-		const rows = flights.map(({ callsign, settlement: { route, askRoute, note } }) => [
+		const rows = flights.map(({ callsign, settlement: { route, note } }) => [
 			callsign,
-			{ route: !!route, ask: !!askRoute, note: !!note }
+			{ route: !!route, assumed: !!route?.assumed, note: !!note }
 		]);
 		expect(Object.fromEntries(rows)).toEqual({
-			DEMO1: { route: true, ask: false, note: false },
-			DEMO10: { route: false, ask: false, note: false },
-			DEMO12: { route: true, ask: false, note: false },
-			DEMO13: { route: true, ask: false, note: false },
-			DEMO9: { route: true, ask: false, note: false },
-			DEMO2: { route: true, ask: true, note: false },
-			DEMO3: { route: false, ask: true, note: false },
-			DEMO4: { route: true, ask: false, note: false },
-			DEMO6: { route: true, ask: false, note: true }
+			DEMO1: { route: true, assumed: false, note: false },
+			DEMO10: { route: false, assumed: false, note: false },
+			DEMO12: { route: true, assumed: false, note: false },
+			DEMO13: { route: true, assumed: false, note: false },
+			DEMO9: { route: true, assumed: false, note: false },
+			DEMO2: { route: true, assumed: true, note: false },
+			DEMO3: { route: true, assumed: true, note: false },
+			DEMO4: { route: true, assumed: false, note: false },
+			DEMO6: { route: true, assumed: false, note: true }
 		});
 		// The ADRs: one to give, a pair to pick from, a silent one, and none that matched.
 		const onAdr = flights.filter((f) => f.settlement.route?.source === 'adr');

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { EmptyState, Switch } from '@indy-center/centerline-svelte';
+	import { EmptyState, Spinner, Switch } from '@indy-center/centerline-svelte';
 	import type { RouteMapData } from '$lib/routing/path';
 
 	/*
@@ -75,7 +75,7 @@
 	<EmptyState size="inline">No route to draw.</EmptyState>
 {:else}
 	{#await loading}
-		<EmptyState size="inline">Loading the map…</EmptyState>
+		<Spinner label="Loading the map" />
 	{:then map}
 		{@const lines = showLines ? map.lines : []}
 		{@const all = [

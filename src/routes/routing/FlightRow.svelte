@@ -4,7 +4,8 @@
 		Chip,
 		CopyButton,
 		DescriptionList,
-		Disclosure
+		Disclosure,
+		Link
 	} from '@indy-center/centerline-svelte';
 	import type { Snippet } from 'svelte';
 	import { formatAltitude } from '$lib/routing/flight';
@@ -24,7 +25,6 @@
 		status,
 		named = null,
 		amend = null,
-		routeNote,
 		tags = [],
 		line,
 		copyable = false,
@@ -51,8 +51,6 @@
 		named?: SettledRoute | null;
 		/** The route to give: the only one the rows show, with its strip remark. */
 		amend?: SettledRoute | null;
-		/** A few words after the route, such as "RNAV 1 route". */
-		routeNote?: string;
 		/** Words about the flight that aren't a route, each a badge: "No adapted route". */
 		tags?: string[];
 		/** What the closed row says after its chips. */
@@ -98,32 +96,37 @@
 	const chip = $derived(named ?? amend);
 	const given = $derived(amend ? remark(flight, amend.text) : null);
 
-	/** The best navigation the plan shows, by phase where the two differ. */
+	/** The best navigation the plan allows, by phase where the two differ. */
 	const navigation = $derived.by(() => {
 		const { departure, arrival, pointToPoint } = flight.navBasis;
 		const spec = {
 			shown: 'RNAV 1',
-			unsure: 'RNAV 1 if the pilot confirms',
+			// Neither shown nor ruled out: taken as RNAV 1, and marked (the user, 2026-12-26).
+			unsure: 'RNAV 1',
 			'ruled-out': pointToPoint === 'shown' ? 'Point-to-point' : 'Conventional'
 		};
-		if (departure === arrival) return spec[departure];
+		if (spec[departure] === spec[arrival]) return spec[departure];
 		return `${spec[departure]} on departure, ${spec[arrival]} on arrival`;
 	});
+	const navigationAssumed = $derived(
+		flight.navBasis.departure === 'unsure' || flight.navBasis.arrival === 'unsure'
+	);
+	/** The route on the line needs RNAV 1 the plan only lets us assume. */
+	const routeAssumed = $derived((amend ?? named)?.assumed === true);
 </script>
 
 <!-- A route's text, opening the whole route in SkyVector (the user, 2026-12-26). -->
 {#snippet onSkyVector(text: string)}
-	<a
+	<Link
 		href="https://skyvector.com/?fpl={encodeURIComponent(
 			`${flight.departure} ${text} ${flight.arrival}`
 		)}"
 		target="_blank"
 		rel="noopener"
 		title="Open in SkyVector"
-		class="decoration-muted-foreground underline decoration-dotted underline-offset-4 hover:decoration-solid"
 	>
 		{text}
-	</a>
+	</Link>
 {/snippet}
 
 <li class="flex items-start gap-2 px-4">
@@ -142,6 +145,7 @@
 					<Badge variant={STATUS[status].variant} size="sm">{STATUS[status].text}</Badge>
 				{/if}
 				{#if chip}<Chip>{SOURCE[chip.source]} {chip.label ?? chip.id}</Chip>{/if}
+				{#if routeAssumed}<Badge variant="gray" size="sm" pill>RNAV 1 assumed</Badge>{/if}
 				{#each tags as tag (tag)}
 					<Badge variant="gray" size="sm" pill>{tag}</Badge>
 				{/each}
@@ -159,7 +163,6 @@
 							<p class="min-w-0 flex-1 font-mono font-semibold break-words">
 								{@render onSkyVector(amend.text)}
 							</p>
-							{#if routeNote}<span class="text-muted-foreground shrink-0">{routeNote}</span>{/if}
 							<CopyButton text={amend.text} label="{flight.callsign}'s new route" />
 						</dd>
 					</div>
@@ -197,7 +200,10 @@
 				</div>
 				<div>
 					<dt>Navigation</dt>
-					<dd>{navigation}</dd>
+					<dd class="flex flex-wrap items-center gap-2">
+						{navigation}
+						{#if navigationAssumed}<Badge variant="gray" size="sm" pill>Assumed</Badge>{/if}
+					</dd>
 				</div>
 			</DescriptionList>
 			{@render children?.()}
@@ -208,7 +214,12 @@
 						{#each others as other (other.source + other.id + other.text)}
 							<li class="flex items-center gap-3 py-2">
 								<div class="min-w-0 flex-1 space-y-1">
-									<Chip>{SOURCE[other.source]} {other.label ?? other.id}</Chip>
+									<div class="flex flex-wrap items-center gap-2">
+										<Chip>{SOURCE[other.source]} {other.label ?? other.id}</Chip>
+										{#if other.assumed}
+											<Badge variant="gray" size="sm" pill>RNAV 1 assumed</Badge>
+										{/if}
+									</div>
 									<p class="font-mono break-words">{@render onSkyVector(other.text)}</p>
 									{#each other.notes as note (note)}
 										<p class="text-muted-foreground text-sm">{note}</p>

@@ -9,6 +9,8 @@ export type SettledRoute = {
 	/** As a controller types it. */
 	text: string;
 	label: string | null;
+	/** The plan doesn't show the RNAV 1 the route needs, or rule it out: it's assumed. */
+	assumed?: true;
 };
 
 /** What to do about one flight: nothing, and why; or an issue, with the route to give. */
@@ -25,12 +27,10 @@ export type Settlement =
 			kind: 'issue';
 			issue: 'reroute' | 'coordinate';
 			filed: SettledRoute | null;
-			/** The route to give without asking the pilot anything. */
+			/** The route to give. */
 			route: SettledRoute | null;
 			/** On a reroute, others as good as `route`, for the controller to pick from; absent if none. */
 			alternatives?: SettledRoute[];
-			/** A better route, or the only one, to give once the pilot confirms they can fly it. */
-			askRoute: SettledRoute | null;
 			/** Why the filed route was ruled out. */
 			note: string | null;
 	  };
@@ -44,9 +44,10 @@ type Judged = {
 
 /**
  * The rules, and the only place they live (ict 0014, 0016, 0018): the filed route is looked at
- * first and stands unless the plan rules it out or shows a better one, a tie settled only by the
- * rank's last number being no better; a route the plan leaves unsure is never given without
- * asking the pilot.
+ * first and stands unless the plan rules it out or allows a better one, a tie settled only by the
+ * rank's last number being no better. A plan that neither shows RNAV 1 nor rules it out is taken
+ * to have it, and the route is marked `assumed` (the user, 2026-12-26; before, the pilot was
+ * asked).
  */
 export function settle(
 	flight: Flight,
@@ -54,11 +55,12 @@ export function settle(
 	criteria: NavCriteria[]
 ): Settlement {
 	const path = routeTokens(flight.filedRoute, flight.departure, flight.arrival);
-	const toRoute = ({ candidate: { id, source, label, amendTo } }: Judged): SettledRoute => ({
-		id,
-		source,
-		text: amendTo(path),
-		label
+	const toRoute = ({ candidate, state }: Judged): SettledRoute => ({
+		id: candidate.id,
+		source: candidate.source,
+		text: candidate.amendTo(path),
+		label: candidate.label,
+		...(state === 'unsure' ? { assumed: true } : {})
 	});
 	const describe = (from: Judged | undefined) => (from ? toRoute(from) : null);
 
@@ -73,35 +75,28 @@ export function settle(
 	const filedAs = judged.filter(({ candidate }) => candidate.filedBy(path));
 	const filed = filedAs.find(({ state }) => state !== 'ruled-out') ?? filedAs[0];
 	const assignable = judged.filter(({ candidate }) => candidate.assignable);
-	const bestShown = assignable.find(({ state }) => state === 'shown');
-	const bestPossible = assignable.find(({ state }) => state !== 'ruled-out');
-	const route = describe(bestShown);
+	// The best the plan doesn't rule out: what it leaves unsure is assumed.
+	const best = assignable.find(({ state }) => state !== 'ruled-out');
+	const route = describe(best);
 	const others = assignable.filter(
 		(other) =>
-			bestShown &&
-			other !== bestShown &&
-			other.state === bestShown.state &&
-			arePeers(other.candidate, bestShown.candidate)
+			best &&
+			other !== best &&
+			other.state !== 'ruled-out' &&
+			arePeers(other.candidate, best.candidate)
 	);
 	const alternatives = others.length > 0 ? { alternatives: others.map(toRoute) } : {};
 
 	if (filed && filed.state !== 'ruled-out') {
 		const { needsCoordination, assignable: givable } = filed.candidate;
 		if (needsCoordination) {
-			return {
-				kind: 'issue',
-				issue: 'coordinate',
-				filed: describe(filed),
-				route,
-				askRoute: null,
-				note: null
-			};
+			return { kind: 'issue', issue: 'coordinate', filed: describe(filed), route, note: null };
 		}
 		if (
 			givable &&
-			bestShown &&
-			judged.indexOf(bestShown) < judged.indexOf(filed) &&
-			!arePeers(bestShown.candidate, filed.candidate)
+			best &&
+			judged.indexOf(best) < judged.indexOf(filed) &&
+			!arePeers(best.candidate, filed.candidate)
 		) {
 			return {
 				kind: 'issue',
@@ -109,7 +104,6 @@ export function settle(
 				filed: describe(filed),
 				route,
 				...alternatives,
-				askRoute: null,
 				note: null
 			};
 		}
@@ -122,17 +116,15 @@ export function settle(
 	}
 
 	// Nothing to give: leave the flight alone.
-	if (!bestPossible) {
+	if (!best) {
 		return { kind: 'valid', reason: 'no-route', filed: describe(filed), route: null };
 	}
-	const possible = describe(bestPossible);
 	return {
 		kind: 'issue',
 		issue: 'reroute',
 		filed: describe(filed),
 		route,
 		...alternatives,
-		askRoute: possible?.text === route?.text ? null : possible,
 		note: filed ? ruledOutNote(filed) : null
 	};
 }

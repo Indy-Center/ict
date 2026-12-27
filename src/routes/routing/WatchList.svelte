@@ -42,30 +42,18 @@
 	type Flight = AttentionFlight;
 
 	/**
-	 * Flights whose pilot has confirmed RNAV, so their RNAV route shows. By `flightKey()`, so a
-	 * refiled route, or a new flight under the callsign, is asked again (ict 0016).
-	 */
-	let confirmedRnav = $state<Record<string, boolean>>({});
-
-	/**
 	 * Which rows are open, by callsign. Kept here, not passed in, so the 15-second refresh
 	 * leaves an open row open.
 	 */
 	let openRows = $state<Record<string, boolean>>({});
 
-	/**
-	 * The route a row is asking for: the one to ask the pilot about, once they've confirmed they
-	 * can fly it or when there's no other, otherwise the one that needs no asking, or the
-	 * controller's pick among those as good.
-	 */
+	/** The route a row is asking for: the one to give, or the controller's pick among those as good. */
 	function rerouteTo(flight: Flight) {
-		const { route, askRoute } = flight.settlement;
-		const asked =
-			askRoute !== null && (confirmedRnav[flightKey(flight)] === true || route === null);
-		if (asked) return { ...askRoute, asked };
 		// A pick that's no longer an option is ignored.
-		const picked = optionsFor(flight).find(({ id }) => id === picks[flightKey(flight)]) ?? route;
-		return picked && { ...picked, asked };
+		return (
+			optionsFor(flight).find(({ id }) => id === picks[flightKey(flight)]) ??
+			flight.settlement.route
+		);
 	}
 
 	/** The routes to pick from, best first; none when there's only the one to give. */
@@ -158,17 +146,14 @@
 					</FlightRow>
 				{:else}
 					{@const target = rerouteTo(flight)}
-					{@const { route, askRoute, note } = flight.settlement}
+					{@const { note } = flight.settlement}
 					{@const options = optionsFor(flight)}
 					{@const pick = pickOf(flight)}
 					<FlightRow
 						{flight}
 						status="reroute"
 						amend={target}
-						routeNote={target?.asked ? 'RNAV 1 route' : undefined}
-						line={target
-							? `Amend route to ${target.text}${route ? '' : ' (if RNAV 1)'}`
-							: undefined}
+						line={target ? `Amend route to ${target.text}` : undefined}
 						copyClosed
 						bind:open={
 							() => openRows[flight.callsign] ?? openAll,
@@ -177,8 +162,7 @@
 					>
 						{#snippet before()}
 							{#if note}<p class="text-sm">{note}</p>{/if}
-							<!-- They choose between the routes to give, so not while the asked one is shown. -->
-							{#if target && !target.asked && options.length > 0}
+							{#if target && options.length > 0}
 								<Fieldset legend="Pick the departure for the runway in use" class="min-w-0">
 									<!-- Mono from here: Radio's own class is for layout only. -->
 									<div class="font-mono">
@@ -194,19 +178,6 @@
 								</Fieldset>
 							{/if}
 						{/snippet}
-						<!-- Of the default criteria, a plan can only leave the RNAV 1 ones unsure. -->
-						{#if askRoute && route}
-							<Button
-								size="sm"
-								variant="secondary"
-								pressed={target?.asked}
-								onclick={() => (confirmedRnav[flightKey(flight)] = !target?.asked)}
-							>
-								Pilot confirms RNAV 1
-							</Button>
-						{:else if askRoute}
-							<p class="text-sm">Only if the pilot confirms RNAV 1.</p>
-						{/if}
 						<!-- A returned flight was accepted on its CDR, so it goes back to that. -->
 						{#if flight.returned}
 							<Button size="sm" variant="secondary" onclick={() => onchoose(flight, null)}>

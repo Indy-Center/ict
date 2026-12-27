@@ -24,7 +24,7 @@ const DEMO_FEED = {
 	pilots: [
 		// PBN/ shows RNAV 1: the RNAV route, outright.
 		{ callsign: 'DEMO1', groundspeed: 0, flight_plan: plan({}) },
-		// G but no R, and the only route needs RNAV 1: offered only if the pilot confirms.
+		// G but no R, and the only route needs RNAV 1: given, marked as assumed.
 		{
 			callsign: 'DEMO3',
 			groundspeed: 0,
@@ -114,7 +114,7 @@ const DEMO_FEED = {
 		}
 	],
 	prefiles: [
-		// G but no R in Item 10: the conventional route, and the RNAV one once the pilot confirms.
+		// G but no R in Item 10: the RNAV route over the conventional one, marked as assumed.
 		// Prefiled: its row is the same as a connected flight's.
 		{
 			callsign: 'DEMO2',

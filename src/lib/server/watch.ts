@@ -213,9 +213,7 @@ export async function watch(
 		const settlement = settle(flight, candidates, data.navCriteria);
 		// What the row gives already: the routes to give, on a flight that needs one.
 		const given =
-			settlement.kind === 'issue'
-				? [settlement.route, settlement.askRoute, ...(settlement.alternatives ?? [])]
-				: [];
+			settlement.kind === 'issue' ? [settlement.route, ...(settlement.alternatives ?? [])] : [];
 		const shown = [settlement.filed, ...given].flatMap((route) => route?.text ?? []);
 		const listed = {
 			...base,

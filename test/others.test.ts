@@ -152,11 +152,11 @@ describe('the other routes for a flight', () => {
 			expect(others(conventional, { routes }).map(({ id }) => id)).toEqual(['CONV']);
 		});
 
-		it('keeps an RNAV route the plan leaves unsure, to give once the pilot confirms', () => {
+		it('keeps an RNAV route the plan leaves unsure, marked as assumed', () => {
 			const unsure = flight({ aircraft: GPS_ONLY, remarks: '' });
-			expect(others(unsure, { routes }).map(({ id, notes }) => [id, notes])).toEqual([
-				['RNAV', ['Only if the pilot confirms RNAV 1.']],
-				['CONV', []]
+			expect(others(unsure, { routes }).map(({ id, assumed }) => [id, assumed])).toEqual([
+				['RNAV', true],
+				['CONV', undefined]
 			]);
 		});
 	});
