@@ -2,6 +2,7 @@ import { dev } from '$app/environment';
 import { fail, type RequestEvent } from '@sveltejs/kit';
 import { canReturn } from '$lib/routing/overrides';
 import { needsCoordination, type SettledRoute } from '$lib/routing/settle';
+import { isAuditor } from '$lib/server/auditor';
 import { rowKey } from '$lib/server/choices';
 import { demoMember } from '$lib/server/demo';
 import { markListed, saveChoice, type NewChoice } from '$lib/server/record';
@@ -81,13 +82,16 @@ export const load: PageServerLoad = async (event) => {
 	const who = visitor(event);
 	// The hook sends members who are signed out away; this is identity failing to answer.
 	if (!who.session) return { signedIn: false, openAll: false, sample: false, watch: null };
+	// `&auditor` stands in for the audit's role on the demo, here and on the audit itself.
+	const audit = who.demo ? '/routing/audit?demo&auditor' : '/routing/audit';
 	return {
 		signedIn: true,
 		// Dev only, as the demo is.
 		openAll: who.demo && event.url.searchParams.has('open'),
 		// Without the CMS, the routes are invented and the page says so.
 		sample: who.demo || event.platform?.env?.ROUTES_SOURCE !== 'cms',
-		watch: await readLists(who)
+		watch: await readLists(who),
+		auditLink: isAuditor(event) ? audit : undefined
 	};
 };
 

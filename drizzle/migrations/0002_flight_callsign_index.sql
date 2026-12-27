@@ -1,0 +1,1 @@
+CREATE INDEX `flights_universe_callsign` ON `flights` (`universe`,`callsign`);

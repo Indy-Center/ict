@@ -11,6 +11,7 @@ type FeedPilot = {
 	callsign: string;
 	flight_plan: VatsimFlightPlan | null;
 	groundspeed?: number;
+	last_updated?: string;
 };
 type Feed = { pilots: FeedPilot[]; prefiles: FeedPilot[] };
 
@@ -21,6 +22,8 @@ export type FeedFlight = {
 	plan: VatsimFlightPlan | null;
 	/** Knots; null for a prefile, which isn't connected. */
 	groundspeed: number | null;
+	/** A prefile's only: when it was filed or last changed, as VATSIM writes it. */
+	lastUpdated?: string;
 };
 
 /** Callsign to flight. Connected pilots win over prefiles of the same callsign. */
@@ -30,7 +33,12 @@ export function indexFeed(feed: Feed): FeedIndex {
 	const flights: FeedIndex = new Map();
 	for (const entry of feed.prefiles ?? []) {
 		const callsign = entry.callsign.toUpperCase();
-		flights.set(callsign, { callsign, plan: entry.flight_plan, groundspeed: null });
+		flights.set(callsign, {
+			callsign,
+			plan: entry.flight_plan,
+			groundspeed: null,
+			lastUpdated: entry.last_updated
+		});
 	}
 	for (const entry of feed.pilots ?? []) {
 		const callsign = entry.callsign.toUpperCase();

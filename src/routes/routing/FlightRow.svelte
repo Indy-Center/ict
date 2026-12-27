@@ -13,6 +13,7 @@
 	import { remark } from '$lib/routing/remark';
 	import { shownRoute } from '$lib/routing/route-text';
 	import type { SettledRoute } from '$lib/routing/settle';
+	import { navigationAssumed, navigationName, routeName, skyVectorUrl } from '$lib/routing/wording';
 	import type { WatchedFlight } from '$lib/server/watch';
 	import Choice from './Choice.svelte';
 	import RouteMap from './RouteMap.svelte';
@@ -71,15 +72,6 @@
 		children?: Snippet;
 	} = $props();
 
-	const SOURCE: Record<SettledRoute['source'], string> = {
-		event: 'Event',
-		adar: 'ADAR',
-		manual: 'Manual',
-		rmt: 'RMT',
-		cdr: 'CDR',
-		adr: 'ADR'
-	};
-
 	const STATUS = {
 		reroute: { text: 'Reroute', variant: 'orange' },
 		coordinate: { text: 'CDR: coordinate', variant: 'yellow' }
@@ -96,8 +88,6 @@
 		assigned: 'Assigned'
 	};
 
-	const routeName = ({ source, id, label }: SettledRoute) => `${SOURCE[source]} ${label ?? id}`;
-
 	const others = $derived(flight.others ?? []);
 
 	let mapOpen = $state(false);
@@ -112,30 +102,12 @@
 	/** The route the chip names. */
 	const chip = $derived(named ?? amend);
 	const given = $derived(amend ? remark(flight, amend.text) : null);
-
-	/** The best navigation the plan allows, by phase where the two differ. */
-	const navigation = $derived.by(() => {
-		const { departure, arrival, pointToPoint } = flight.navBasis;
-		const spec = {
-			shown: 'RNAV 1',
-			// Neither shown nor ruled out: taken as RNAV 1, and marked (the user, 2026-12-26).
-			unsure: 'RNAV 1',
-			'ruled-out': pointToPoint === 'shown' ? 'Point-to-point' : 'Conventional'
-		};
-		if (spec[departure] === spec[arrival]) return spec[departure];
-		return `${spec[departure]} on departure, ${spec[arrival]} on arrival`;
-	});
-	const navigationAssumed = $derived(
-		flight.navBasis.departure === 'unsure' || flight.navBasis.arrival === 'unsure'
-	);
 </script>
 
 <!-- A route's text, opening the whole route in SkyVector (the user, 2026-12-26). -->
 {#snippet onSkyVector(text: string)}
 	<Link
-		href="https://skyvector.com/?fpl={encodeURIComponent(
-			`${flight.departure} ${text} ${flight.arrival}`
-		)}"
+		href={skyVectorUrl(flight.departure, text, flight.arrival)}
 		target="_blank"
 		rel="noopener"
 		title="Open in SkyVector"
@@ -260,8 +232,10 @@
 				<div>
 					<dt>Navigation</dt>
 					<dd class="flex flex-wrap items-center gap-2">
-						{navigation}
-						{#if navigationAssumed}<Badge variant="gray" size="sm" pill>Assumed</Badge>{/if}
+						{navigationName(flight.navBasis)}
+						{#if navigationAssumed(flight.navBasis)}<Badge variant="gray" size="sm" pill>
+								Assumed
+							</Badge>{/if}
 					</dd>
 				</div>
 			</DescriptionList>

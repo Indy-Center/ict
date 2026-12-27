@@ -27,6 +27,7 @@ import {
 	type OpenFlights
 } from './choices';
 import { database } from './db';
+import { leftoverPrefiles } from './leftover';
 import { facilities, navigation, routeData, type CmsEnv, type RouteData } from './routes-api';
 import { readFeed, type FeedFlight, type FeedIndex } from './vatsim';
 import { readControllers, type Universe } from './vnas';
@@ -240,20 +241,23 @@ export async function readRouting(
 /**
  * The IFR departures on the ground at these airports, each settled into one of the two lists, by
  * callsign. The only place flights are settled: whoever is asking, and whichever universe the
- * flights are from. `open` is that universe's open rows, whose choices are applied; without it the
- * lists are what the rules alone say.
+ * flights are from. A prefile in `leftover` (`leftoverPrefiles`) is in neither. `open` is that
+ * universe's open rows, whose choices are applied; without it the lists are what the rules alone
+ * say.
  */
 export function settleDepartures(
 	entries: Iterable<FeedFlight>,
 	airports: Set<string>,
 	routing: Routing,
-	now: Date
+	now: Date,
+	leftover: ReadonlySet<string>
 ): RuledLists;
 export function settleDepartures(
 	entries: Iterable<FeedFlight>,
 	airports: Set<string>,
 	routing: Routing,
 	now: Date,
+	leftover: ReadonlySet<string>,
 	open: OpenFlights
 ): Lists;
 export function settleDepartures(
@@ -261,12 +265,14 @@ export function settleDepartures(
 	airports: Set<string>,
 	routing: Routing,
 	now: Date,
+	leftover: ReadonlySet<string>,
 	open?: OpenFlights
 ): Lists {
 	const { data, nav } = routing;
 	const flights: WatchedFlight[] = [];
 	const valid: ValidFlight[] = [];
 	for (const entry of entries) {
+		if (entry.groundspeed === null && leftover.has(entry.callsign)) continue;
 		const plan = entry.plan;
 		if (!plan || plan.flight_rules.toUpperCase() !== 'I') continue;
 		const departure = plan.departure.trim().toUpperCase();
@@ -355,20 +361,6 @@ export function settleDepartures(
 
 type WatchEnv = CmsEnv & { DB?: D1Database };
 
-/**
- * The universe's open rows. None when the database can't say: a flight listed again though a
- * controller dealt with it is better than no list.
- */
-async function readOpen(env: WatchEnv | undefined, universe: Universe): Promise<OpenFlights> {
-	if (!env?.DB) return new Map();
-	try {
-		return await openFlights(database(env.DB), universe);
-	} catch (error) {
-		console.error("Controllers' choices unavailable", error);
-		return new Map();
-	}
-}
-
 /** What an action needs of the member besides their lists. */
 export type Watcher = {
 	universe: Universe;
@@ -381,6 +373,34 @@ export type Watcher = {
 	/** Their lists as the rules alone have them. */
 	ruled: () => RuledLists;
 };
+
+type Recorded = { leftover: ReadonlySet<string>; open: OpenFlights };
+
+/**
+ * What the page needs of the shared record: `leftoverPrefiles`, and the universe's open rows. None
+ * of either when it can't be read: a flight listed again, though it was flown or a controller dealt
+ * with it, is better than no list.
+ */
+async function readRecord(
+	d1: D1Database | undefined,
+	universe: Universe,
+	feed: FeedIndex,
+	airports: Set<string>,
+	now: Date
+): Promise<Recorded> {
+	const none = { leftover: new Set<string>(), open: new Map() };
+	if (!d1) return none;
+	try {
+		const [leftover, open] = await Promise.all([
+			leftoverPrefiles(d1, feed.values(), airports, now),
+			openFlights(database(d1), universe)
+		]);
+		return { leftover, open };
+	} catch (error) {
+		console.error('Shared record unavailable: no prefile held back, no choice applied', error);
+		return none;
+	}
+}
 
 /**
  * IFR departures on the ground at the member's airports: those that need a reroute or a CDR
@@ -410,12 +430,11 @@ export async function watchAs(
 		const reason = outside ? 'outside' : 'ramp';
 		return nothing({ kind: 'unused', reason, callsign });
 	}
-	const [feed, routing, online, open] = await Promise.all([
+	const [feed, routing, online] = await Promise.all([
 		// VATSIM's flights are the live network's: a sweatbox has none of them.
 		universe === 'live' ? readFeed(fetcher, feedKey) : (new Map() as FeedIndex),
 		readRouting(fetcher, env),
-		othersOnline(fetcher, universe, self, now, feedKey),
-		readOpen(env, universe)
+		othersOnline(fetcher, universe, self, now, feedKey)
 	]);
 	const { coverage } = routing;
 	const { level, positions } = worked;
@@ -423,11 +442,12 @@ export async function watchAs(
 	const below = staffedBelow(level, online, coverage);
 	const watched = level && covered ? covered : coverage.all;
 	const staffed = [...below].filter((airport) => watched.has(airport)).sort();
+	const { leftover, open } = await readRecord(env?.DB, universe, feed, watched, now);
 
 	return {
 		watch: {
 			scope: scopeOf(),
-			...settleDepartures(feed.values(), watched, routing, now, open),
+			...settleDepartures(feed.values(), watched, routing, now, leftover, open),
 			cdrFile: routing.data.cdrFile
 		},
 		watcher: {
@@ -435,7 +455,7 @@ export async function watchAs(
 			callsign: worked.primary.callsign || null,
 			feed,
 			open,
-			ruled: () => settleDepartures(feed.values(), watched, routing, now)
+			ruled: () => settleDepartures(feed.values(), watched, routing, now, leftover)
 		}
 	};
 

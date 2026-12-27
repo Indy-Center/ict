@@ -126,7 +126,9 @@ export const flights = sqliteTable(
 			.on(table.universe, table.callsign, table.departure, table.arrival)
 			.where(sql`departed_at IS NULL AND left_at IS NULL`),
 		index('flights_universe_first_seen').on(table.universe, table.firstSeenAt),
-		index('flights_departure').on(table.departure)
+		index('flights_departure').on(table.departure),
+		// Every page looks its prefiles up here every 15 seconds: without it, each reads the table.
+		index('flights_universe_callsign').on(table.universe, table.callsign)
 	]
 );
 
