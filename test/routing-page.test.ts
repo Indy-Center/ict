@@ -11,7 +11,24 @@ vi.mock('$app/state', () => ({
 }));
 vi.mock('$app/navigation', () => ({ invalidate: vi.fn() }));
 // SvelteKit's own needs a started app to read an answer's data; `answer` below writes it plain.
-vi.mock('$app/forms', () => ({ deserialize: JSON.parse }));
+// Nor does its `enhance` answer without one: this one sends the form and hands back the answer.
+vi.mock('$app/forms', () => ({
+	deserialize: JSON.parse,
+	enhance: (form: HTMLFormElement, submit: (input: object) => Promise<unknown>) => {
+		form.addEventListener('submit', async (event) => {
+			event.preventDefault();
+			const formData = new FormData(form);
+			let cancelled = false;
+			const answered = await submit({ formData, cancel: () => (cancelled = true) });
+			if (cancelled) return;
+			const init = { method: 'POST', body: formData };
+			const result = await fetch(form.getAttribute('action')!, init)
+				.then(async (response) => JSON.parse(await response.text()))
+				.catch((error) => ({ type: 'error', error }));
+			await (answered as (input: object) => Promise<void>)({ result, formElement: form });
+		});
+	}
+}));
 
 // jsdom has no Web Audio: count the chimes instead of playing them.
 vi.mock('../src/lib/routing/alerts', async (original) => ({
@@ -1165,6 +1182,195 @@ describe('route page', () => {
 		expect(screen.getByText(/IND_RMP is a ramp position/)).toBeInTheDocument();
 		expect(screen.queryByText(/Needs attention/)).not.toBeInTheDocument();
 		expect(screen.queryByRole('region', { name: 'Settings' })).not.toBeInTheDocument();
+	});
+
+	describe("an instructor's flights on a sweatbox", () => {
+		const seat = { universe: 'sweatbox1', instructor: true };
+		const teaching = { ...session(['KIND'], [], 'cab'), ...seat };
+		const filed = { id: 'SMPINDO2', source: 'cdr', text: 'SMPFC SMPFD', label: 'SMPINDO2' };
+		const coordinate = { ...settledAs({ issue: 'coordinate', filed }), callsign: 'TST1' };
+		const valid = {
+			...flagged,
+			callsign: 'TST5',
+			settlement: { kind: 'valid', reason: 'no-route', filed: null, route: null }
+		};
+		const panel = () => screen.queryByRole('region', { name: 'Sweatbox flights' });
+		const inPanel = () => within(panel()!);
+		const button = (name: string) => inPanel().getByRole('button', { name });
+		const field = (name: string) => inPanel().getByLabelText(new RegExp(`^${name}`));
+
+		let sent: { address: string; fields: [string, unknown][] }[];
+		function answer(result: object | null) {
+			sent = [];
+			const post = async (address: string, { body }: { body: FormData }) => {
+				sent.push({ address, fields: [...body] });
+				if (!result) throw new TypeError('An invented network failure');
+				return new Response(JSON.stringify(result));
+			};
+			vi.stubGlobal('fetch', vi.fn(post));
+		}
+		beforeEach(() => {
+			answer({ type: 'success', status: 204 });
+			HTMLDialogElement.prototype.showModal = function () {
+				this.open = true;
+			};
+			HTMLDialogElement.prototype.close = function () {
+				this.open = false;
+				this.dispatchEvent(new Event('close'));
+			};
+		});
+		const to = (action: string) => `?/${action}&demo=IND_GND`;
+		const reloaded = () => waitFor(() => expect(invalidate).toHaveBeenCalledWith('app:watch'));
+
+		it('has a panel for an instructor on a sweatbox, whatever their position, and no one else', () => {
+			for (const position of [
+				session(['KIND'], [], 'cab'),
+				session(['KIND']),
+				{ kind: 'all', staffed: [] },
+				{ kind: 'pick', airports: ['KIND'] }
+			]) {
+				for (const universe of ['live', 'sweatbox1', 'sweatbox2']) {
+					for (const instructor of [true, false]) {
+						const page = show({ scope: { ...position, universe, instructor }, flights: [] });
+						expect(panel() !== null).toBe(instructor && universe !== 'live');
+						page.unmount();
+					}
+				}
+			}
+			for (const scope of [
+				{ kind: 'offline' },
+				{ kind: 'unused', reason: 'ramp', callsign: 'IND_RMP' }
+			]) {
+				const page = show({ scope, flights: [] });
+				expect(panel()).toBeNull();
+				page.unmount();
+			}
+		});
+
+		it("lists the page's flights in both lists' order, with their airports and chip", () => {
+			show({ scope: teaching, flights: [coordinate, flagged], valid: [valid] });
+			const items = within(inPanel().getByRole('list')).getAllByRole('listitem');
+			expect(
+				items.map((li) => li.querySelector('p, div')!.textContent!.replace(/\s+/g, ' ').trim())
+			).toEqual(['TST1 KIND–KORD CDR SMPINDO2', 'TST9 KIND–KORD ADAR T', 'TST5 KIND–KORD']);
+		});
+
+		it('leaves out a flight the page leaves out', async () => {
+			const scope = { kind: 'pick', airports: ['KIND'], ...seat };
+			show({ scope, flights: [flagged] });
+			expect(button('Depart TST9')).toBeInTheDocument();
+			await fireEvent.click(screen.getByRole('button', { name: 'Hide all' }));
+			expect(inPanel().queryByRole('button', { name: 'Depart TST9' })).toBeNull();
+			expect(inPanel().queryByRole('button', { name: /^Delete/ })).toBeNull();
+		});
+
+		it("gives a student's rows no way to depart or delete", () => {
+			show({ scope: { ...teaching, instructor: false }, flights: [flagged], valid: [valid] });
+			expect(screen.queryByRole('button', { name: /Depart|Delete/ })).not.toBeInTheDocument();
+		});
+
+		it('files what was typed, then empties the form and reloads', async () => {
+			show({ scope: teaching, flights: [] });
+			expect(field('Navigation')).toHaveValue('');
+			const options = within(field('Navigation')).getAllByRole('option');
+			expect(options.slice(1).map((option) => option.textContent)).toEqual([
+				'RNAV 1',
+				'RNAV 1 (assumed)',
+				'Point-to-point',
+				'Conventional'
+			]);
+			const typed = {
+				Callsign: ['callsign', 'TST3'],
+				'Aircraft type': ['aircraftType', 'B738'],
+				Departure: ['departure', 'KIND'],
+				Arrival: ['arrival', 'KORD'],
+				Altitude: ['altitude', 'FL240'],
+				Navigation: ['navigation', 'Conventional'],
+				Route: ['route', 'SMPXX'],
+				Remarks: ['remarks', 'SMP']
+			};
+			for (const [label, [, value]] of Object.entries(typed)) {
+				if (label === 'Navigation') await fireEvent.change(field(label), { target: { value } });
+				else await fireEvent.input(field(label), { target: { value } });
+				expect(field(label).hasAttribute('required')).toBe(label !== 'Remarks');
+			}
+			await fireEvent.click(button('File flight'));
+			await reloaded();
+			expect(sent).toEqual([{ address: to('file'), fields: Object.values(typed) }]);
+			for (const label of Object.keys(typed)) expect(field(label)).toHaveValue('');
+		});
+
+		it('says each refusal on its field, goes to the first, and keeps what was typed', async () => {
+			answer({
+				type: 'failure',
+				status: 400,
+				data: { errors: { departure: 'Enter the departure.', route: 'Enter the route.' } }
+			});
+			show({ scope: teaching, flights: [] });
+			await fireEvent.input(field('Callsign'), { target: { value: 'TST3' } });
+			await fireEvent.click(button('File flight'));
+			await waitFor(() => expect(field('Departure')).toHaveFocus());
+			expect(field('Departure')).toHaveAccessibleDescription(/Enter the departure\./);
+			expect(field('Route')).toHaveAccessibleDescription(/Enter the route\./);
+			expect(field('Callsign')).toHaveValue('TST3');
+			expect(field('Callsign')).not.toHaveAttribute('aria-invalid', 'true');
+		});
+
+		it('keeps a flight half typed through a read that failed', async () => {
+			const page = show({ scope: teaching, flights: [flagged] });
+			await fireEvent.input(field('Callsign'), { target: { value: 'TST3' } });
+			await page.rerender(propsFor(null));
+			await page.rerender(propsFor({ scope: teaching, flights: [flagged] }));
+			expect(field('Callsign')).toHaveValue('TST3');
+		});
+
+		it('departs a flight without asking', async () => {
+			show({ scope: teaching, flights: [flagged] });
+			await fireEvent.click(button('Depart TST9'));
+			await reloaded();
+			expect(sent).toEqual([{ address: to('depart'), fields: [['flight', 'TST9|KIND|KORD']] }]);
+		});
+
+		it.each([
+			['Delete TST9', 'Delete TST9?', 'Delete flight', ['TST9|KIND|KORD']],
+			[
+				'Delete all',
+				'Delete all 2 flights on your list?',
+				'Delete all',
+				['TST9|KIND|KORD', 'TST5|KIND|KORD']
+			]
+		])('asks before %s, and deletes only once told to', async (name, title, confirm, flights) => {
+			show({ scope: teaching, flights: [flagged], valid: [valid] });
+			await fireEvent.click(button(name));
+			const asked = await screen.findByRole('alertdialog');
+			expect(asked).toHaveAccessibleName(title);
+			await fireEvent.click(within(asked).getByRole('button', { name: 'Cancel' }));
+			await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+			expect(sent).toEqual([]);
+
+			await fireEvent.click(button(name));
+			const again = await screen.findByRole('alertdialog');
+			await fireEvent.click(within(again).getByRole('button', { name: confirm }));
+			await reloaded();
+			expect(sent).toEqual([
+				{ address: to('delete'), fields: flights.map((flight) => ['flight', flight]) }
+			]);
+		});
+
+		it.each([
+			[
+				"That flight isn't on your list.",
+				{ type: 'failure', status: 403, data: { message: "That flight isn't on your list." } }
+			],
+			["We couldn't save that. Try again.", null]
+		])('says %s when it was refused, and reloads', async (message, result) => {
+			answer(result);
+			render(Toaster);
+			show({ scope: teaching, flights: [flagged] });
+			await fireEvent.click(button('Depart TST9'));
+			expect(await screen.findByText(message)).toBeInTheDocument();
+			await reloaded();
+		});
 	});
 
 	it('says the same to a position outside Indy Center', () => {
