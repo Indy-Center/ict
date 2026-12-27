@@ -13,6 +13,7 @@
 	import { remark } from '$lib/routing/remark';
 	import { shownRoute } from '$lib/routing/route-text';
 	import type { SettledRoute } from '$lib/routing/settle';
+	import { navigationAssumed, navigationName, routeName, skyVectorUrl } from '$lib/routing/wording';
 	import RouteMap from './RouteMap.svelte';
 
 	/*
@@ -66,15 +67,6 @@
 		children?: Snippet;
 	} = $props();
 
-	const SOURCE: Record<SettledRoute['source'], string> = {
-		event: 'Event',
-		adar: 'ADAR',
-		manual: 'Manual',
-		rmt: 'RMT',
-		cdr: 'CDR',
-		adr: 'ADR'
-	};
-
 	const STATUS = {
 		reroute: { text: 'Reroute', variant: 'orange' },
 		coordinate: { text: 'CDR: coordinate', variant: 'yellow' }
@@ -84,10 +76,7 @@
 
 	let mapOpen = $state(false);
 	/** A route for the map, named as a chip names it. */
-	const mapped = (route: SettledRoute) => ({
-		label: `${SOURCE[route.source]} ${route.label ?? route.id}`,
-		text: route.text
-	});
+	const mapped = (route: SettledRoute) => ({ label: routeName(route), text: route.text });
 	/** What the map draws after the filed route: the route to give or a silent ADR's. */
 	const secondRoute = $derived(amend ?? (copyable ? named : null));
 
@@ -97,30 +86,12 @@
 	/** The route the chip names. */
 	const chip = $derived(named ?? amend);
 	const given = $derived(amend ? remark(flight, amend.text) : null);
-
-	/** The best navigation the plan allows, by phase where the two differ. */
-	const navigation = $derived.by(() => {
-		const { departure, arrival, pointToPoint } = flight.navBasis;
-		const spec = {
-			shown: 'RNAV 1',
-			// Neither shown nor ruled out: taken as RNAV 1, and marked (the user, 2026-12-26).
-			unsure: 'RNAV 1',
-			'ruled-out': pointToPoint === 'shown' ? 'Point-to-point' : 'Conventional'
-		};
-		if (spec[departure] === spec[arrival]) return spec[departure];
-		return `${spec[departure]} on departure, ${spec[arrival]} on arrival`;
-	});
-	const navigationAssumed = $derived(
-		flight.navBasis.departure === 'unsure' || flight.navBasis.arrival === 'unsure'
-	);
 </script>
 
 <!-- A route's text, opening the whole route in SkyVector (the user, 2026-12-26). -->
 {#snippet onSkyVector(text: string)}
 	<Link
-		href="https://skyvector.com/?fpl={encodeURIComponent(
-			`${flight.departure} ${text} ${flight.arrival}`
-		)}"
+		href={skyVectorUrl(flight.departure, text, flight.arrival)}
 		target="_blank"
 		rel="noopener"
 		title="Open in SkyVector"
@@ -144,7 +115,7 @@
 				{#if status}
 					<Badge variant={STATUS[status].variant} size="sm">{STATUS[status].text}</Badge>
 				{/if}
-				{#if chip}<Chip>{SOURCE[chip.source]} {chip.label ?? chip.id}</Chip>{/if}
+				{#if chip}<Chip>{routeName(chip)}</Chip>{/if}
 				{#each tags as tag (tag)}
 					<Badge variant="gray" size="sm" pill>{tag}</Badge>
 				{/each}
@@ -200,8 +171,10 @@
 				<div>
 					<dt>Navigation</dt>
 					<dd class="flex flex-wrap items-center gap-2">
-						{navigation}
-						{#if navigationAssumed}<Badge variant="gray" size="sm" pill>Assumed</Badge>{/if}
+						{navigationName(flight.navBasis)}
+						{#if navigationAssumed(flight.navBasis)}<Badge variant="gray" size="sm" pill>
+								Assumed
+							</Badge>{/if}
 					</dd>
 				</div>
 			</DescriptionList>
@@ -214,7 +187,7 @@
 							<li class="flex items-center gap-3 py-2">
 								<div class="min-w-0 flex-1 space-y-1">
 									<div class="flex flex-wrap items-center gap-2">
-										<Chip>{SOURCE[other.source]} {other.label ?? other.id}</Chip>
+										<Chip>{routeName(other)}</Chip>
 										{#if other.assumed}
 											<Badge variant="gray" size="sm" pill>RNAV 1 assumed</Badge>
 										{/if}
@@ -224,10 +197,7 @@
 										<p class="text-muted-foreground text-sm">{note}</p>
 									{/each}
 								</div>
-								<CopyButton
-									text={other.text}
-									label="{SOURCE[other.source]} {other.label ?? other.id} for {flight.callsign}"
-								/>
+								<CopyButton text={other.text} label="{routeName(other)} for {flight.callsign}" />
 							</li>
 						{/each}
 					</ul>

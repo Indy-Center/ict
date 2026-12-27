@@ -1,4 +1,5 @@
 import { dev } from '$app/environment';
+import { isAuditor } from '$lib/server/auditor';
 import { demoWatch } from '$lib/server/demo';
 import { watch, type Watch } from '$lib/server/watch';
 import type { PageServerLoad } from './$types';
@@ -30,7 +31,9 @@ export const load: PageServerLoad = async ({ fetch, platform, locals, depends, u
 				universe === 'sweatbox1' || universe === 'sweatbox2' ? universe : 'live',
 				url.searchParams.has('instructor')
 			),
-			openAll: url.searchParams.has('open')
+			openAll: url.searchParams.has('open'),
+			// `&auditor` stands in for the audit's role, here and on the audit itself.
+			auditLink: isAuditor({ locals, url }) ? '/routing/audit?demo&auditor' : undefined
 		};
 	}
 	const env = platform?.env;
@@ -41,6 +44,7 @@ export const load: PageServerLoad = async ({ fetch, platform, locals, depends, u
 		openAll: false,
 		// Without the CMS, the routes are invented and the page says so.
 		sample: env?.ROUTES_SOURCE !== 'cms',
-		watch: await watchOrNull(fetch, env, locals.session, new Date())
+		watch: await watchOrNull(fetch, env, locals.session, new Date()),
+		auditLink: isAuditor({ locals, url }) ? '/routing/audit' : undefined
 	};
 };

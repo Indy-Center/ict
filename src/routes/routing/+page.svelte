@@ -219,6 +219,7 @@
 					turnedOff = codes;
 					saveHidden(codes);
 				}}
+				auditLink={data.auditLink}
 				below={choosesBelow ? showBelow : undefined}
 				onbelow={(on) => {
 					markAllSeen();
