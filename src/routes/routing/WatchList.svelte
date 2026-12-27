@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Badge, Chip, EmptyState, Icon, Panel } from '@indy-center/centerline-svelte';
 	import { mdiAirplaneAlert } from '@mdi/js';
+	import { SWEATBOXES } from '$lib/routing/wording';
 	import type { Watch } from '$lib/server/watch';
 	import Choice from './Choice.svelte';
 	import FlightRow from './FlightRow.svelte';
@@ -32,7 +33,6 @@
 	);
 	/** The airports to show: none for one who picks theirs in Settings. */
 	const chips = $derived(watch.scope.kind === 'session' ? (airports ?? []) : []);
-	const SWEATBOXES = { live: null, sweatbox1: 'Sweatbox 1', sweatbox2: 'Sweatbox 2' };
 	/** The sweatbox the member is on, null on the live network. */
 	const sweatbox = $derived('universe' in watch.scope ? SWEATBOXES[watch.scope.universe] : null);
 	/** Why the list is empty, when it's because no airport is watched; otherwise nothing. */

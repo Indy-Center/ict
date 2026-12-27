@@ -3103,6 +3103,311 @@ describe("controllers' choices, shared", () => {
 			expect(await sees(on('sweatbox1', '1000011', 'IND_GND'))).toBeNull();
 			error.mockRestore();
 		});
+
+		describe('filed, departed and deleted by an instructor', () => {
+			const FORM = {
+				callsign: 'BOX1',
+				aircraftType: 'B738',
+				departure: 'KIND',
+				arrival: 'KORD',
+				altitude: '24000',
+				navigation: 'RNAV 1',
+				route: FILED,
+				remarks: ''
+			};
+			const NOT_INSTRUCTOR = {
+				status: 403,
+				data: { message: 'Only an instructor on a sweatbox can file flights.' }
+			};
+			const NOT_LISTED = { status: 403, data: { message: "That flight isn't on your list." } };
+			const instructor = (universe: Sweatbox, cid: string, callsign: string) =>
+				on(universe, cid, callsign, { role: 'Instructor' });
+			const send = (name: string, who: Member, form: FormData) =>
+				page.actions[name]({
+					...event(who),
+					request: { formData: async () => form }
+				} as never);
+			/** Files what the form holds, but for these fields. */
+			const fileAs = (who: Member, changes: Partial<typeof FORM> = {}) => {
+				const form = new FormData();
+				for (const [key, value] of Object.entries({ ...FORM, ...changes })) form.set(key, value);
+				return send('file', who, form);
+			};
+			/** Departs or deletes these, each named by its callsign and airports. */
+			const end = (name: 'depart' | 'delete', who: Member, ...named: string[]) => {
+				const form = new FormData();
+				for (const flight of named) form.append('flight', flight);
+				return send(name, who, form);
+			};
+			const BOX1 = 'BOX1|KIND|KORD';
+
+			beforeEach(nobodyFlying);
+
+			it('files one for everyone there who watches its airport, and never sends who filed it', async () => {
+				const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
+				expect(
+					await fileAs(teacher, {
+						callsign: ' box1 ',
+						aircraftType: 'b738',
+						departure: 'kind',
+						arrival: 'kord',
+						route: 'SMPXX SMPGA\r\nSMPYY'
+					})
+				).toBeUndefined();
+				expect(await rows()).toMatchObject([
+					{
+						universe: 'sweatbox1',
+						callsign: 'BOX1',
+						departure: 'KIND',
+						arrival: 'KORD',
+						aircraftShort: 'B738',
+						altitude: '24000',
+						firstRoute: FILED,
+						lastRoute: FILED,
+						origin: 'typed',
+						filedByCid: '1000021',
+						firstSeenAt: START,
+						departedAt: null
+					}
+				]);
+				const student = on('sweatbox1', '1000022', 'IND_GND');
+				for (const who of [teacher, student]) {
+					const lists = await sees(who);
+					expect(lists.flights).toMatchObject([
+						{ callsign: 'BOX1', altitude: 24000, settlement: { route: { text: GIVEN } } }
+					]);
+					expect(JSON.stringify(lists)).not.toMatch(/1000021|typed|filedBy/);
+				}
+				for (const who of [
+					on('sweatbox1', '1000023', 'CMH_TWR'),
+					instructor('sweatbox2', '1000024', 'IND_TWR'),
+					ground
+				]) {
+					expect(callsigns(await sees(who))).toEqual([]);
+				}
+			});
+
+			it.each([
+				['24000', 24000],
+				['240', 24000],
+				['FL240', 24000],
+				['fl240', 24000]
+			])('takes an altitude of %s', async (altitude, feet) => {
+				const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
+				expect(await fileAs(teacher, { altitude })).toBeUndefined();
+				expect((await sees(teacher)).flights[0].altitude).toBe(feet);
+			});
+
+			it.each([
+				['RNAV 1', ['shown', 'shown', 'shown'], 'RNAV 1', false],
+				['RNAV 1 (assumed)', ['unsure', 'unsure', 'shown'], 'RNAV 1', true],
+				['Point-to-point', ['ruled-out', 'ruled-out', 'shown'], 'Point-to-point', false],
+				['Conventional', ['ruled-out', 'ruled-out', 'ruled-out'], 'Conventional', false]
+			])('files %s, which the row reads back', async (navigation, states, words, assumed) => {
+				const { navigationAssumed, navigationName } = await import('../src/lib/routing/wording');
+				const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
+				await fileAs(teacher, { navigation, remarks: 'STUDENT TRAINING' });
+				const { flights, valid } = await sees(teacher);
+				const [{ navBasis }] = [...flights, ...valid];
+				const [departure, arrival, pointToPoint] = states;
+				expect(navBasis).toEqual({ departure, arrival, pointToPoint });
+				expect(navigationName(navBasis)).toBe(words);
+				expect(navigationAssumed(navBasis)).toBe(assumed);
+				expect((await rows())[0].remarks).toMatch(/STUDENT TRAINING$/);
+			});
+
+			it.each([
+				['Point-to-point', 'PBN/D1', ['shown', 'shown', 'shown']],
+				['RNAV 1 (assumed)', 'pbn/a1d1 /V/', ['shown', 'shown', 'shown']],
+				['RNAV 1', 'DOF/261227 PBN/A1C1', ['ruled-out', 'ruled-out', 'shown']],
+				['RNAV 1', 'NAV/RNVD0', ['ruled-out', 'shown', 'shown']]
+			])('lets remarks over %s say %s', async (navigation, remarks, states) => {
+				const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
+				await fileAs(teacher, { navigation, remarks });
+				const { flights, valid } = await sees(teacher);
+				const [departure, arrival, pointToPoint] = states;
+				expect([...flights, ...valid]).toMatchObject([
+					{ navBasis: { departure, arrival, pointToPoint } }
+				]);
+			});
+
+			it.each([
+				['callsign', 'Enter the callsign.'],
+				['aircraftType', 'Enter the aircraft type.'],
+				['departure', 'Enter the departure.'],
+				['arrival', 'Enter the arrival.'],
+				['altitude', 'Enter the altitude.'],
+				['navigation', 'Enter the navigation.'],
+				['route', 'Enter the route.']
+			])('refuses an empty %s', async (field, message) => {
+				const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
+				const refused = await fileAs(teacher, { [field]: '  ' });
+				expect(refused).toMatchObject({ status: 400 });
+				expect(refused).toHaveProperty('data', { errors: { [field]: message } });
+				expect(await rows()).toEqual([]);
+			});
+
+			it.each(['high', '24,000', '0', 'FL'])('refuses an altitude of %s', async (altitude) => {
+				const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
+				expect(await fileAs(teacher, { altitude })).toMatchObject({
+					status: 400,
+					data: { errors: { altitude: 'Enter an altitude in feet or as a flight level.' } }
+				});
+				expect(await rows()).toEqual([]);
+			});
+
+			it('refuses a navigation that is not one of the four', async () => {
+				const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
+				for (const navigation of ['RNAV 2', 'toString']) {
+					expect(await fileAs(teacher, { navigation })).toMatchObject({
+						status: 400,
+						data: { errors: { navigation: 'Enter the navigation.' } }
+					});
+				}
+			});
+
+			it('refuses a callsign already open on that sweatbox, whatever its airports, but not on the other', async () => {
+				const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
+				await fileAs(teacher);
+				const duplicate = {
+					status: 409,
+					data: { errors: { callsign: 'BOX1 is already filed on Sweatbox 1.' } }
+				};
+				expect(await fileAs(teacher)).toMatchObject(duplicate);
+				expect(await fileAs(teacher, { callsign: 'box1', departure: 'KSDF' })).toMatchObject(
+					duplicate
+				);
+				expect(await rows()).toHaveLength(1);
+
+				expect(await fileAs(instructor('sweatbox2', '1000022', 'IND_TWR'))).toBeUndefined();
+				// Nor once it has departed.
+				await end('depart', teacher, BOX1);
+				expect(await fileAs(teacher)).toBeUndefined();
+				expect(await rows()).toHaveLength(3);
+			});
+
+			it('refuses the second of two filed at once', async () => {
+				const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
+				const answers = await Promise.all([fileAs(teacher), fileAs(teacher)]);
+				expect(answers.filter((answer) => answer === undefined)).toHaveLength(1);
+				expect(answers.find((answer) => answer !== undefined)).toMatchObject({ status: 409 });
+				expect(await rows()).toHaveLength(1);
+			});
+
+			it('takes an airport nobody watches and a type and route that mean nothing', async () => {
+				const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
+				const odd = { aircraftType: 'ZZZZ', departure: 'KZZZ', arrival: 'XX', route: '?' };
+				expect(await fileAs(teacher, odd)).toBeUndefined();
+				expect(await rows()).toHaveLength(1);
+				expect(callsigns(await sees(teacher))).toEqual([]);
+			});
+
+			it('departs one, which leaves every list and keeps its row', async () => {
+				const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
+				await typed('sweatbox1', { callsign: 'BOX1' });
+				await typed('sweatbox1', { callsign: 'BOX2' });
+				expect(await end('depart', teacher, BOX1)).toBeUndefined();
+				for (const who of [teacher, on('sweatbox1', '1000022', 'IND_GND')]) {
+					expect(callsigns(await sees(who))).toEqual(['BOX2']);
+				}
+				expect(await rows()).toMatchObject([
+					{ callsign: 'BOX1', departedAt: START },
+					{ callsign: 'BOX2', departedAt: null }
+				]);
+			});
+
+			it('deletes one, on that sweatbox only', async () => {
+				const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
+				await typed('sweatbox1', { callsign: 'BOX1', departedAt: START });
+				for (const universe of ['live', 'sweatbox1', 'sweatbox2'] as const) {
+					await typed(universe as Sweatbox, { callsign: 'BOX1' });
+				}
+				expect(await end('delete', teacher, BOX1)).toBeUndefined();
+				// The one that departed before isn't the flight on the list.
+				expect((await rows()).map((row) => [row.universe, row.departedAt])).toEqual([
+					['sweatbox1', START],
+					['live', null],
+					['sweatbox2', null]
+				]);
+			});
+
+			it("lets an instructor act on another's flight they can see, and no one act on one they can't", async () => {
+				const filer = instructor('sweatbox1', '1000021', 'IND_TWR');
+				const cannot = instructor('sweatbox1', '1000022', 'CMH_TWR');
+				const can = instructor('sweatbox1', '1000023', 'IND_APP');
+				await fileAs(filer);
+				for (const name of ['depart', 'delete'] as const) {
+					expect(await end(name, cannot, BOX1)).toMatchObject(NOT_LISTED);
+				}
+				expect(await rows()).toMatchObject([{ departedAt: null }]);
+				// The tower is on, so the airport is staffed below: an instructor has it all the same.
+				expect(await end('depart', can, BOX1)).toBeUndefined();
+				expect(callsigns(await sees(filer))).toEqual([]);
+			});
+
+			it('answers as done for one another instructor already departed or deleted', async () => {
+				const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
+				await typed('sweatbox1', { callsign: 'BOX1', departedAt: START });
+				for (const name of ['depart', 'delete'] as const) {
+					expect(await end(name, teacher, BOX1, 'BOX2|KIND|KORD')).toBeUndefined();
+				}
+				expect(await rows()).toMatchObject([{ callsign: 'BOX1', departedAt: START }]);
+			});
+
+			it("deletes all on the instructor's list, and nothing else", async () => {
+				const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
+				await typed('sweatbox1', { callsign: 'BOX1' });
+				// In the valid list.
+				await typed('sweatbox1', { callsign: 'BOX2', lastRoute: GIVEN });
+				await typed('sweatbox1', { callsign: 'BOX3', departure: 'KCMH' });
+				await typed('sweatbox2', { callsign: 'BOX1' });
+				const { flights, valid } = await sees(teacher);
+				expect([flights.length, valid.length]).toEqual([1, 1]);
+				const all = [...flights, ...valid].map((f) => [f.callsign, f.departure, f.arrival]);
+				// Filed after the instructor's page was read: they weren't asked about it.
+				await typed('sweatbox1', { callsign: 'BOX4' });
+				expect(
+					await end('delete', teacher, ...all.map((flight) => flight.join('|')))
+				).toBeUndefined();
+				expect((await rows()).map((row) => [row.universe, row.callsign])).toEqual([
+					['sweatbox1', 'BOX3'],
+					['sweatbox2', 'BOX1'],
+					['sweatbox1', 'BOX4']
+				]);
+			});
+
+			it('deletes none when one of them is not on the list', async () => {
+				const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
+				await typed('sweatbox1', { callsign: 'BOX1' });
+				await typed('sweatbox1', { callsign: 'BOX3', departure: 'KCMH' });
+				expect(await end('delete', teacher, BOX1, 'BOX3|KCMH|KORD')).toMatchObject(NOT_LISTED);
+				expect(await rows()).toHaveLength(2);
+			});
+
+			it.each(['file', 'depart', 'delete'])(
+				'refuses %s to anyone but an instructor on a sweatbox',
+				async (name) => {
+					await typed('sweatbox1', { callsign: 'BOX1' });
+					await typed('live' as Sweatbox, { callsign: 'BOX1' });
+					pilots = [{ callsign: 'BOX1', groundspeed: 0, flight_plan: plan(FILED) }];
+					const before = await rows();
+					for (const who of [
+						on('sweatbox1', '1000031', 'IND_GND'),
+						member('1000032', 'IND_GND', { role: 'Instructor' }),
+						instructor('sweatbox1', '1000033', 'IND_RMP'),
+						{ user: { cid: '1000034' }, roles: [], activeSession: null },
+						null
+					]) {
+						const answer =
+							name === 'file'
+								? await fileAs(who, { callsign: 'BOX9' })
+								: await end(name as 'depart', who, BOX1);
+						expect(answer).toMatchObject(NOT_INSTRUCTOR);
+					}
+					expect(await rows()).toEqual(before);
+				}
+			);
+		});
 	});
 
 	it('still lists the flights, with no choices, when the database fails', async () => {

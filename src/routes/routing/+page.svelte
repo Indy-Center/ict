@@ -12,9 +12,11 @@
 		type Volume
 	} from '$lib/routing/alerts';
 	import { saveBelow, savedBelow, savedHidden, saveHidden } from '$lib/routing/preferences';
+	import { SWEATBOXES } from '$lib/routing/wording';
 	import type { ValidFlight, WatchedFlight } from '$lib/server/watch';
 	import { APP } from '$lib/tools';
 	import Settings from './Settings.svelte';
+	import SweatboxFlights from './SweatboxFlights.svelte';
 	import ValidList from './ValidList.svelte';
 	import WatchList from './WatchList.svelte';
 
@@ -23,6 +25,17 @@
 	const TITLE = `Routing | ${APP.label} | Indy Center`;
 
 	const scope = $derived(data.watch?.scope);
+	/** The scope last read: it outlasts a read that failed. */
+	let lastScope: typeof scope;
+	/**
+	 * The sweatbox an instructor files flights on; null for anyone else. Kept through a read that
+	 * failed, or a flight half typed would go with the panel.
+	 */
+	const teachingOn = $derived.by(() => {
+		if (scope) lastScope = scope;
+		if (!lastScope || !('instructor' in lastScope) || !lastScope.instructor) return null;
+		return SWEATBOXES[lastScope.universe];
+	});
 	/** The airports to pick from, for a position that's no cab, TRACON or center. */
 	const pickable = $derived(scope?.kind === 'pick' ? scope.airports : undefined);
 	/** An instructor always sees the positions below them, whatever their saved setting. */
@@ -180,29 +193,34 @@
 				</Alert>
 			{/if}
 
-			<Settings
-				bind:volume
-				airports={pickable}
-				hidden={turnedOff}
-				onhidden={(codes) => {
-					markAllSeen();
-					turnedOff = codes;
-					saveHidden(codes);
-				}}
-				auditLink={data.auditLink}
-				below={choosesBelow ? showBelow : undefined}
-				onbelow={(on) => {
-					markAllSeen();
-					showBelow = on;
-					saveBelow(on);
-					toast('success', 'Setting saved.');
-				}}
-				onvolume={(picked) => {
-					saveVolume(picked);
-					// A preview at the new volume, so the member hears what they picked.
-					chime(picked);
-				}}
-			/>
+			<div class="min-w-0 space-y-6">
+				<Settings
+					bind:volume
+					airports={pickable}
+					hidden={turnedOff}
+					onhidden={(codes) => {
+						markAllSeen();
+						turnedOff = codes;
+						saveHidden(codes);
+					}}
+					auditLink={data.auditLink}
+					below={choosesBelow ? showBelow : undefined}
+					onbelow={(on) => {
+						markAllSeen();
+						showBelow = on;
+						saveBelow(on);
+						toast('success', 'Setting saved.');
+					}}
+					onvolume={(picked) => {
+						saveVolume(picked);
+						// A preview at the new volume, so the member hears what they picked.
+						chime(picked);
+					}}
+				/>
+				{#if teachingOn}
+					<SweatboxFlights sweatbox={teachingOn} flights={[...flights, ...valid]} />
+				{/if}
+			</div>
 		</div>
 	{/if}
 </div>
