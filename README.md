@@ -14,10 +14,12 @@ Indy Center's controller tools: a SvelteKit app on Cloudflare Workers at `tools.
 
 Pages are drawn in the member's time zone, so they're sent `Cache-Control: private`.
 
-`/routing` reads, server side:
+No address serves the shared record: the cron trigger writes it every minute ([The shared record](#the-shared-record)).
 
-- `https://data.vatsim.net/v3/vatsim-data.json`: flight plans, cached 15 seconds. Not read for a member on a sweatbox.
-- `https://<universe>.env.vnas.vatsim.net/data-feed/controllers.json`, where `<universe>` is `live`, `sweatbox1` or `sweatbox2`: vNAS's controllers online, for who is staffed below, each cached 15 seconds. The sweatboxes' are read only for a member with no live session, to find their position there too; ICT reads them itself, identity knowing only the live network. One that fails or is two minutes old counts as no one being on it. Public: no token is sent.
+`/routing` and the shared record's job read, server side:
+
+- `https://data.vatsim.net/v3/vatsim-data.json`: flight plans, cached 15 seconds. Not read for a member on a sweatbox. The job reads it afresh each minute, with no earlier copy standing in when it fails.
+- `https://<universe>.env.vnas.vatsim.net/data-feed/controllers.json`, where `<universe>` is `live`, `sweatbox1` or `sweatbox2`: vNAS's controllers online, for who is staffed below, each cached 15 seconds. The sweatboxes' are read only for a member with no live session, to find their position there too; ICT reads them itself, identity knowing only the live network. One that fails or is two minutes old counts as no one being on it. The job reads only `live`, in a minute when a flight departs, and records who covered it as `unknown` when that read fails or is two minutes old. Public: no token is sent.
 - `https://cms.flyindycenter.com/api/public/v1/positions`: vNAS's facility tree, to work out which airports a position covers, cached five minutes, last good copy kept. Public: no token is sent.
 - The CMS's routing data, at `https://cms.flyindycenter.com/api/routing/v1/<name>`. The CMS serves it only to a caller with a token, so each request carries `Authorization: Bearer <CMS_API_TOKEN>`. With `ROUTES_SOURCE=cms` and no `CMS_API_TOKEN`, none is asked for and the page says it couldn't load the flights; it never falls back to the sample routes. A refused token (a 401) is logged as one, without the token's text, even while a last good copy is still being served.
   - `adars` and `aircraft-classes`: the routes and what each class code covers, cached five minutes, last good copy kept. The read is named for ERAM's ADAR routes; RMT, manual and event routes are served in it too, told apart by `source`. If either can't be read and no earlier copy is held, the page says it couldn't load the flights.
@@ -53,6 +55,18 @@ A flight is settled in three parts, in `src/lib/routing/`:
    - A route the plan leaves unsure is treated as one it shows, and carries `assumed`: the open row has "Assumed" beside "RNAV 1" in the Navigation row; the flight's line doesn't mark it. The pilot isn't asked.
    - With no route to give, the flight is left alone, unless it filed a CDR that needs coordination and isn't ruled out: that one needs attention all the same.
 
+### The shared record
+
+Every minute, `src/lib/server/record.ts` records the departures `/routing` would list for all of Indy Center on the live network, prefiles included, whether or not anyone has the page open (ict 0015). They are settled by the same function as the page's (`settleDepartures` in `watch.ts`). Sweatbox flights aren't recorded.
+
+- **A flight** is a callsign, departure and arrival. It gets a row in `flights` when it is first listed: its plan, what the rules assigned before any controller's choice, and whether it needed a reroute. One first seen in the air gets none. A flight listed again after its row has closed gets a new one.
+- **The route assigned** is the one its chip on `/routing` names: the route to give on a reroute, otherwise the filed route. It is empty when no route fits, even if the pilot filed one the plan rules out.
+- **Written on change only:** a new filed route, plan or assignment updates the row. "Needed a reroute" stays set once it is. When it was last seen is brought up to date with any of those, and otherwise every five minutes.
+- **Departed:** connected at over 50 knots. The row closes with when, the route then, who covered the airport, and the result: `as-filed` for the route first filed, `amended` for the route assigned, compared as settling compares them, and `other` for anything else. A flight that filed the route it was assigned is `as-filed`.
+- **Who covered the airport** is the lowest level staffed for it, top-down: a cab there, else the TRACON whose airports include it, else a center, else `none`, with that controller's callsign. So a center with no cab or TRACON below it covers the airport. Observers and inactive controllers don't count. It is `unknown` when vNAS can't say.
+- **Left:** gone from the feed for ten minutes without departing. The row closes with when it was last seen.
+- **A minute is skipped,** with nothing written and the failure logged, when the feed can't be read, or when the routes, aircraft classes or facilities can't be and no earlier copy is held.
+
 ## Bindings
 
 | Binding               | Type    | Purpose                                                                                                                                                                                                                                                 |
@@ -85,10 +99,12 @@ A flight is settled in three parts, in `src/lib/routing/`:
   - `watch.ts`: finds the member's universe and position, and builds the two lists.
   - `identity.ts`, `member.ts`: the session.
   - `sample-routes.ts`: invented routes, CDRs, ADRs and navigation data for when `ROUTES_SOURCE` isn't `cms`.
-  - `demo.ts`: the dev-only demo flights.
+  - `demo.ts`: the dev-only demo flights, for the page and for the job that records departures.
   - `db/`: the shared record's database: its schema (Drizzle) and `database()`, which opens it. The migrations are in `drizzle/migrations/`.
-  - `scheduled.ts`: `runScheduled()` and the list of jobs it runs every minute. A job that throws is logged and the rest still run. There is one, the clean-up: at 07:00 UTC each day it deletes live flights first seen more than 12 months ago, and logs how many.
+  - `scheduled.ts`: `runScheduled()` and the list of jobs it runs every minute. A job that throws is logged and the rest still run. There are two: the clean-up, which at 07:00 UTC each day deletes live flights first seen more than 12 months ago and logs how many, and the departures.
+  - `record.ts`: the departures job, which keeps [the shared record](#the-shared-record).
 - `src/worker.ts`: the Worker's entry: SvelteKit's `fetch`, and `scheduled` for the cron trigger.
+- `src/demo-worker.ts`: a dev-only entry that runs the departures job on the demo flights ([Local development](#local-development)). `src/worker.ts` never imports it, so it isn't deployed.
 - `test/`: Vitest tests.
 
 ## Local development
@@ -116,13 +132,23 @@ To run them as if at another minute, such as 07:00 UTC for the clean-up, give th
 curl "http://localhost:8787/cdn-cgi/handler/scheduled?cron=*+*+*+*+*&time=$(date -ud '07:00' +%s)000"
 ```
 
+That reads the real feeds and the CMS. To record the demo's flights instead, against the sample routes, start the demo Worker (after a build, as above). Only the CMS's public facility tree is read from the network:
+
+```bash
+npx wrangler dev src/demo-worker.ts --test-scheduled --port 8787
+curl "http://localhost:8787/cdn-cgi/handler/scheduled?cron=ground&time=$(date +%s)000"
+npx wrangler d1 execute ict-db --local --command "SELECT callsign, last_seen_at, departed_route, coverage, result FROM flights"
+```
+
+`cron` says what the flights are doing: `ground`, `moving` (DEMO1 departs on the route it was given, and DEMO7 on the one it filed) or `failing` (the VATSIM feed is down). Add 60000 to `time` for each minute later. Never deploy this entry, or run it with `--remote`: it would write the demo's flights to the real database.
+
 `/routing` reads the CMS (`ROUTES_SOURCE` is `cms` in `wrangler.jsonc`), which needs the token. Put it in a `.dev.vars` file beside `wrangler.jsonc`, which git ignores:
 
 ```
 CMS_API_TOKEN=<the token>
 ```
 
-Without it, `/routing` says it couldn't load the flights; the landing page and `/routing?demo` need no secrets. Without the `IDENTITY` binding the app runs signed out, so `/routing` watches all of Indy Center.
+Without it, `/routing` says it couldn't load the flights; the landing page and `/routing?demo` need no secrets. Without the `IDENTITY` binding the app runs signed out, so `/routing` redirects to identity's sign-in, except for the demo below.
 
 Under `npm run dev` only, `/routing?demo` shows invented flights in every state the two lists handle (`&open` opens every row), against the sample routes. `?demo=IND_APP` shows them as that position sees them, with IND's tower online, and `?demo=none` as someone on no position does. `&universe=sweatbox1` or `&universe=sweatbox2` puts the position on that sweatbox, and `&instructor` makes the member an instructor.
 
