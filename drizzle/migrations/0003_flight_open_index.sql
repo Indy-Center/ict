@@ -1,0 +1,1 @@
+CREATE INDEX `flights_open` ON `flights` (`universe`) WHERE departed_at IS NULL AND left_at IS NULL;
