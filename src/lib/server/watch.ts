@@ -14,11 +14,19 @@ import { routeCandidates } from '$lib/routing/candidate';
 import { cdrCandidates } from '$lib/routing/cdr';
 import { toFlight } from '$lib/routing/flight';
 import { otherRoutes, type OtherRoute } from '$lib/routing/others';
-import type { NavIndex } from '$lib/routing/path';
+import { namesToLookUp, type NavIndex } from '$lib/routing/path';
 import { judge, type NavCriteria, type NavFlightPlan, type NavState } from '$lib/routing/pbn';
+import { routeTokens } from '$lib/routing/route-text';
 import { settle, type Settlement } from '$lib/routing/settle';
 import { leftoverPrefiles } from './leftover';
-import { facilities, navigation, routeData, type CmsEnv, type RouteData } from './routes-api';
+import {
+	facilities,
+	lookUpFixes,
+	navigation,
+	routeData,
+	type CmsEnv,
+	type RouteData
+} from './routes-api';
 import { readFeed, type FeedFlight, type FeedIndex } from './vatsim';
 import { readControllers, type Universe } from './vnas';
 
@@ -188,6 +196,8 @@ export type Routing = {
 	 * ADRs then match only by a fix the route names.
 	 */
 	nav: NavIndex;
+	/** Adds the fixes of these names to `nav`, and gives those that couldn't be asked for. */
+	lookUp: (names: string[]) => Promise<ReadonlySet<string>>;
 	/** Indy Center's departure airports, and which approach each goes to. */
 	coverage: Coverage;
 };
@@ -206,30 +216,111 @@ export async function readRouting(
 		...data.adars.map((adar) => adar.departures),
 		...data.adrs.map((adr) => adr.airports)
 	]);
-	return { data, nav, coverage };
+	const lookUp = (names: string[]) => lookUpFixes(fetcher, env, nav, names);
+	return { data, nav, lookUp, coverage };
+}
+
+/** A flight that belongs on one of the lists, with the routes that fit it; null for any other. */
+function considered(
+	entry: FeedFlight,
+	airports: Set<string>,
+	{ data }: Routing,
+	now: Date,
+	leftover: ReadonlySet<string>
+) {
+	if (entry.groundspeed === null && leftover.has(entry.callsign)) return null;
+	const plan = entry.plan;
+	if (!plan || plan.flight_rules.toUpperCase() !== 'I') return null;
+	const departure = plan.departure.trim().toUpperCase();
+	if (!airports.has(departure)) return null;
+	if (entry.groundspeed !== null && entry.groundspeed > TAXI_SPEED) return null;
+	const made = toFlight(entry.callsign, plan);
+	// VFR, or a plan VATSIM shouldn't have let through: nothing to check.
+	if ('problem' in made) return null;
+	const { flight } = made;
+	const routes = routeCandidates(flight, data.adars, data.classes, now);
+	// The last resort, only when no route fits: an ADR never competes with one (ict 0010).
+	return { plan, departure, flight, routes, tryAdrs: routes.length === 0 };
+}
+
+/** A flight whose far fixes can't be read is held back until it has been in the feed this long. */
+const HELD_BACK_FOR = 60 * 1000;
+
+/**
+ * When this Worker first saw each flight now in the live feed. In memory only, so each instance
+ * keeps its own and starts again when it does.
+ */
+let firstSeen = new Map<string, number>();
+
+const flightKey = ({ callsign, plan }: FeedFlight) =>
+	[callsign, plan?.departure, plan?.arrival].join(' ').toUpperCase();
+
+/**
+ * `settleDepartures` for the whole feed, once the CMS has been asked for the fixes outside Indy
+ * Center's area that ADRs are matched with (ict 0027), all in one lookup. A flight that names one
+ * the lookup couldn't read is in neither list, so it's never listed as valid and then turned into
+ * a reroute; but only until it has been in the feed for a minute, when it is settled from the
+ * fixes held. `/routing` and the shared record both settle through this.
+ */
+export async function settleWithFarFixes(
+	feed: Iterable<FeedFlight>,
+	airports: Set<string>,
+	routing: Routing,
+	now: Date,
+	leftover: ReadonlySet<string>
+): Promise<Pick<Watch, 'flights' | 'valid'>> {
+	const entries = [...feed];
+	// A sweatbox has no flights, and says nothing of the live ones.
+	if (entries.length === 0) return { flights: [], valid: [] };
+	// This call's own, since another can replace `firstSeen` during the lookup.
+	const seenAt = new Map(
+		entries.map(flightKey).map((key) => [key, firstSeen.get(key) ?? now.getTime()])
+	);
+	firstSeen = seenAt;
+
+	const { nav } = routing;
+	const asking = entries.flatMap((entry) => {
+		const found = considered(entry, airports, routing, now, leftover);
+		if (!found?.tryAdrs) return [];
+		const { filedRoute, departure, arrival } = found.flight;
+		const tokens = routeTokens(filedRoute, departure, arrival);
+		const names = namesToLookUp(tokens, nav);
+		// A name the route files is asked for though it's held near, but isn't waited for. One an
+		// airway or a procedure passes is asked for only when that very fix isn't held.
+		const far = names.filter((name) => !tokens.includes(name) || !nav.named.has(name));
+		return [{ entry, names, far }];
+	});
+	const failed = await routing.lookUp(asking.flatMap(({ names }) => names));
+	const waiting = new Set(
+		asking
+			.filter(({ far }) => far.some((name) => failed.has(name)))
+			.map(({ entry }) => entry)
+			.filter((entry) => now.getTime() - seenAt.get(flightKey(entry))! < HELD_BACK_FOR)
+	);
+	const ready = entries.filter((entry) => !waiting.has(entry));
+	return settleDepartures(ready, airports, routing, now, leftover);
 }
 
 /**
  * The IFR departures on the ground at these airports, each settled into one of the two lists, by
  * callsign. The only place flights are settled: whoever is asking, and whichever universe the
- * flights are from. A prefile in `leftover` (`leftoverPrefiles`) is in neither.
+ * flights are from. A prefile in `leftover` (`leftoverPrefiles`) is in neither. It matches from
+ * the fixes held: for a list, call `settleWithFarFixes`.
  */
 export function settleDepartures(
 	entries: Iterable<FeedFlight>,
 	airports: Set<string>,
-	{ data, nav }: Routing,
+	routing: Routing,
 	now: Date,
 	leftover: ReadonlySet<string>
 ): Pick<Watch, 'flights' | 'valid'> {
+	const { data, nav } = routing;
 	const flights: WatchedFlight[] = [];
 	const valid: ValidFlight[] = [];
 	for (const entry of entries) {
-		if (entry.groundspeed === null && leftover.has(entry.callsign)) continue;
-		const plan = entry.plan;
-		if (!plan || plan.flight_rules.toUpperCase() !== 'I') continue;
-		const departure = plan.departure.trim().toUpperCase();
-		if (!airports.has(departure)) continue;
-		if (entry.groundspeed !== null && entry.groundspeed > TAXI_SPEED) continue;
+		const found = considered(entry, airports, routing, now, leftover);
+		if (!found) continue;
+		const { plan, departure, flight, routes, tryAdrs } = found;
 
 		const base = {
 			callsign: entry.callsign,
@@ -241,16 +332,8 @@ export function settleDepartures(
 			navBasis: navBasis(plan, data.navCriteria)
 		};
 
-		const made = toFlight(entry.callsign, plan);
-		// VFR, or a plan VATSIM shouldn't have let through: nothing to check.
-		if ('problem' in made) continue;
-
-		const { flight } = made;
-		const routes = routeCandidates(flight, data.adars, data.classes, now);
 		// An event route that applies wins over everything, so no CDR is recognised (ict 0006).
 		const event = routes.some((candidate) => candidate.source === 'event');
-		// The last resort, only when no route fits: an ADR never competes with one (ict 0010).
-		const tryAdrs = routes.length === 0;
 		const adrs = tryAdrs ? adrCandidates(flight, data.adrs, data.classes, { nav }) : [];
 		const candidates = [...routes, ...(event ? [] : cdrCandidates(flight, data.cdrs)), ...adrs];
 		const settlement = settle(flight, candidates, data.navCriteria);
@@ -331,7 +414,7 @@ export async function watch(
 
 	return {
 		scope: scopeOf(),
-		...settleDepartures(feed.values(), watched, routing, now, leftover),
+		...(await settleWithFarFixes(feed.values(), watched, routing, now, leftover)),
 		cdrFile: routing.data.cdrFile
 	};
 
