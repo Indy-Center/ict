@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	buildCoverage,
 	coveredAirports,
+	coveredBy,
 	levelOf,
 	staffedBelow,
 	type Level,
@@ -96,5 +97,35 @@ describe('coverage', () => {
 	it("doesn't count a ramp, or take anything from one", () => {
 		expect(below('center', on('AAA_RMP'))).toEqual([]);
 		expect(below(null, on('AAA_TWR'))).toEqual([]);
+	});
+
+	describe('who covers an airport, top-down', () => {
+		const covers = (airport: string, ...online: Staffing[]) => {
+			const found = coveredBy(airport, online, coverage);
+			return found && [found.level, found.primary.callsign];
+		};
+		const center = on('AAA_81_CTR');
+		const approach = on('AAA_APP');
+
+		it('is the lowest level staffed there', () => {
+			expect(covers('KBBB', center, approach, on('BBB_GND'))).toEqual(['cab', 'BBB_GND']);
+			expect(covers('KBBB', center, approach, on('AAA_TWR'))).toEqual(['tracon', 'AAA_APP']);
+			expect(covers('X01', center, approach, on('BBB_GND'))).toEqual(['tracon', 'AAA_APP']);
+			expect(covers('KCCC', center, approach, on('BBB_GND'))).toEqual(['center', 'AAA_81_CTR']);
+		});
+
+		it('is a center that holds the tower itself, as center', () => {
+			expect(covers('KBBB', on('AAA_81_CTR', 'BBB_TWR'))).toEqual(['center', 'AAA_81_CTR']);
+		});
+
+		it('is nobody with only a ramp, traffic management or another airport staffed', () => {
+			expect(covers('KBBB')).toBeNull();
+			expect(covers('KBBB', on('BBB_RMP'), on('AAA_TMU'), on('CCC_TWR'))).toBeNull();
+		});
+
+		it('is the first by callsign of two at one level, however vNAS orders them', () => {
+			expect(covers('KBBB', on('BBB_TWR'), on('BBB_DEL'))).toEqual(['cab', 'BBB_DEL']);
+			expect(covers('KBBB', on('BBB_DEL'), on('BBB_TWR'))).toEqual(['cab', 'BBB_DEL']);
+		});
 	});
 });

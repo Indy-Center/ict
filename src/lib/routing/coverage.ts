@@ -146,3 +146,24 @@ export function staffedBelow(
 	}
 	return airports;
 }
+
+/**
+ * Who covers an airport, top-down (ict 0015): the lowest level staffed there, so a center does
+ * when nobody below is on. Null when nobody does. Of two at one level, the first by callsign.
+ * `staffedBelow` asks another question: which airports a level leaves to the ones under it.
+ */
+export function coveredBy(
+	airport: string,
+	online: Staffing[],
+	coverage: Coverage
+): (Staffing & { level: Level }) | null {
+	const covering = online
+		.filter((one): one is Staffing & { level: Level } => one.level !== null)
+		.filter(({ positions }) => coveredAirports(positions, coverage)?.has(airport) ?? true)
+		.sort(
+			(a, b) =>
+				LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level) ||
+				(a.primary.callsign < b.primary.callsign ? -1 : 1)
+		);
+	return covering[0] ?? null;
+}
