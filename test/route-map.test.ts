@@ -537,4 +537,180 @@ describe('route map', () => {
 		await drawing();
 		expect(box()).toBeInTheDocument();
 	});
+
+	/** Each route on the drawing: its title, its colours, and its lines with whether each is dashed. */
+	const routesOf = (svg: HTMLElement) =>
+		[...svg.querySelectorAll('g')].map((group) => {
+			const lines = [...group.querySelectorAll('polyline')];
+			return {
+				title: group.querySelector('title')?.textContent,
+				colors: [...new Set(lines.map((line) => line.getAttribute('stroke')))],
+				lines: lines.map((line) => ({
+					points: line.getAttribute('points')!.split(' ').length,
+					dashed: line.hasAttribute('stroke-dasharray')
+				}))
+			};
+		});
+	/** Each entry of the key: its words, its swatch's colour and whether the swatch is dashed. */
+	const swatches = () =>
+		within(mapBox())
+			.getAllByRole('listitem')
+			.map((item) => {
+				const line = item.querySelector('svg line')!;
+				return {
+					words: item.textContent?.trim().replace(/\s+/g, ' '),
+					color: line.getAttribute('stroke'),
+					dashed: line.hasAttribute('stroke-dasharray')
+				};
+			});
+	/** A point whose leg in is one whose path isn't held. */
+	const unheld = (name: string, latitude: number, longitude: number) => ({
+		...point(name, latitude, longitude),
+		dashed: true
+	});
+	const NOT_HELD = 'Path not held';
+
+	it('draws two routes as solid lines of two colours, each with its name', async () => {
+		stubMap();
+		await open();
+		const [filed, given] = routesOf(await drawing());
+		expect(filed).toMatchObject({ title: 'Filed', lines: [{ points: 2, dashed: false }] });
+		expect(given).toMatchObject({ title: 'ADAR T', lines: [{ points: 2, dashed: false }] });
+		expect(filed.colors).toHaveLength(1);
+		expect(given.colors).toHaveLength(1);
+		expect(filed.colors).not.toEqual(given.colors);
+		expect(swatches()).toEqual([
+			{ words: 'Filed', color: filed.colors[0], dashed: false },
+			{ words: 'ADAR T', color: given.colors[0], dashed: false }
+		]);
+	});
+
+	it('dashes a leg to a dashed point and no other, in its route’s colour', async () => {
+		const { answer } = stubMap();
+		// A stand-in point has a dashed leg either side; an arrival's last leg is dashed.
+		answer.next = answerWith(
+			[...near, unheld('SMPNC', 40, -85), unheld('SMPND', 40, -84), point('SMPNE', 41, -84)],
+			[...near, unheld('SMPNF', 41, -85)]
+		);
+		await open();
+		const svg = await drawing();
+		const [filed, given] = routesOf(svg);
+		expect(filed.lines).toEqual([
+			{ points: 2, dashed: false },
+			{ points: 3, dashed: true },
+			{ points: 2, dashed: false }
+		]);
+		expect(given.lines).toEqual([
+			{ points: 2, dashed: false },
+			{ points: 2, dashed: true }
+		]);
+		expect(filed.colors).toHaveLength(1);
+		expect(given.colors).toHaveLength(1);
+		// Each line starts where the one before it ends.
+		const [first, second, third] = linesOf(svg);
+		expect(second[0]).toEqual(first.at(-1));
+		expect(third[0]).toEqual(second.at(-1));
+		expect(drawn(svg)).toEqual(['SMPNA', 'SMPNB', 'SMPNC', 'SMPND', 'SMPNE', 'SMPNF']);
+	});
+
+	it('has "Path not held" in the key only while a leg drawn is dashed', async () => {
+		const { answer } = stubMap();
+		answer.next = answerWith(near, [...near, unheld('SMPNC', 40, -85)]);
+		await open();
+		const [filed] = routesOf(await drawing());
+		expect(swatches().map(({ words, dashed }) => ({ words, dashed }))).toEqual([
+			{ words: 'Filed', dashed: false },
+			{ words: 'ADAR T', dashed: false },
+			{ words: NOT_HELD, dashed: true }
+		]);
+		// The muted colour.
+		expect(swatches()[2].color).toBe('var(--color-muted-foreground)');
+		expect(filed.lines).toEqual([{ points: 2, dashed: false }]);
+		await fireEvent.click(chip('ADAR LOW'));
+		await waitFor(() => expect(key()).toEqual(['Filed', `ADAR LOW ${LOW}`]));
+	});
+
+	it('gives a picked route the colour of the route to give, dashed by the same rule', async () => {
+		const { answer } = stubMap();
+		await open();
+		const given = routesOf(await drawing())[1];
+		answer.next = answerWith(near, [...near, unheld('SMPNC', 40, -85)]);
+		await fireEvent.click(chip('ADAR LOW'));
+		await waitFor(() => expect(key()).toEqual(['Filed', `ADAR LOW ${LOW}`, NOT_HELD]));
+		expect(routesOf(await drawing())[1]).toEqual({
+			title: 'ADAR LOW',
+			colors: given.colors,
+			lines: [
+				{ points: 2, dashed: false },
+				{ points: 2, dashed: true }
+			]
+		});
+	});
+
+	it('draws the route to give solid when the flight has no filed route text', async () => {
+		stubMap();
+		await open({ ...flight, filedRoute: '' });
+		const routes = routesOf(await drawing());
+		expect(routes).toMatchObject([{ title: 'ADAR T', lines: [{ points: 2, dashed: false }] }]);
+		expect(swatches()).toEqual([{ words: 'ADAR T', color: routes[0].colors[0], dashed: false }]);
+	});
+
+	it('has a colour of its own for each of the four routes the endpoint can answer', async () => {
+		const { answer } = stubMap();
+		answer.next = answerWith(near, near, near, near);
+		await open();
+		const colors = routesOf(await drawing()).flatMap((route) => route.colors);
+		expect(colors).toHaveLength(4);
+		expect(new Set(colors).size).toBe(4);
+	});
+
+	it('shows and hides the crossing lines, with a ring only where one is crossed', async () => {
+		const { answer } = stubMap();
+		const map = mapOf([FILED, GIVEN]);
+		const [crossed] = map.lines;
+		map.lines = [crossed, { ...crossed, id: 'DL951', crossing: null }];
+		answer.next = Promise.resolve(Response.json(map));
+		await open();
+		const svg = await drawing();
+		const lines = () => svg.querySelectorAll('polyline[stroke-dasharray="2 4"]');
+		const rings = () =>
+			[...svg.querySelectorAll('[data-crossing]')].map((ring) =>
+				ring.getAttribute('data-crossing')
+			);
+		const show = within(mapBox()).getByRole('switch', { name: 'Show ADR crossing lines' });
+		expect(lines()).toHaveLength(0);
+		expect(rings()).toEqual([]);
+		await fireEvent.click(show);
+		expect(lines()).toHaveLength(2);
+		expect(rings()).toEqual(['DL950']);
+		// A crossing line's dots aren't a path that isn't held.
+		expect(key()).toEqual(['Filed', 'ADAR T']);
+		await fireEvent.click(show);
+		expect(lines()).toHaveLength(0);
+		expect(rings()).toEqual([]);
+	});
+
+	it('lists what is not drawn, beside its route, only when there is something', async () => {
+		const { answer } = stubMap();
+		const map = mapOf([FILED, GIVEN]);
+		map.routes[1].missed = ['SMPZY', 'SMPZZ'];
+		answer.next = Promise.resolve(Response.json(map));
+		await open();
+		await drawing();
+		expect(key()).toEqual(['Filed', 'ADAR T Not drawn: SMPZY, SMPZZ.']);
+		await fireEvent.click(chip('ADAR LOW'));
+		await waitFor(() => expect(key()).toEqual(['Filed', `ADAR LOW ${LOW}`]));
+	});
+
+	it('says so when the CMS has no navigation data', async () => {
+		const { answer } = stubMap();
+		const nothing = { points: [], missed: [] };
+		answer.next = Promise.resolve(
+			Response.json({ available: false, routes: [nothing, nothing], lines: [] })
+		);
+		await open();
+		await within(mapBox()).findByText('The CMS has no navigation data yet, so nothing is drawn.');
+		expect(within(mapBox()).queryByRole('img')).not.toBeInTheDocument();
+		expect(key()).toEqual(['Filed', 'ADAR T']);
+	});
 });

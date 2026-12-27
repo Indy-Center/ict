@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { EmptyState, FilterChip, Spinner, Switch } from '@indy-center/centerline-svelte';
 	import { untrack, type Snippet } from 'svelte';
-	import type { RouteMapData } from '$lib/routing/path';
+	import type { MapPoint, RouteMapData } from '$lib/routing/path';
 
 	type Route = { label: string; text: string };
 
@@ -10,7 +10,8 @@
 	 * (the user, 2026-12-26), so only fixes, routes and ADR crossing lines. Neither Centerline nor
 	 * the tech docs covers maps. Drawn as far as the CMS's navigation data goes, with the view
 	 * fitted to the part near Indy Center's area (ict 0027); the row's routes link to SkyVector for
-	 * the whole of one.
+	 * the whole of one. The colour says which route a line is, and dashes that the path of a leg
+	 * isn't held; the key says both in words.
 	 *
 	 * One of the flight's other routes can be picked, to see it in place of the route to give. The
 	 * pick is this map's alone: nothing outside it changes, and it goes when the map or its row is
@@ -45,8 +46,15 @@
 	const ALONE_ACROSS = 100;
 	/** The drawing's box, the same whether or not anything is in it. */
 	const FRAME = 'border-border bg-background w-full rounded-md border';
-	/** A route's colour, by its place: the filed one is quiet, the one to give stands out. */
-	const COLORS = ['var(--color-muted-foreground)', 'var(--color-primary)', 'var(--color-info)'];
+	/** A route's colour, by its place among those drawn: the first is quiet, the next stands out. */
+	const COLORS = [
+		'var(--color-muted-foreground)',
+		'var(--color-primary)',
+		'var(--color-info)',
+		'var(--color-success)'
+	];
+	/** The dashes of a leg whose path isn't held, on the drawing and in the key. */
+	const DASHES = '6 5';
 	const colorOf = (place: number) => COLORS[Math.min(place, COLORS.length - 1)];
 
 	let showLines = $state(false);
@@ -177,7 +185,35 @@
 
 	const path = (points: { x: number; y: number }[]) =>
 		points.map(({ x, y }) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+
+	/**
+	 * A route as the lines to draw, end to end: a new one wherever the legs change between solid and
+	 * dashed, a leg being dashed when the point it ends at is.
+	 */
+	function stretches(points: MapPoint[]) {
+		const found: { dashed: boolean; points: MapPoint[] }[] = [];
+		for (const [i, point] of points.slice(1).entries()) {
+			const last = found.at(-1);
+			if (last?.dashed === point.dashed) last.points.push(point);
+			else found.push({ dashed: point.dashed, points: [points[i], point] });
+		}
+		return found;
+	}
 </script>
+
+{#snippet swatch(color: string, dashed: boolean)}
+	<svg viewBox="0 0 24 8" class="h-2 w-6 shrink-0" aria-hidden="true">
+		<line
+			x1="0"
+			y1="4"
+			x2="24"
+			y2="4"
+			stroke={color}
+			stroke-width="3"
+			stroke-dasharray={dashed ? DASHES : undefined}
+		/>
+	</svg>
+{/snippet}
 
 <!-- Here before the map is, so it arrives under them. Off until pressed, as nothing is picked. -->
 {#if others.length > 0}
@@ -238,15 +274,20 @@
 				/>
 			{/each}
 			{#each map.routes as route, i (i)}
-				<polyline
-					points={path(route.points.map(place))}
-					fill="none"
-					stroke={colorOf(i)}
-					stroke-width={i === 0 ? 2 : 3}
-					stroke-dasharray={i === 0 ? '6 5' : undefined}
-					stroke-linejoin="round"
-					stroke-linecap="round"
-				/>
+				<g>
+					<title>{shown.routes[i]?.label}</title>
+					{#each stretches(route.points) as { points, dashed }, s (s)}
+						<polyline
+							points={path(points.map(place))}
+							fill="none"
+							stroke={colorOf(i)}
+							stroke-width={i === 0 ? 2 : 3}
+							stroke-dasharray={dashed ? DASHES : undefined}
+							stroke-linejoin="round"
+							stroke-linecap={dashed ? 'butt' : 'round'}
+						/>
+					{/each}
+				</g>
 			{/each}
 			{#each lines as line (line.adr + line.id)}
 				{#if line.crossing}
@@ -277,17 +318,7 @@
 		{#each shown.routes as route, i (i)}
 			{@const missed = map.routes[i]?.missed ?? []}
 			<li class="flex flex-wrap items-center gap-x-2">
-				<svg viewBox="0 0 24 8" class="h-2 w-6 shrink-0" aria-hidden="true">
-					<line
-						x1="0"
-						y1="4"
-						x2="24"
-						y2="4"
-						stroke={colorOf(i)}
-						stroke-width="3"
-						stroke-dasharray={i === 0 ? '6 5' : undefined}
-					/>
-				</svg>
+				{@render swatch(colorOf(i), false)}
 				<span>{route.label}</span>
 				{#if route === shown.pick}
 					<span class="min-w-0 font-mono break-words">{@render routeLink(route.text)}</span>
@@ -297,6 +328,12 @@
 				{/if}
 			</li>
 		{/each}
+		{#if map.routes.some(({ points }) => stretches(points).some(({ dashed }) => dashed))}
+			<li class="flex flex-wrap items-center gap-x-2">
+				{@render swatch('var(--color-muted-foreground)', true)}
+				<span>Path not held</span>
+			</li>
+		{/if}
 	</ul>
 	{#if map.lines.length > 0}
 		<Switch label="Show ADR crossing lines" bind:checked={showLines} />
