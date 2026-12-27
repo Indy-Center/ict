@@ -125,6 +125,11 @@ export const flights = sqliteTable(
 		uniqueIndex('flights_one_open')
 			.on(table.universe, table.callsign, table.departure, table.arrival)
 			.where(sql`departed_at IS NULL AND left_at IS NULL`),
+		// A universe's open rows, read by every page and every minute. SQLite won't pick the index
+		// above for them, and would read every row the universe has kept.
+		index('flights_open')
+			.on(table.universe)
+			.where(sql`departed_at IS NULL AND left_at IS NULL`),
 		index('flights_universe_first_seen').on(table.universe, table.firstSeenAt),
 		index('flights_departure').on(table.departure),
 		// Every page looks its prefiles up here every 15 seconds: without it, each reads the table.
