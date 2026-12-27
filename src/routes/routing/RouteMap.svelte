@@ -12,10 +12,11 @@
 	 * link to SkyVector for the rest.
 	 *
 	 * One of the flight's other routes can be picked, to see it in place of the route to give. The
-	 * pick is this map's alone: nothing outside it changes, and it goes when the map does. Nothing
-	 * above the key moves on a pick: the drawing stays until the next one is read.
+	 * pick is this map's alone: nothing outside it changes, and it goes when the map or its row is
+	 * closed. Nothing above the key moves on a pick: the drawing stays until the next one is read.
 	 */
 	let {
+		rowOpen,
 		departure,
 		arrival,
 		filed,
@@ -23,6 +24,8 @@
 		others = [],
 		routeLink
 	}: {
+		/** Whether the flight's row is open: closing it forgets the pick, and nothing else here. */
+		rowOpen: boolean;
 		departure: string;
 		arrival: string;
 		filed: Route;
@@ -67,39 +70,76 @@
 		return response.json();
 	}
 
-	/** The last map read, with what it was asked for: what the drawing and the key show. */
+	/** The last map read, with the routes on it: what the drawing and the key show. */
 	let shown = $state.raw<{
 		address: string;
 		routes: Route[];
 		pick: Route | null;
 		map: RouteMapData;
 	} | null>(null);
+	let reading = $state(false);
 	let failed = $state(false);
+	/** The address gone back to after a pick failed: reading it doesn't take the error words away. */
+	let fallback: string | null = null;
+
+	/** Presses a chip, or takes it back with null. */
+	function choose(text: string | null) {
+		picked = text;
+		// What is drawn already is what was asked for, so no read will clear an earlier failure.
+		if (shown?.address === address) failed = false;
+	}
 
 	// Read when the address changes, and only then: the page's refresh gives new objects each time.
 	$effect(() => {
 		const url = address;
 		return untrack(() => {
+			const retreat = url !== null && url === fallback;
+			fallback = null;
 			if (url === null) shown = null;
 			// Pressed back before the next one was read, or after it failed: it's still drawn.
 			if (url === null || url === shown?.address) return;
-			const asked = { address: url, routes: drawable, pick };
-			let current = true;
-			failed = false;
+			let latest = true;
+			const current = () => latest && url === address;
+			reading = true;
+			if (!retreat) failed = false;
 			read(url).then(
 				(map) => {
-					if (current) shown = { ...asked, map };
+					if (!current()) return;
+					reading = false;
+					shown = { address: url, routes: drawable, pick, map };
 				},
 				() => {
-					if (!current) return;
+					if (!current()) return;
+					reading = false;
 					failed = true;
 					// The chips say what is drawn, and that hasn't changed.
 					picked = shown?.pick?.text ?? null;
+					if (address !== url) fallback = address;
 				}
 			);
 			return () => {
-				current = false;
+				latest = false;
 			};
+		});
+	});
+
+	// The same map can come to stand for other routes without a read: a pick whose text is the route
+	// to give's, or a refresh that names a route anew.
+	$effect(() => {
+		const now = { routes: drawable, pick };
+		const url = address;
+		untrack(() => {
+			if (shown && shown.address === url) shown = { ...shown, ...now };
+		});
+	});
+
+	$effect(() => {
+		if (rowOpen) return;
+		untrack(() => {
+			if (picked === null) return;
+			picked = null;
+			// The pick's drawing goes with it, so a failed read can't bring it back.
+			if (shown?.address !== address) shown = null;
 		});
 	});
 
@@ -136,7 +176,7 @@
 		{#each others as other (other.text)}
 			<FilterChip
 				bind:pressed={
-					() => pick?.text === other.text, (pressed) => (picked = pressed ? other.text : null)
+					() => pick?.text === other.text, (pressed) => choose(pressed ? other.text : null)
 				}
 			>
 				{other.label}
@@ -255,7 +295,7 @@
 	{/if}
 {:else if address === null}
 	<EmptyState size="inline">No route to draw.</EmptyState>
-{:else if !failed}
+{:else if reading}
 	<Spinner label="Loading the map" />
 {/if}
 {#if failed}

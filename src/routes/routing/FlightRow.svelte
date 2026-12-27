@@ -238,13 +238,11 @@
 			{/if}
 			<Disclosure bind:open={mapOpen}>
 				{#snippet summary()}Route map{/snippet}
-				<!--
-					Read only once it's opened: every row has one. Gone when the row closes too, and the
-					route picked on it with it (ict 0020).
-				-->
-				{#if open && mapOpen}
+				<!-- Read only once it's opened: every row has one. -->
+				{#if mapOpen}
 					<div class="space-y-3 pt-1">
 						<RouteMap
+							rowOpen={open}
 							departure={flight.departure}
 							arrival={flight.arrival}
 							filed={{ label: 'Filed', text: flight.filedRoute }}

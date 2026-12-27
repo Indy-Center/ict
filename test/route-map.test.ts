@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import Page from '../src/routes/routing/+page.svelte';
-import { chime } from '../src/lib/routing/alerts';
+import { CHIME_DELAY_MS, chime } from '../src/lib/routing/alerts';
 import type { RouteMapData } from '../src/lib/routing/path';
 
 vi.mock('$app/state', () => ({ page: { url: new URL('https://tools.example/routing') } }));
@@ -14,6 +14,7 @@ vi.mock('../src/lib/routing/alerts', async (original) => ({
 }));
 
 afterEach(() => {
+	vi.useRealTimers();
 	vi.unstubAllGlobals();
 	vi.mocked(chime).mockClear();
 	localStorage.clear();
@@ -26,6 +27,8 @@ const GIVEN = 'SMPRA SMPRB';
 const LOW = 'SMPSA SMPSB';
 const CODED = 'SMPTA SMPTB';
 const LINED = 'SMPUA SMPUB';
+
+const FAILED = "The map couldn't be loaded.";
 
 const others = [
 	{ id: 'LOW', source: 'adar', label: null, text: LOW, notes: [] },
@@ -196,7 +199,49 @@ describe('route map', () => {
 		// The row still gives the route it gave.
 		expect(within(rowOf().querySelector('dl')!).getByText(GIVEN)).toBeInTheDocument();
 		expect(within(rowOf().querySelector('summary')!).getByText('ADAR T')).toBeInTheDocument();
+	});
+
+	it('never chimes for a pick', async () => {
+		vi.useFakeTimers();
+		stubMap();
+		await open();
+		await drawing();
+		await fireEvent.click(chip('ADAR LOW'));
+		await waitFor(() => expect(key()).toEqual(['Filed', `ADAR LOW ${LOW}`]));
+		await vi.advanceTimersByTimeAsync(CHIME_DELAY_MS + 1000);
 		expect(chime).not.toHaveBeenCalled();
+	});
+
+	it('names a picked route that is also the route to give, and links it', async () => {
+		const { asked, answer } = stubMap();
+		const same = { id: 'T', source: 'adar', label: null, text: GIVEN, notes: [] };
+		await open({ ...flight, others: [same, ...others] });
+		await drawing();
+		await fireEvent.click(chip('ADAR T'));
+		await waitFor(() => expect(key()).toEqual(['Filed', `ADAR T ${GIVEN}`]));
+		expect(within(mapBox()).getByRole('link', { name: GIVEN })).toBeInTheDocument();
+		expect(asked).toHaveLength(1);
+		// A pick that fails after it goes back to it.
+		answer.next = Promise.reject(new Error('offline'));
+		await fireEvent.click(chip('ADAR LOW'));
+		await within(mapBox()).findByText(FAILED);
+		expect(pressed()).toEqual(['ADAR T']);
+		expect(key()).toEqual(['Filed', `ADAR T ${GIVEN}`]);
+		await fireEvent.click(chip('ADAR T'));
+		await waitFor(() => expect(key()).toEqual(['Filed', 'ADAR T']));
+		expect(within(mapBox()).queryByText(FAILED)).not.toBeInTheDocument();
+	});
+
+	it('names the routes as the latest refresh does', async () => {
+		const { asked } = stubMap();
+		const { rerender } = await open();
+		await drawing();
+		const route = { ...flight.settlement.route, id: 'U' };
+		const renamed = { ...flight, settlement: { ...flight.settlement, route } };
+		await rerender(propsFor(renamed, 'flights'));
+		await waitFor(() => expect(key()).toEqual(['Filed', 'ADAR U']));
+		expect((await drawing()).getAttribute('aria-label')).toContain('ADAR U');
+		expect(asked).toHaveLength(1);
 	});
 
 	it('goes back to the route to give when the chip is pressed again', async () => {
@@ -280,6 +325,29 @@ describe('route map', () => {
 		expect(within(mapBox()).queryByText("The map couldn't be loaded.")).not.toBeInTheDocument();
 	});
 
+	it('says so when a pick made before the first map arrives fails, and draws the first', async () => {
+		const { asked, answer } = stubMap();
+		answer.next = new Promise(() => {});
+		await open();
+		const late = Promise.withResolvers<Response>();
+		answer.next = late.promise;
+		await fireEvent.click(chip('ADAR LOW'));
+		late.reject(new Error('offline'));
+		await drawing();
+		expect(asked).toEqual([
+			[FILED, GIVEN],
+			[FILED, LOW],
+			[FILED, GIVEN]
+		]);
+		expect(key()).toEqual(['Filed', 'ADAR T']);
+		expect(pressed()).toEqual([]);
+		expect(within(mapBox()).getByText(FAILED)).toBeInTheDocument();
+		// The next pick that works takes the words away.
+		await fireEvent.click(chip('ADAR LOW'));
+		await waitFor(() => expect(key()).toEqual(['Filed', `ADAR LOW ${LOW}`]));
+		expect(within(mapBox()).queryByText(FAILED)).not.toBeInTheDocument();
+	});
+
 	it('goes back to the chip whose route is still drawn when a second read fails', async () => {
 		const { answer } = stubMap();
 		await open();
@@ -331,6 +399,36 @@ describe('route map', () => {
 		await drawing();
 		expect(pressed()).toEqual([]);
 		expect(key()).toEqual(['Filed', 'ADAR T']);
+	});
+
+	it('keeps the crossing lines on, but not the pick, when the row is closed', async () => {
+		stubMap();
+		await open();
+		await drawing();
+		const lines = () =>
+			within(mapBox()).getByRole('switch', { name: 'Show ADR crossing lines' }) as HTMLInputElement;
+		await fireEvent.click(lines());
+		await fireEvent.click(chip('ADAR LOW'));
+		await waitFor(() => expect(key()).toEqual(['Filed', `ADAR LOW ${LOW}`]));
+		await toggle(rowOf(), false);
+		await toggle(rowOf(), true);
+		expect((await drawing()).querySelector('[data-crossing="DL950"]')).toBeInTheDocument();
+		expect(lines()).toBeChecked();
+		expect(pressed()).toEqual([]);
+	});
+
+	it('forgets the pick when the row is closed and the map cannot be read again', async () => {
+		const { answer } = stubMap();
+		await open();
+		await drawing();
+		await fireEvent.click(chip('ADAR LOW'));
+		await waitFor(() => expect(key()).toEqual(['Filed', `ADAR LOW ${LOW}`]));
+		answer.next = Promise.reject(new Error('offline'));
+		await toggle(rowOf(), false);
+		await toggle(rowOf(), true);
+		await within(mapBox()).findByText(FAILED);
+		expect(pressed()).toEqual([]);
+		expect(within(mapBox()).queryByRole('img')).not.toBeInTheDocument();
 	});
 
 	it('keeps the pick, and reads nothing again, when the page refreshes', async () => {
