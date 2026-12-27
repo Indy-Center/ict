@@ -22,7 +22,7 @@ import { readFeed, type FeedFlight, type FeedIndex } from './vatsim';
 import { readControllers, type Universe } from './vnas';
 
 /** Faster than this on the ground means the flight is moving: it's past clearance. */
-const TAXI_SPEED = 50;
+export const TAXI_SPEED = 50;
 
 /** What the page shows about any flight, whichever list it's in. */
 type ListedFlight = {

@@ -47,9 +47,23 @@ const feedCache = cached<FeedIndex>(FEED_TTL);
 
 /** key keeps a stand-in feed, such as the dev demo's, apart from the real one. */
 export function readFeed(fetcher: typeof fetch, key = 'feed'): Promise<FeedIndex> {
-	return feedCache(key, async () => {
-		const res = await fetcher(VATSIM_FEED);
-		if (!res.ok) throw new Error(`VATSIM feed answered ${res.status}`);
-		return indexFeed((await res.json()) as Feed);
-	});
+	return feedCache(key, async () => indexFeed(await fetchFeed(fetcher)));
+}
+
+/**
+ * The feed as it is now, with no earlier copy standing in for it: this throws when it can't be
+ * read. An answer in another shape is a failed read too, or every flight would look gone.
+ */
+export async function readFeedNow(fetcher: typeof fetch): Promise<FeedIndex> {
+	const feed = await fetchFeed(fetcher);
+	if (!Array.isArray(feed.pilots) || !Array.isArray(feed.prefiles)) {
+		throw new Error('VATSIM sent no lists of pilots and prefiles');
+	}
+	return indexFeed(feed);
+}
+
+async function fetchFeed(fetcher: typeof fetch): Promise<Feed> {
+	const res = await fetcher(VATSIM_FEED);
+	if (!res.ok) throw new Error(`VATSIM feed answered ${res.status}`);
+	return (await res.json()) as Feed;
 }

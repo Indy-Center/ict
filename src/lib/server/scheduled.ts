@@ -2,6 +2,7 @@ import { inspect } from 'node:util';
 import { and, eq, lt } from 'drizzle-orm';
 import { database } from './db';
 import { flights } from './db/schema';
+import { recordDepartures } from './record';
 
 type Env = App.Platform['env'];
 
@@ -13,7 +14,10 @@ export interface Job {
 }
 
 /** What the cron trigger runs every minute, in this order. To add a job, add it here. */
-const JOBS: Job[] = [{ name: 'record clean-up', run: cleanUpRecord }];
+const JOBS: Job[] = [
+	{ name: 'record clean-up', run: cleanUpRecord },
+	{ name: 'departures', run: (env, now) => recordDepartures(env, now) }
+];
 
 /**
  * Runs each job in turn. One that throws is logged and the rest still run, so a job must not
