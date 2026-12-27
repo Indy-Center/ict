@@ -76,6 +76,14 @@ describe('the sign-in gate', () => {
 		});
 	});
 
+	it.each(['/routing/audit', '/routing/audit/csv'])('covers %s', async (path) => {
+		const back = encodeURIComponent(`https://tools.flyindycenter.com${path}`);
+		expect(await visit(path)).toMatchObject({
+			thrown: { status: 303, location: `https://auth.example/login?return_url=${back}` },
+			served: false
+		});
+	});
+
 	it('serves a signed-in member, and the landing page to anyone', async () => {
 		expect(await visit('/routing', async () => ({ user: {} }))).toEqual({ served: true });
 		expect(await visit('/')).toEqual({ served: true });
