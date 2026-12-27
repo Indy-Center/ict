@@ -67,7 +67,7 @@ export const flights = sqliteTable(
 
 		// What the rules assigned, before any controller's choice. Null until it's settled. The route
 		// is the one the flight's chip on `/routing` names: on a reroute the one to give, otherwise
-		// the one it filed. Null when no route fits.
+		// the one it filed. Null when no route fits, though the pilot filed one the plan rules out.
 		settlementKind: text('settlement_kind').$type<Settlement['kind']>(),
 		settlementReason: text('settlement_reason').$type<SettlementReason>(),
 		assignedRoute: text('assigned_route'),
@@ -110,8 +110,10 @@ export const flights = sqliteTable(
 		/** The controller who covered the airport, null for none or unknown. */
 		coverageCallsign: text('coverage_callsign'),
 		result: text('result').$type<FlightResult>(),
-		/** When it went without departing. */
+		/** When it was last seen, for a flight that went without departing. */
 		leftAt: time('left_at'),
+		/** The first read of the feed it was missing from. Null while it's in the feed. */
+		missingSinceAt: time('missing_since_at'),
 
 		firstSeenAt: time('first_seen_at').notNull(),
 		/** Refreshed every few minutes at most, never on every read of the feed. */
