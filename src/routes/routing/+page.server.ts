@@ -1,11 +1,14 @@
 import { dev } from '$app/environment';
 import { fail, type RequestEvent } from '@sveltejs/kit';
+import { parseAltitude } from '$lib/routing/flight';
 import { canReturn } from '$lib/routing/overrides';
 import { needsCoordination, type SettledRoute } from '$lib/routing/settle';
+import { NAVIGATIONS, SWEATBOXES } from '$lib/routing/wording';
 import { isAuditor } from '$lib/server/auditor';
 import { rowKey } from '$lib/server/choices';
 import { demoMember } from '$lib/server/demo';
 import { markListed, saveChoice, type NewChoice } from '$lib/server/record';
+import { deleteFlights, departFlights, fileFlight } from '$lib/server/sweatbox';
 import { watchAs, type RuledFlight, type Watch, type Watcher } from '$lib/server/watch';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -169,6 +172,61 @@ const offeredOn = ({ settlement, others }: Watch['flights'][number] | Watch['val
 	...others
 ];
 
+/** The form's fields that must be filled, as a refusal names them. */
+const REQUIRED = {
+	callsign: 'callsign',
+	aircraftType: 'aircraft type',
+	departure: 'departure',
+	arrival: 'arrival',
+	altitude: 'altitude',
+	navigation: 'navigation',
+	route: 'route'
+};
+
+/**
+ * What an instructor on a sweatbox acts with, null for anyone else: only they file, depart and
+ * delete flights (the maintainer's ruling). Throws when their lists can't be read.
+ */
+async function instructing(event: RequestEvent) {
+	const who = visitor(event);
+	const { watch, watcher } = await watchFor(who);
+	const { scope, flights, valid } = watch;
+	if (!who.session || !watcher || !('instructor' in scope && scope.instructor)) return null;
+	const { universe, feed } = watcher;
+	if (universe === 'live') return null;
+	const { DB } = who.env ?? {};
+	if (!DB) throw new Error('No database to keep the flight in');
+	const cid = String(who.session.user.cid);
+	return { DB, universe, feed, cid, now: who.now, listed: [...flights, ...valid] };
+}
+type Instructing = NonNullable<Awaited<ReturnType<typeof instructing>>>;
+
+const notInstructing = () =>
+	fail(403, { message: 'Only an instructor on a sweatbox can file flights.' });
+
+/**
+ * Ends the flights the form names, each `flight` a `rowKey`, whoever filed them. All of them or
+ * none: one that is open but not on the instructor's own lists refuses the rest. One no longer open
+ * was ended by someone else, which is what was asked.
+ */
+async function end(
+	event: RequestEvent,
+	write: (seat: Instructing, named: Instructing['listed']) => Promise<void>
+) {
+	const seat = await instructing(event);
+	if (!seat) return notInstructing();
+	const form = await event.request.formData();
+	const keys = new Set(form.getAll('flight').map(String));
+	const named = seat.listed.filter((flight) => keys.has(rowKey(flight)));
+	const listed = new Set(named.map(rowKey));
+	const isElsewhere = [...seat.feed.values()].some(({ callsign, plan }) => {
+		const key = plan && rowKey({ callsign, departure: plan.departure, arrival: plan.arrival });
+		return key !== null && keys.has(key) && !listed.has(key);
+	});
+	if (isElsewhere) return fail(403, { message: "That flight isn't on your list." });
+	await write(seat, named);
+}
+
 export const actions: Actions = {
 	/** Leave a flight that needs a reroute on the route it filed. */
 	keep: (event) =>
@@ -204,5 +262,43 @@ export const actions: Actions = {
 			);
 			return route ? { kind: 'assigned', route, needsCoordination: route.needsCoordination } : null;
 		}),
-	undo: (event) => choose(event, () => 'undo')
+	undo: (event) => choose(event, () => 'undo'),
+	/** File a flight on the instructor's sweatbox. */
+	file: async (event) => {
+		const seat = await instructing(event);
+		if (!seat) return notInstructing();
+		const form = await event.request.formData();
+		const field: Field = (name) => String(form.get(name) ?? '').trim();
+		const navigation = NAVIGATIONS.find((name) => name === field('navigation'));
+
+		const errors: Record<string, string> = {};
+		for (const [name, words] of Object.entries(REQUIRED)) {
+			if (!field(name)) errors[name] = `Enter the ${words}.`;
+		}
+		if (!navigation) errors.navigation = `Enter the ${REQUIRED.navigation}.`;
+		if (field('altitude') && parseAltitude(field('altitude')) === null) {
+			errors.altitude = 'Enter an altitude in feet or as a flight level.';
+		}
+		const callsign = field('callsign').toUpperCase();
+		if (!navigation || Object.keys(errors).length > 0) return fail(400, { errors });
+
+		const { DB, universe, feed, cid, now } = seat;
+		const typed = {
+			callsign,
+			aircraftType: field('aircraftType').toUpperCase(),
+			departure: field('departure').toUpperCase(),
+			arrival: field('arrival').toUpperCase(),
+			altitude: field('altitude'),
+			navigation,
+			route: spaced(field('route')),
+			remarks: spaced(field('remarks'))
+		};
+		if (feed.has(callsign) || !(await fileFlight(DB, universe, typed, cid, now))) {
+			const message = `${callsign} is already filed on ${SWEATBOXES[universe]}.`;
+			return fail(409, { errors: { callsign: message } });
+		}
+	},
+	depart: (event) =>
+		end(event, ({ DB, universe, now }, named) => departFlights(DB, universe, named, now)),
+	delete: (event) => end(event, ({ DB, universe }, named) => deleteFlights(DB, universe, named))
 };
