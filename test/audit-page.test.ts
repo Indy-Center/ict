@@ -229,8 +229,8 @@ describe('the audit page', () => {
 	it('shows the filters in force, and sends them in the address', async () => {
 		const query = '?from=2026-12-01&to=2026-12-27&departure=KIND&result=other&group=listed';
 		await show(`${query}&page=1`, [FULL]);
-		expect(screen.getByLabelText('First seen from')).toHaveValue('2026-12-01');
-		expect(screen.getByLabelText('First seen to')).toHaveValue('2026-12-27');
+		expect(screen.getByLabelText(/^First seen from/)).toHaveValue('2026-12-01');
+		expect(screen.getByLabelText(/^First seen to/)).toHaveValue('2026-12-27');
 		expect(screen.getByLabelText('Departure')).toHaveValue('KIND');
 		expect(screen.getByLabelText('Result')).toHaveValue('other');
 		expect(screen.getByLabelText('Group')).toHaveValue('listed');
@@ -244,6 +244,15 @@ describe('the audit page', () => {
 			'href',
 			`/routing/audit/csv${query}`
 		);
+	});
+
+	it('needs both dates, and says so in their labels', async () => {
+		await show('', []);
+		for (const name of ['First seen from', 'First seen to']) {
+			const label = screen.getByText(name, { selector: 'label' });
+			expect(label).toHaveTextContent(`${name} (required)`);
+			expect(screen.getByLabelText(new RegExp(`^${name}`))).toBeRequired();
+		}
 	});
 
 	it('keeps the dev stand-in in the form, the CSV link and the pages', async () => {

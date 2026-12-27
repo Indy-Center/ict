@@ -114,14 +114,14 @@
 	>
 		{#each standIn as [name, value] (name)}<input type="hidden" {name} {value} />{/each}
 		<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-5">
-			<Field label="First seen from" hint="A UTC day.">
+			<Field label="First seen from" hint="A UTC day." required>
 				{#snippet children(control)}
-					<Input {...control} type="date" name="from" value={data.filters.from} required />
+					<Input {...control} type="date" name="from" value={data.filters.from} />
 				{/snippet}
 			</Field>
-			<Field label="First seen to" hint="A UTC day, included.">
+			<Field label="First seen to" hint="A UTC day, included." required>
 				{#snippet children(control)}
-					<Input {...control} type="date" name="to" value={data.filters.to} required />
+					<Input {...control} type="date" name="to" value={data.filters.to} />
 				{/snippet}
 			</Field>
 			<Field label="Departure">
