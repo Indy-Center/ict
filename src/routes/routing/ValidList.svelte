@@ -1,20 +1,19 @@
 <script lang="ts">
-	import { Button, EmptyState, Icon, Panel, Switch } from '@indy-center/centerline-svelte';
+	import { EmptyState, Icon, Panel } from '@indy-center/centerline-svelte';
 	import { mdiAirplaneCheck } from '@mdi/js';
-	import { canReturn, type Override, type ValidRow } from '$lib/routing/overrides';
+	import { canReturn } from '$lib/routing/overrides';
+	import type { ValidFlight } from '$lib/server/watch';
+	import Choice from './Choice.svelte';
 	import FlightRow from './FlightRow.svelte';
 
 	/* The departures that need nothing done, each with the route it's on (ict 0014). */
 	let {
 		flights,
-		openAll = false,
-		onchoose
+		openAll = false
 	}: {
-		flights: ValidRow[];
+		flights: ValidFlight[];
 		/** Every row open from the start (the dev demo's `&open`). */
 		openAll?: boolean;
-		/** The controller's choice about a flight, or null to take it back. */
-		onchoose: (flight: ValidRow, choice: Override | null) => void;
 	} = $props();
 
 	/** Which rows are open, by callsign, kept here so the 15-second refresh leaves them open. */
@@ -24,7 +23,7 @@
 	 * What the row says beside the route's chip. The chip names the route the flight is on; these
 	 * are the words that aren't a route. The only place a reason becomes words.
 	 */
-	function tags({ settlement: { reason, filed } }: ValidRow): string[] {
+	function tags({ settlement: { reason, filed } }: ValidFlight): string[] {
 		switch (reason) {
 			case 'as-filed':
 			// Nothing applies, or the plan rules out every ADR that matched: a row with no chip says
@@ -44,7 +43,7 @@
 	}
 
 	/** The switch a controller turned on to put the flight here, for turning off. */
-	const TICKED: Partial<Record<ValidRow['settlement']['reason'], string>> = {
+	const TICKED: Partial<Record<ValidFlight['settlement']['reason'], string>> = {
 		'kept-filed': "Keep the pilot's filed route",
 		'cdr-coordinated': 'Coordinated with traffic management'
 	};
@@ -78,11 +77,11 @@
 						{/if}
 					{/snippet}
 					{#if ticked}
-						<Switch label={ticked} checked={true} onchange={() => onchoose(flight, null)} />
+						<Choice {flight} action="undo" label={ticked} on={true} />
+					{:else if reason === 'assigned'}
+						<Choice {flight} action="undo" label="Undo assignment" />
 					{:else if canReturn(flight.settlement)}
-						<Button size="sm" variant="secondary" onclick={() => onchoose(flight, 'returned')}>
-							Assign ADAR route
-						</Button>
+						<Choice {flight} action="return" label="Assign ADAR route" />
 					{/if}
 				</FlightRow>
 			{/each}

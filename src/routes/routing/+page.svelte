@@ -11,19 +11,8 @@
 		unlockSound,
 		type Volume
 	} from '$lib/routing/alerts';
-	import {
-		applyOverrides,
-		flightKey,
-		pruneOverrides,
-		savedOverrides,
-		savedPicks,
-		saveOverrides,
-		savePicks,
-		type Override,
-		type Overrides,
-		type Picks
-	} from '$lib/routing/overrides';
 	import { saveBelow, savedBelow, savedHidden, saveHidden } from '$lib/routing/preferences';
+	import type { ValidFlight, WatchedFlight } from '$lib/server/watch';
 	import { APP } from '$lib/tools';
 	import Settings from './Settings.svelte';
 	import ValidList from './ValidList.svelte';
@@ -56,12 +45,8 @@
 		}
 		return [];
 	});
-	/** The controller's choices about flights, kept for the browser session. */
-	let overrides = $state<Overrides>({});
-	/** The routes the controller picked among those as good as each other, kept the same way. */
-	let picks = $state<Picks>({});
-	/** The two lists with those choices made. */
-	const lists = $derived(applyOverrides(data.watch ?? { flights: [], valid: [] }, overrides));
+	/** The two lists as the server has them, every controller's choices made. */
+	const lists = $derived(data.watch ?? { flights: [], valid: [] });
 	const flights = $derived(lists.flights.filter((f) => !hidden.includes(f.departure)));
 	/** Those that need nothing: shown, but never counted, flashed or chimed for. */
 	const valid = $derived(lists.valid.filter((f) => !hidden.includes(f.departure)));
@@ -79,47 +64,34 @@
 	let seen: Set<string> | undefined;
 	/** Chimes waiting out their delay, cleared when the page goes. */
 	const chimes = new Set<ReturnType<typeof setTimeout>>();
-	const keysOf = (list: typeof lists.flights) =>
+	const keysOf = (list: WatchedFlight[]) =>
 		new Set(list.map((f) => `${f.callsign}:${f.settlement.issue}`));
+
+	/** Flights that had a controller's choice when the lists were last read, by `planOf`. */
+	let chosen = new Set<string>();
+	const planOf = (f: WatchedFlight | ValidFlight) =>
+		[f.callsign, f.departure, f.arrival, f.filedRoute].join('|');
+	/**
+	 * Whether a flight is where it is by someone's choice, or by one just taken back: never news,
+	 * for anyone (ict 0015). A pilot who refiled since is.
+	 */
+	const wasMoved = (f: WatchedFlight) => !!f.choice || chosen.has(planOf(f));
 	/**
 	 * For a change the member makes to what's listed: what it brings in isn't news. A flight that
 	 * comes to them because a position below signed off is.
 	 */
 	const markAllSeen = () => (seen = keysOf(lists.flights));
 
-	// Read with every watch, dropping the choices for flights that have gone. This effect comes
-	// before the alerts', so a flight the member returned isn't news when the page loads.
-	$effect(() => {
-		if (!data.watch) return;
-		const kept = pruneOverrides(savedOverrides(), data.watch);
-		saveOverrides(kept);
-		overrides = kept;
-		const keptPicks = pruneOverrides(savedPicks(), data.watch);
-		savePicks(keptPicks);
-		picks = keptPicks;
-	});
-
-	/** Picks the route a flight's row gives, by its id. */
-	function pick(flight: Parameters<typeof flightKey>[0], id: string) {
-		const next = { ...picks, [flightKey(flight)]: id };
-		picks = next;
-		savePicks(next);
-	}
-
-	/** Makes a choice about a flight, or takes it back with null. */
-	function choose(flight: Parameters<typeof flightKey>[0], choice: Override | null) {
-		const next = { ...overrides };
-		if (choice) next[flightKey(flight)] = choice;
-		else delete next[flightKey(flight)];
-		overrides = next;
-		saveOverrides(next);
-		markAllSeen();
-	}
-
 	$effect(() => {
 		const keys = keysOf(flights);
-		const fresh = seen === undefined ? [] : [...keys].filter((key) => !seen!.has(key));
+		const news = keysOf(flights.filter((f) => !wasMoved(f)));
+		const fresh = seen === undefined ? [] : [...news].filter((key) => !seen!.has(key));
 		seen = keys;
+		// Kept as it was through a read that failed.
+		if (data.watch) {
+			const all = [...data.watch.flights, ...data.watch.valid];
+			chosen = new Set(all.filter((f) => f.choice).map(planOf));
+		}
 		if (fresh.length === 0) return;
 		if (document.hidden) flashing = true;
 		// The chime waits, and plays only if a flight that came in is still listed by then.
@@ -188,15 +160,8 @@
 		<div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
 			{#if data.watch}
 				<div class="min-w-0 space-y-6">
-					<WatchList
-						watch={{ ...data.watch, flights }}
-						{hidden}
-						openAll={data.openAll}
-						onchoose={choose}
-						{picks}
-						onpick={pick}
-					/>
-					<ValidList flights={valid} openAll={data.openAll} onchoose={choose} />
+					<WatchList watch={{ ...data.watch, flights }} {hidden} openAll={data.openAll} />
+					<ValidList flights={valid} openAll={data.openAll} />
 				</div>
 			{:else if !data.signedIn}
 				<Alert level="danger">

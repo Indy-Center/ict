@@ -1,10 +1,17 @@
-import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { Toaster } from '@indy-center/centerline-svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { invalidate } from '$app/navigation';
 import Page from '../src/routes/routing/+page.svelte';
 import { chime } from '../src/lib/routing/alerts';
 
-vi.mock('$app/state', () => ({ page: { url: new URL('https://tools.example/routing') } }));
+vi.mock('$app/state', () => ({
+	page: { url: new URL('https://tools.example/routing?demo=IND_GND') }
+}));
+vi.mock('$app/navigation', () => ({ invalidate: vi.fn() }));
+// SvelteKit's own needs a started app to read an answer's data; `answer` below writes it plain.
+vi.mock('$app/forms', () => ({ deserialize: JSON.parse }));
 
 // jsdom has no Web Audio: count the chimes instead of playing them.
 vi.mock('../src/lib/routing/alerts', async (original) => ({
@@ -15,9 +22,10 @@ vi.mock('../src/lib/routing/alerts', async (original) => ({
 afterEach(() => {
 	vi.useRealTimers();
 	vi.unstubAllEnvs();
+	vi.unstubAllGlobals();
 	vi.mocked(chime).mockClear();
+	vi.mocked(invalidate).mockClear();
 	localStorage.clear();
-	sessionStorage.clear();
 });
 
 // Invented values throughout.
@@ -165,19 +173,28 @@ describe('route page', () => {
 
 	it('lists the other routes under More routes, each with its notes and a copy button', async () => {
 		const others = [
-			{ id: 'LOW', source: 'adar', label: null, text: 'SMPLA SMPLB', notes: [] },
+			{
+				id: 'LOW',
+				source: 'adar',
+				label: null,
+				text: 'SMPLA SMPLB',
+				notes: ['Coordinate with traffic management.'],
+				needsCoordination: true
+			},
 			{
 				id: 'SMPINDO2',
 				source: 'cdr',
 				label: 'SMPINDO2',
 				text: 'SMPFC SMPFD',
-				notes: ['Coordinate with traffic management.']
+				notes: ['Coordinate with traffic management.'],
+				needsCoordination: true
 			}
 		];
 		show({ scope: { kind: 'all', staffed: [] }, flights: [{ ...flagged, others }] });
 		const more = screen.getByText('More routes (2)').closest('details')!;
 		expect(within(more).getByText('ADAR LOW')).toBeInTheDocument();
-		expect(within(more).getByText('Coordinate with traffic management.')).toBeInTheDocument();
+		// On every route that needs it, not only a CDR.
+		expect(within(more).getAllByText('Coordinate with traffic management.')).toHaveLength(2);
 		const copied = vi.fn().mockResolvedValue(undefined);
 		Object.assign(navigator, { clipboard: { writeText: copied } });
 		await fireEvent.click(within(more).getByRole('button', { name: 'Copy CDR SMPINDO2 for TST9' }));
@@ -660,13 +677,11 @@ describe('route page', () => {
 		const second = adr('SMPADR2', 'SMPDPB2 SMPKC SMPYY');
 		const third = adr('SMPADR3', 'SMPDPC3 SMPKC SMPYY');
 		const given = settledAs({ route: first });
-		const choice = settledAs({ route: first, alternatives: [second, third] });
+		const tied = [second, third].map((route) => ({ ...route, needsCoordination: false }));
 		const watching = (...flights: object[]) => ({ scope: all, flights });
 
 		const item = () => screen.getByText('TST9').closest('li')!;
 		const inRow = () => within(item().querySelector('details')!);
-		const options = () => inRow().queryAllByRole('radio');
-		const option = (name: string) => inRow().getByRole('radio', { name });
 		const copyButtons = () => within(item()).getAllByRole('button', { name: /^Copy/ });
 		/** What each copy button on the flight's row copies, the closed row's own last. */
 		async function copies() {
@@ -698,85 +713,37 @@ describe('route page', () => {
 			expect(within(item()).queryByText(/^ADR/)).not.toBeInTheDocument();
 		});
 
-		it('offers no options without alternatives', () => {
+		const AS_GOOD = { name: 'Routes as good as the one to give' };
+
+		it('offers none to assign in its place without alternatives', () => {
 			show(watching(given));
-			expect(options()).toEqual([]);
-			expect(screen.queryByText(/Pick the departure/)).not.toBeInTheDocument();
+			expect(screen.queryByRole('list', AS_GOOD)).not.toBeInTheDocument();
+			expect(screen.queryByRole('button', { name: /^Assign/ })).not.toBeInTheDocument();
 		});
 
-		it('offers each route above the one to amend to, in order, with the first picked', async () => {
-			show(watching(choice));
-			const group = inRow().getByRole('group', {
-				name: 'Pick the departure for the runway in use'
-			});
-			expect(options().map((radio) => radio.closest('label')?.textContent?.trim())).toEqual([
-				first.text,
-				second.text,
-				third.text
-			]);
-			expect(option(first.text)).toBeChecked();
-			const below = group.compareDocumentPosition(screen.getByText('Remarks'));
+		it('offers those as good to assign, above the route to give, in order', () => {
+			show(watching(settledAs({ route: first, alternatives: tied })));
+			const list = inRow().getByRole('list', AS_GOOD);
+			expect(
+				within(list)
+					.getAllByRole('button', { name: /^Assign/ })
+					.map((button) => button.getAttribute('aria-label'))
+			).toEqual(['Assign ADR SMPADR2 to TST9', 'Assign ADR SMPADR3 to TST9']);
+			expect(within(list).getByText(second.text)).toBeInTheDocument();
+			const below = list.compareDocumentPosition(screen.getByText('Remarks'));
 			expect(below & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-			await expectGiven(first);
+			expect(inRow().queryByRole('radio')).not.toBeInTheDocument();
 		});
 
-		it('gives the route picked, chip and commands included', async () => {
-			show(watching(choice));
-			await fireEvent.click(option(second.text));
-			expect(option(second.text)).toBeChecked();
-			expect(option(first.text)).not.toBeChecked();
+		it('gives the route a controller assigned everywhere on the row, and offers to undo it', async () => {
+			const at = '2026-12-27T14:02:00.000Z';
+			const choice = { kind: 'assigned', position: 'IND_GND', at };
+			const note = 'Update the requested altitude: FL230 or below.';
+			show(watching({ ...settledAs({ route: second, note }), choice }));
 			await expectGiven(second);
-			await fireEvent.click(option(first.text));
-			await expectGiven(first);
-		});
-
-		it('changes only the flight picked for', async () => {
-			show(watching(choice, { ...choice, callsign: 'TST8' }));
-			await fireEvent.click(option(second.text));
-			const other = screen.getByText('TST8').closest('li')!;
-			expect(within(other).getByText('ADR SMPADR1')).toBeInTheDocument();
-			expect(within(other).getByRole('radio', { name: first.text })).toBeChecked();
-		});
-
-		it('keeps the pick over a refresh and a reload, until the flight goes', async () => {
-			const page = show(watching(choice));
-			await fireEvent.click(option(second.text));
-			await page.rerender(propsFor(watching({ ...choice })));
-			await tick();
-			await expectGiven(second);
-			page.unmount();
-			const again = show(watching(choice));
-			await tick();
-			await expectGiven(second);
-			expect(JSON.parse(sessionStorage.getItem('ict:route:pick')!)).toEqual({
-				'TST9|KIND|KORD|SMPXX': 'SMPADR2'
-			});
-			await again.rerender(propsFor(watching()));
-			await tick();
-			await again.rerender(propsFor(watching(choice)));
-			await tick();
-			await expectGiven(first);
-		});
-
-		it('ignores a pick that is no longer an option', async () => {
-			const page = show(watching(choice));
-			await fireEvent.click(option(second.text));
-			await page.rerender(propsFor(watching(settledAs({ route: first, alternatives: [third] }))));
-			await tick();
-			expect(options()).toHaveLength(2);
-			expect(option(first.text)).toBeChecked();
-			await expectGiven(first);
-		});
-
-		it('still keeps the filed route after a pick, and has the pick when that is undone', async () => {
-			show(watching(choice));
-			await fireEvent.click(option(second.text));
-			const keep = { name: "Keep the pilot's filed route" };
-			await fireEvent.click(screen.getByRole('switch', keep));
-			const validPanel = within(screen.getByRole('region', { name: 'Valid (1)' }));
-			expect(validPanel.getByText('Kept as filed')).toBeInTheDocument();
-			await fireEvent.click(validPanel.getByRole('switch', keep));
-			await expectGiven(second);
+			expect(inRow().getByText(note)).toBeInTheDocument();
+			expect(inRow().getByRole('button', { name: 'Undo assignment' })).toBeInTheDocument();
+			expect(inRow().queryByRole('switch')).not.toBeInTheDocument();
 		});
 	});
 
@@ -792,77 +759,248 @@ describe('route page', () => {
 		});
 		const attention = () => screen.getByRole('region', { name: /^Needs attention/ });
 		const validPanel = () => screen.getByRole('region', { name: /^Valid/ });
-		const titles = (needing: number, fine: number) => {
-			expect(
-				screen.getByRole('heading', { level: 2, name: `Needs attention (${needing})` })
-			).toBeInTheDocument();
-			expect(
-				screen.getByRole('heading', { level: 2, name: `Valid (${fine})` })
-			).toBeInTheDocument();
-		};
 		const keep = "Keep the pilot's filed route";
 		const coordinated = 'Coordinated with traffic management';
 		const box = (name: string) => screen.getByRole('switch', { name });
 		const button = (name: string) => screen.queryByRole('button', { name });
 
-		it('moves a reroute kept as filed to the valid list, and back when unticked', async () => {
+		const by = (kind: string, position: string | null = 'IND_GND') => ({
+			choice: { kind, position, at: '2026-12-27T14:02:00.000Z' }
+		});
+		/** The flight once a choice made it valid. */
+		const fine = (reason: string, kind: string, filed: object | null = null) => ({
+			...flagged,
+			settlement: { kind: 'valid', reason, filed, route: flagged.settlement.route },
+			...by(kind)
+		});
+		const other = (needsCoordination: boolean) => ({
+			id: 'LOW',
+			source: 'adar',
+			label: null,
+			text: 'SMPLA SMPLB',
+			notes: needsCoordination ? ['Coordinate with traffic management.'] : [],
+			needsCoordination
+		});
+
+		/** What the page sent the server, by action. */
+		let sent: { address: string; fields: Record<string, unknown> }[];
+		/** Stands in for the page's actions. */
+		function answer(result: object, ok = true) {
+			sent = [];
+			const post = async (address: string, { body }: { body: FormData }) => {
+				sent.push({ address, fields: Object.fromEntries(body) });
+				if (!ok) throw new TypeError('An invented network failure');
+				return new Response(JSON.stringify(result));
+			};
+			vi.stubGlobal('fetch', vi.fn(post));
+		}
+		beforeEach(() => {
+			answer({ type: 'success', status: 204 });
+			// jsdom has no modal dialogs: enough of one to open and close.
+			HTMLDialogElement.prototype.showModal = function () {
+				this.open = true;
+			};
+			HTMLDialogElement.prototype.close = function () {
+				this.open = false;
+				this.dispatchEvent(new Event('close'));
+			};
+		});
+
+		const plan = { callsign: 'TST9', departure: 'KIND', arrival: 'KORD', filedRoute: 'SMPXX' };
+		const to = (action: string) => `/routing?/${action}&demo=IND_GND`;
+		const question = () => screen.findByRole('alertdialog');
+		const reloaded = () => waitFor(() => expect(invalidate).toHaveBeenCalledWith('app:watch'));
+
+		it('asks for coordination before keeping the filed route, then saves it and reloads', async () => {
 			show({ scope: all, flights: [flagged] });
-			expect(box(keep)).not.toBeChecked();
 			await fireEvent.click(box(keep));
-			titles(0, 1);
-			expect(within(attention()).queryByText('TST9')).not.toBeInTheDocument();
-			expect(within(validPanel()).getByText('Kept as filed')).toBeInTheDocument();
-			const row = within(validPanel()).getByText('TST9').closest('details')!;
-			expect(within(row).getByRole('switch', { name: keep })).toBeChecked();
-			await fireEvent.click(box(keep));
-			titles(1, 0);
-			expect(box(keep)).not.toBeChecked();
+			const asked = await question();
+			expect(asked).toHaveAccessibleName('Keep the filed route?');
+			expect(asked).toHaveTextContent('TST9 stays on SMPXX.');
+			expect(asked).toHaveTextContent('Confirm this was coordinated.');
+			expect(sent).toEqual([]);
+			await fireEvent.click(within(asked).getByRole('button', { name: 'Coordinated' }));
+			await reloaded();
+			expect(sent).toEqual([{ address: to('keep'), fields: { ...plan, confirmed: 'true' } }]);
 		});
 
-		it('moves a coordinated CDR to the valid list, and back when unticked', async () => {
+		it.each([
+			['keeping the filed route', () => box(keep)],
+			['assigning a route that needs coordination', () => button('Assign ADAR LOW to TST9')!]
+		])('sends nothing when %s is cancelled', async (_, control) => {
+			show({ scope: all, flights: [{ ...flagged, others: [other(true)] }] });
+			await fireEvent.click(control());
+			await fireEvent.click(within(await question()).getByRole('button', { name: 'Cancel' }));
+			await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+			expect(sent).toEqual([]);
+			expect(invalidate).not.toHaveBeenCalled();
+			// The switch is back where it was.
+			await waitFor(() => expect(box(keep)).not.toBeChecked());
+			// And it can be asked for again.
+			await fireEvent.click(control());
+			expect(await question()).toBeInTheDocument();
+			await fireEvent.click(within(await question()).getByRole('button', { name: 'Cancel' }));
+		});
+
+		it('asks about the plan the row showed, though the pilot refiles meanwhile', async () => {
+			const page = show({ scope: all, flights: [flagged] });
+			await fireEvent.click(box(keep));
+			const asked = await question();
+			await page.rerender(propsFor({ scope: all, flights: [{ ...flagged, filedRoute: 'SMPYY' }] }));
+			await fireEvent.click(within(asked).getByRole('button', { name: 'Coordinated' }));
+			await reloaded();
+			expect(sent[0].fields.filedRoute).toBe('SMPXX');
+		});
+
+		const chosen = { source: 'adar', id: 'LOW', route: 'SMPLA SMPLB' };
+
+		it.each([
+			['a flight that needs a reroute', { flights: [{ ...flagged, others: [other(false)] }] }],
+			[
+				'a valid flight',
+				{
+					flights: [],
+					valid: [{ ...fine('as-filed', ''), choice: undefined, others: [other(false)] }]
+				}
+			],
+			['one with a route as good', { flights: [settledAs({ alternatives: [other(false)] })] }]
+		])('assigns a route with no coordination to %s without a question', async (_, lists) => {
+			show({ scope: all, ...lists });
+			await fireEvent.click(button('Assign ADAR LOW to TST9')!);
+			await reloaded();
+			expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+			expect(sent).toEqual([{ address: to('assign'), fields: { ...plan, ...chosen } }]);
+		});
+
+		it('names a route that needs coordination in the question, and sends the answer', async () => {
+			show({ scope: all, flights: [{ ...flagged, others: [other(true)] }] });
+			await fireEvent.click(button('Assign ADAR LOW to TST9')!);
+			const asked = await question();
+			expect(asked).toHaveAccessibleName('Assign ADAR LOW?');
+			expect(asked).toHaveTextContent('TST9 gets SMPLA SMPLB.');
+			await fireEvent.click(within(asked).getByRole('button', { name: 'Coordinated' }));
+			await reloaded();
+			expect(sent).toEqual([
+				{ address: to('assign'), fields: { ...plan, ...chosen, confirmed: 'true' } }
+			]);
+		});
+
+		it.each([
+			['a CDR coordinated', { flights: [coordinate] }, () => box(coordinated), 'coordinated'],
+			[
+				'a CDR returned to the ADAR route',
+				{ flights: [], valid: [{ ...onCdr(), callsign: 'TST9', filedRoute: 'SMPXX' }] },
+				() => button('Assign ADAR route')!,
+				'return'
+			],
+			[
+				'a returned CDR accepted again',
+				{ flights: [{ ...settledAs({ filed }), returned: true, ...by('returned') }] },
+				() => button('Accept CDR SMPINDO2')!,
+				'undo'
+			],
+			[
+				'a kept route given up',
+				{ flights: [], valid: [fine('kept-filed', 'kept-filed')] },
+				() => box(keep),
+				'undo'
+			],
+			[
+				'a coordination taken back',
+				{ flights: [], valid: [fine('cdr-coordinated', 'coordinated', filed)] },
+				() => box(coordinated),
+				'undo'
+			],
+			[
+				'an assignment undone',
+				{ flights: [{ ...flagged, ...by('assigned') }] },
+				() => button('Undo assignment')!,
+				'undo'
+			],
+			[
+				'an assignment undone once filed',
+				{ flights: [], valid: [fine('assigned', 'assigned')] },
+				() => button('Undo assignment')!,
+				'undo'
+			]
+		])('saves %s without a question', async (_, lists, control, action) => {
+			show({ scope: all, ...lists });
+			await fireEvent.click(control());
+			await reloaded();
+			expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+			expect(sent).toEqual([{ address: to(action), fields: plan }]);
+		});
+
+		it.each([
+			[
+				"the server's message",
+				{ type: 'failure', status: 409, data: { message: 'An invented refusal.' } },
+				true,
+				'An invented refusal.'
+			],
+			[
+				'its own on an error',
+				{ type: 'error', status: 500 },
+				true,
+				"We couldn't save that. Try again."
+			],
+			['its own when nothing answers', {}, false, "We couldn't save that. Try again."]
+		])('shows %s when a choice is not saved, and reloads', async (_, result, ok, message) => {
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			answer(result, ok);
+			render(Toaster);
 			show({ scope: all, flights: [coordinate] });
-			expect(screen.queryByRole('switch', { name: keep })).not.toBeInTheDocument();
 			await fireEvent.click(box(coordinated));
-			titles(0, 1);
-			expect(within(validPanel()).getByText('CDR SMPINDO2')).toBeInTheDocument();
-			expect(within(validPanel()).getByText('Coordinated')).toBeInTheDocument();
-			const row = within(validPanel()).getByText('TST9').closest('details')!;
-			expect(within(row).getByRole('switch', { name: coordinated })).toBeChecked();
-			await fireEvent.click(box(coordinated));
-			titles(1, 0);
-			expect(within(attention()).getByText('CDR: coordinate')).toBeInTheDocument();
+			await reloaded();
+			expect((await screen.findAllByText(message)).length).toBeGreaterThan(0);
+			await waitFor(() => expect(box(coordinated)).not.toBeChecked());
+			vi.mocked(console.error).mockRestore();
 		});
 
-		it('returns a CDR to the ADAR route, and accepts it again', async () => {
-			show({ scope: all, flights: [], valid: [onCdr()] });
-			await fireEvent.click(button('Assign ADAR route')!);
-			titles(1, 0);
-			expect(within(attention()).getByText('Amend route to SMPAA SMPAB')).toBeInTheDocument();
-			expect(screen.queryByRole('switch', { name: keep })).not.toBeInTheDocument();
-			await fireEvent.click(button('Accept CDR SMPINDO2')!);
-			titles(0, 1);
-			expect(within(validPanel()).getByText('CDR SMPINDO2')).toBeInTheDocument();
+		it.each([
+			['kept-filed', 'Kept as filed', 'Kept as filed by IND_GND, 1402Z'],
+			['cdr-coordinated', 'Coordinated', 'Coordinated by IND_GND, 1402Z'],
+			['assigned', 'Assigned', 'Assigned by IND_GND, 1402Z']
+		])('badges a flight valid as %s, and says whose choice it was', (reason, badge, who) => {
+			const kind = reason === 'cdr-coordinated' ? 'coordinated' : reason;
+			show({ scope: all, flights: [], valid: [fine(reason, kind, filed)] });
+			const row = within(validPanel()).getByText('TST9').closest('details')!;
+			expect(within(row.querySelector('summary')!).getByText(badge)).toBeInTheDocument();
+			expect(within(row).getByText('Choice').nextElementSibling).toHaveTextContent(who);
+			if (reason !== 'assigned') expect(within(row).getByRole('switch')).toBeChecked();
+		});
+
+		it('says whose choice put a flight in Needs attention, position or not', () => {
+			const returned = { ...settledAs({ filed }), returned: true, ...by('returned', null) };
+			const assigned = { ...flagged, callsign: 'TST8', ...by('assigned') };
+			show({ scope: all, flights: [assigned, returned] });
+			const who = (callsign: string) =>
+				within(within(attention()).getByText(callsign).closest('details')!).getByText('Choice')
+					.nextElementSibling;
+			expect(who('TST8')).toHaveTextContent('Assigned by IND_GND, 1402Z');
+			expect(who('TST9')).toHaveTextContent('Returned to the route that applies, 1402Z');
+		});
+
+		it('keeps no choice in the browser, and reads none from it', () => {
+			sessionStorage.setItem(
+				'ict:route:overrides',
+				JSON.stringify({ 'TST9|KIND|KORD|SMPXX': 'kept-filed' })
+			);
+			const read = vi.spyOn(Storage.prototype, 'getItem');
+			show({ scope: all, flights: [flagged] });
+			expect(within(attention()).getByText('TST9')).toBeInTheDocument();
+			// Volume and what to show, no more.
+			for (const [key] of read.mock.calls) {
+				expect(key).toMatch(/^ict:route:(volume|sound|hidden|below)$/);
+			}
+			read.mockRestore();
+			sessionStorage.clear();
 		});
 
 		it('offers no way back when no other route applies', () => {
 			show({ scope: all, flights: [], valid: [onCdr(null)] });
 			expect(within(validPanel()).getByText('CDR SMPINDO2')).toBeInTheDocument();
 			expect(button('Assign ADAR route')).not.toBeInTheDocument();
-		});
-
-		it('keeps the choices over a reload, and drops one whose flight has gone', async () => {
-			const watch = { scope: all, flights: [flagged] };
-			const first = show(watch);
-			await fireEvent.click(box(keep));
-			first.unmount();
-			const second = show(watch);
-			await tick();
-			titles(0, 1);
-			await second.rerender(propsFor({ scope: all, flights: [] }));
-			await tick();
-			await second.rerender(propsFor(watch));
-			await tick();
-			titles(1, 0);
 		});
 
 		describe('the chime', () => {
@@ -872,64 +1010,60 @@ describe('route page', () => {
 				vi.advanceTimersByTime(6000);
 			};
 
+			const kept = fine('kept-filed', 'kept-filed');
+
+			// Whoever chose: all this page sees is the lists the server sends next.
 			it.each([
-				['a reroute', flagged, keep],
-				['a coordination', coordinate, coordinated]
-			])('stays silent as %s is ticked and unticked', async (_, flight, name) => {
+				['a kept route given up', [kept], flagged],
+				['a coordination taken back', [fine('cdr-coordinated', 'coordinated', filed)], coordinate],
+				['a CDR returned', [onCdr()], { ...flagged, callsign: 'TST2', ...by('returned') }],
+				[
+					'a valid flight assigned another route',
+					[{ ...kept, choice: undefined }],
+					{ ...flagged, ...by('assigned') }
+				],
+				['an assignment undone once filed', [fine('assigned', 'assigned')], flagged]
+			])('stays silent for %s', async (_, valid, moved) => {
 				vi.useFakeTimers();
-				show({ scope: all, flights: [flight] });
+				const page = show({ scope: all, flights: [], valid });
 				await tick();
-				await fireEvent.click(box(name));
-				await wait();
-				expect(chime).not.toHaveBeenCalled();
-				expect(document.title).toMatch(/^Routing/);
-				await fireEvent.click(box(name));
+				await page.rerender(propsFor({ scope: all, flights: [moved] }));
 				await wait();
 				expect(chime).not.toHaveBeenCalled();
 				expect(document.title).toMatch(/^\(1\) Routing/);
+				// Nor on the refreshes after it.
+				await page.rerender(propsFor({ scope: all, flights: [{ ...moved }] }));
+				await wait();
+				expect(chime).not.toHaveBeenCalled();
 			});
 
-			it("doesn't sound for a flight ticked before its delay is up", async () => {
+			it('sounds for a new flight that comes in with one that was moved', async () => {
+				vi.useFakeTimers();
+				const page = show({ scope: all, flights: [], valid: [kept] });
+				await tick();
+				await page.rerender(
+					propsFor({ scope: all, flights: [flagged, { ...flagged, callsign: 'TST8' }] })
+				);
+				await wait();
+				expect(chime).toHaveBeenCalledOnce();
+			});
+
+			it("doesn't sound for a flight dealt with before its delay is up", async () => {
 				vi.useFakeTimers();
 				const page = show({ scope: all, flights: [] });
 				await tick();
 				await page.rerender(propsFor({ scope: all, flights: [flagged] }));
 				await tick();
-				await fireEvent.click(box(keep));
+				await page.rerender(propsFor({ scope: all, flights: [], valid: [kept] }));
 				await wait();
-				expect(chime).not.toHaveBeenCalled();
-			});
-
-			it('stays silent on a return to the ADAR route, and on accepting the CDR', async () => {
-				vi.useFakeTimers();
-				show({ scope: all, flights: [], valid: [onCdr()] });
-				await tick();
-				await fireEvent.click(button('Assign ADAR route')!);
-				await wait();
-				expect(chime).not.toHaveBeenCalled();
-				await fireEvent.click(button('Accept CDR SMPINDO2')!);
-				await wait();
-				expect(chime).not.toHaveBeenCalled();
-			});
-
-			it('stays silent for a returned flight when the page is loaded again', async () => {
-				vi.useFakeTimers();
-				const watch = { scope: all, flights: [], valid: [onCdr()] };
-				const first = show(watch);
-				await fireEvent.click(button('Assign ADAR route')!);
-				first.unmount();
-				show(watch);
-				await wait();
-				titles(1, 0);
 				expect(chime).not.toHaveBeenCalled();
 			});
 
 			it('sounds, with the title flashing, when a refile drops the choice', async () => {
 				vi.useFakeTimers();
 				const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
-				const page = show({ scope: all, flights: [flagged] });
+				const page = show({ scope: all, flights: [], valid: [kept] });
 				await tick();
-				await fireEvent.click(box(keep));
 				await page.rerender(
 					propsFor({ scope: all, flights: [{ ...flagged, filedRoute: 'SMPYY' }] })
 				);
