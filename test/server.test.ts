@@ -647,7 +647,13 @@ describe('watch', () => {
 		const nav = {
 			fixes: { fixes: near },
 			airports: { airports: [{ code: 'KIND', name: null, latitude: 37, longitude: -87 }] },
-			airways: { airways: [{ id: 'T98', fixes: ['SMPQX', 'SMPQN', 'SMPQF'].map(ref) }] },
+			airways: {
+				airways: [
+					{ id: 'T98', fixes: ['SMPQX', 'SMPQN', 'SMPQF'].map(ref) },
+					// Both ends near, with a far fix between them.
+					{ id: 'T97', fixes: ['SMPQX', 'SMPQN', 'SMPQY'].map(ref) }
+				]
+			},
 			'departure-procedures': {
 				procedures: [
 					{ id: 'SMPQP1', rnav: true, commonRoute: [ref('SMPQX')], airports: [], transitions: [] }
@@ -832,6 +838,14 @@ describe('watch', () => {
 				else expect(await result).toEqual([]);
 			}
 		);
+
+		it('holds back a flight whose names are all held for an unheld fix its airway passes', async () => {
+			const { poll, record, lookups } = await worker([{ route: 'SMPQX T97 SMPQY' }], down);
+			expect(await poll()).toMatchObject({ attention: [], fine: [] });
+			expect(await record()).toEqual([]);
+			expect(lookups[0]).toEqual(['SMPQN', 'SMPQX', 'SMPQY']);
+			expect(await poll(after(60))).toMatchObject({ attention: [], fine: ['TST1'] });
+		});
 
 		it('lists a flight from the fixes held once it has been in the feed for a minute', async () => {
 			const { poll, record, lookups } = await worker([FAR], down);

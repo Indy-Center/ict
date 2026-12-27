@@ -30,7 +30,7 @@ No address serves the shared record: the cron trigger writes it every minute ([T
   - `nav-criteria`: what each navigation criteria asks of a flight plan, from ERAM's adaptation, cached the same way. A built-in copy of `rnav-departure`, `rnav-arrival` and `point-to-point` (`DEFAULT_NAV_CRITERIA` in `pbn.ts`) stands in for any of those it doesn't serve, and for all three if it can't be read or `ROUTES_SOURCE` isn't `cms`.
   - `fixes`, `airports`, `airways`, `departure-procedures` and `arrival-procedures`: what the route map draws from, and, but for the arrivals, what the watch list finds an ADR's transition fix inside a filed airway or procedure with; read together and cached an hour. A route starts at its departure airport and ends at its arrival when `airports` holds them. If `airports` can't be read, routes are drawn without their airports, and if `arrival-procedures` can't, without their arrivals' fixes; if any of the other three can't, nothing is drawn. Each fresh read logs one line: how many of each but the arrivals came back, and the milliseconds.
   - Of `fixes`, only those in Indy Center's area are read that way (`fixes?inArea=true`), never all of them. The rest are asked for by name (`fixes?ids=<names>`, up to 100 names a request), by `GET /routing/map` before it draws, and by the watch list and the shared record's job before they match, in one go for every flight ADRs are tried for: every name its routes file, held or not, because a far fix can share its name with a near one, the fixes a filed airway, departure procedure or arrival passes that aren't held, and the fix a procedure with no fixes is named for (its name without the digit that ends it) when none of that name is held. What comes back is added to the hour's copy, and a name is asked once an hour, whether or not a fix has it. The map adds to a copy of its own, so opening one never changes the lists. Each lookup logs one line: the names asked, the fixes that came back, and the milliseconds. One that fails, or isn't answered in five seconds, is logged and asked again next time; until then a map is drawn from the fixes held.
-  - A flight that names a fix a failed lookup leaves unread is on neither list and isn't recorded, so it is never listed as valid and then turned into a reroute. Once it has been in the feed for a minute it is listed and recorded from the fixes held, with the leg to that fix untested. The minute runs from when the Worker first saw the flight, in memory: each instance counts its own, and starts again when it restarts. A flight whose own names are all held isn't held back.
+  - A flight that names a fix a failed lookup leaves unread is on neither list and isn't recorded, so it is never listed as valid and then turned into a reroute. Once it has been in the feed for a minute it is listed and recorded from the fixes held, with the leg to that fix untested. The minute runs from when the Worker first saw the flight, in memory: each instance counts its own, and starts again when it restarts. A flight is held back only for a name with no fix held, or for an unheld fix that its airway, procedure or arrival passes and its route doesn't name.
 
 ## Routing rules
 
@@ -62,13 +62,6 @@ A flight is settled in three parts, in `src/lib/routing/`:
 
 Every minute, `src/lib/server/record.ts` records the departures `/routing` would list for all of Indy Center on the live network, prefiles included, whether or not anyone has the page open (ict 0015). They are settled by the same function as the page's (`settleWithFarFixes` in `watch.ts`). Sweatbox flights aren't recorded: they are rows of the same table, each in its sweatbox's universe, that this job never reads or writes.
 
-A **leftover prefile**, still in VATSIM's feed after the pilot has connected and logged off, whether or not they departed, is on neither list for anyone and makes no row (`src/lib/server/leftover.ts`). A prefile is one when a live row with the same callsign, departure, arrival and route (the row's first or last) was seen connected, and the feed's `last_updated` for the prefile is before that row's "last seen connected". The limits:
-
-- Only a prefile is ever held back: a connected pilot is always listed, one flying the same flight again included.
-- A prefile filed or changed after the flight was last seen connected is a new plan, and is listed.
-- Nothing is held back once that is more than 24 hours ago, when the feed doesn't say when the prefile was updated, or, on the page, when the database can't be read.
-- A pilot who files again without connecting and without changing anything stays held back until they connect.
-
 - **A flight** is a callsign, departure and arrival. It gets a row in `flights` when it is first listed: its plan, what the rules assigned before any controller's choice, and whether it needed a reroute. One first seen in the air gets none. A flight listed again after its row has closed gets a new one.
 - **The route assigned** is the one its chip on `/routing` names: the route to give on a reroute, otherwise the filed route. It is empty when no route fits, even if the pilot filed one the plan rules out.
 - **Written on change only:** a new filed route, plan or assignment updates the row. "Needed a reroute" stays set once it is. When it was last seen is brought up to date with any of those, and otherwise every five minutes.
@@ -76,6 +69,13 @@ A **leftover prefile**, still in VATSIM's feed after the pilot has connected and
 - **Who covered the airport** is the lowest level staffed for it, top-down: a cab there, else the TRACON whose airports include it, else a center, else `none`, with that controller's callsign. So a center with no cab or TRACON below it covers the airport. Someone holding several positions counts for each one's airports at that position's level or the one they signed on to, whichever is higher: a tower also holding its approach is a cab at its own airport and the TRACON at the approach's others, and a center holding a tower is a center there. Observers and inactive controllers don't count. It is `unknown` when vNAS can't say.
 - **Left:** gone from the feed for ten minutes without departing. The row closes with when it was last seen.
 - **A minute is skipped,** with nothing written and the failure logged, when the feed or the database can't be read, or when the routes, aircraft classes or facilities can't be and no earlier copy is held.
+
+A **leftover prefile**, still in VATSIM's feed after the pilot has connected and logged off, whether or not they departed, is on neither list for anyone and makes no row (`src/lib/server/leftover.ts`). A prefile is one when a live row with the same callsign, departure, arrival and route (the row's first or last) was seen connected, and the feed's `last_updated` for the prefile is before that row's "last seen connected". The limits:
+
+- Only a prefile is ever held back: a connected pilot is always listed, one flying the same flight again included.
+- A prefile filed or changed after the flight was last seen connected is a new plan, and is listed.
+- Nothing is held back once that is more than 24 hours ago, when the feed doesn't say when the prefile was updated, or, on the page, when the database can't be read.
+- A pilot who files again without connecting and without changing anything stays held back until they connect.
 
 ### Flights on a sweatbox
 
@@ -116,7 +116,7 @@ The routing audit groups a flight by how it departed (`src/lib/server/audit.ts`)
   - `candidate.ts`, `pbn.ts`, `settle.ts`: candidate, judge and settle, as [Routing rules](#routing-rules) describes them.
   - `cdr.ts`, `adr.ts`: the CDRs and the ADRs as candidates.
   - `overrides.ts`: whether a filed CDR can be returned to the route that applies.
-  - `route-text.ts`: reading a route's text, and whether a filed route follows it.
+  - `route-text.ts`: reading a route's text, and whether a filed route is on a given one.
   - `coverage.ts`: which airports a position covers.
   - `remark.ts`: the strip remark for a route that is given.
   - `others.ts`: the other routes a controller could give a flight, for a row's "More routes".
@@ -140,7 +140,7 @@ The routing audit groups a flight by how it departed (`src/lib/server/audit.ts`)
   - `demo.ts`: the dev-only demo flights, for the page and for the job that records departures.
   - `db/`: the shared record's database: its schema (Drizzle) and `database()`, which opens it. The migrations are in `drizzle/migrations/`.
   - `scheduled.ts`: `runScheduled()` and the list of jobs it runs every minute. A job that throws is logged and the rest still run. There are three: the clean-up, which at 07:00 UTC each day deletes live flights first seen more than 12 months ago and logs how many; the sweatbox clean-up, which at half past each hour deletes sweatbox flights filed more than 12 hours ago, departed or not, and logs how many; and the departures.
-  - `record.ts`: the departures job, which keeps [the shared record](#the-shared-record).
+  - `record.ts`: writes [the shared record](#the-shared-record): the departures job, saving a controller's choice and marking flights listed.
 - `src/worker.ts`: the Worker's entry: SvelteKit's `fetch`, and `scheduled` for the cron trigger.
 - `src/demo-worker.ts`: a dev-only entry that runs the departures job on the demo flights ([Local development](#local-development)). `src/worker.ts` never imports it, so it isn't deployed.
 - `scripts/seed-flights.ts`: invented flights for the local database.
@@ -202,7 +202,7 @@ npm run build
 npm test
 ```
 
-`.github/workflows/ci.yml` runs the same four on every pull request to `main`, and before every deploy.
+`.github/workflows/ci.yml` runs the same four on every pull request to `main` or `next`, and before every deploy.
 
 ## Deployment
 

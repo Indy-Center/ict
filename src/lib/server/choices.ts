@@ -2,7 +2,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { adrCandidates } from '$lib/routing/adr';
 import type { Flight } from '$lib/routing/flight';
 import { canReturn } from '$lib/routing/overrides';
-import { follows, routeTokens } from '$lib/routing/route-text';
+import { isOnRoute, routeTokens } from '$lib/routing/route-text';
 import type { SettledRoute, Settlement } from '$lib/routing/settle';
 import type { Database } from './db';
 import { flights, type ChoiceKind, type FlightRow, type Universe } from './db/schema';
@@ -117,12 +117,7 @@ export function applyChoice(
 export function hasFiled(flight: Flight, route: SettledRoute, { data, nav }: Routing): boolean {
 	const tokens = (text: string) => routeTokens(text, flight.departure, flight.arrival);
 	const filed = tokens(flight.filedRoute);
-	const given = tokens(route.text);
-	// A CDR is only ever the whole path.
-	if (route.source === 'cdr') {
-		return filed.length === given.length && given.every((token, i) => token === filed[i]);
-	}
-	if (follows(filed, given)) return true;
+	if (isOnRoute(filed, tokens(route.text), route.source)) return true;
 	if (route.source !== 'adr') return false;
 	// An ADR is only the start of a route: the pilot may have changed what comes after it.
 	const options = { anyAltitude: true, nav };

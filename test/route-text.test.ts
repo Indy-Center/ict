@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { routeTokens, shownRoute } from '../src/lib/routing/route-text';
+import { isOnRoute, routeTokens, shownRoute } from '../src/lib/routing/route-text';
+
+describe('isOnRoute', () => {
+	const route = ['SMPAA', 'SMPAB'];
+	const longer = ['SMPDP1', 'SMPAA', 'SMPAB'];
+
+	it('has a flight with an extra fix on an ADAR route, and not on a CDR', () => {
+		expect(isOnRoute(longer, route, 'adar')).toBe(true);
+		expect(isOnRoute(longer, route, 'cdr')).toBe(false);
+		expect(isOnRoute(route, route, 'cdr')).toBe(true);
+	});
+});
 
 describe('shownRoute', () => {
 	it('drops DCT and speed and level groups, alone or after a fix', () => {
