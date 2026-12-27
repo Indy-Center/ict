@@ -17,11 +17,19 @@ export const load: PageServerLoad = async ({ fetch, platform, locals, depends, u
 	depends('app:watch');
 	// Dev only: invented flights in every state, against the sample routes.
 	// `?demo=IND_APP` shows them as that position sees them, `?demo=none` as someone on no position does.
+	// `&universe=sweatbox1` (or `sweatbox2`) puts the position on that sweatbox, and `&instructor`
+	// makes the member an instructor there.
 	if (dev && url.searchParams.has('demo')) {
+		const universe = url.searchParams.get('universe');
 		return {
 			signedIn: true,
 			sample: true,
-			watch: await demoWatch(fetch, url.searchParams.get('demo') ?? ''),
+			watch: await demoWatch(
+				fetch,
+				url.searchParams.get('demo') ?? '',
+				universe === 'sweatbox1' || universe === 'sweatbox2' ? universe : 'live',
+				url.searchParams.has('instructor')
+			),
 			openAll: url.searchParams.has('open')
 		};
 	}

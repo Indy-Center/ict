@@ -735,14 +735,19 @@ describe('watch', () => {
 
 		it('are watched by center', async () => {
 			expect(await seen('IND_83_CTR')).toEqual({
-				scope: { kind: 'all', staffed: [] },
+				scope: { kind: 'all', universe: 'live', instructor: false, staffed: [] },
 				departures: ['KIND', 'KTYQ', 'KBMG']
 			});
 		});
 
 		it('are among those traffic management picks from', async () => {
 			expect(await seen('IND_TMU')).toEqual({
-				scope: { kind: 'pick', airports: ['KBMG', 'KCMH', 'KIND', 'KTYQ'] },
+				scope: {
+					kind: 'pick',
+					universe: 'live',
+					instructor: false,
+					airports: ['KBMG', 'KCMH', 'KIND', 'KTYQ']
+				},
 				departures: ['KIND', 'KTYQ', 'KBMG']
 			});
 		});
@@ -758,7 +763,7 @@ describe('watch', () => {
 
 		it('are taken from center by that approach', async () => {
 			const { scope } = await seen('IND_83_CTR', [controller('2', 'IND_APP')]);
-			expect(scope).toEqual({ kind: 'all', staffed: ['KIND', 'KTYQ'] });
+			expect(scope).toMatchObject({ kind: 'all', staffed: ['KIND', 'KTYQ'] });
 		});
 	});
 
@@ -1042,6 +1047,8 @@ describe('watch', () => {
 		const result = await watch(fetcher, undefined, session, now, 'tower');
 		expect(result.scope).toEqual({
 			kind: 'session',
+			universe: 'live',
+			instructor: false,
 			level: 'cab',
 			callsigns: ['CMH_TWR'],
 			airports: ['KCMH'],
@@ -1078,14 +1085,12 @@ describe('watch', () => {
 
 	const nothing = { flights: [], valid: [], cdrFile: { uploadedAt: null } };
 
-	it("has nothing for a member who isn't on a position, and asks no feed for it", async () => {
+	it('has nothing without a session, and asks no feed for it', async () => {
 		const asked = vi.fn();
-		for (const session of [null, { activeSession: null }]) {
-			expect(await watch(asked, undefined, session as never, now, 'offline')).toEqual({
-				scope: { kind: 'offline' },
-				...nothing
-			});
-		}
+		expect(await watch(asked, undefined, null, now, 'offline')).toEqual({
+			scope: { kind: 'offline' },
+			...nothing
+		});
 		expect(asked).not.toHaveBeenCalled();
 	});
 
@@ -1172,6 +1177,187 @@ describe('watch', () => {
 		expect(callsigns(await watchedBy('IND_APP', 'down', down))).toEqual(['TST2']);
 		expect(callsigns(await watchedBy('IND_APP', 'old', old))).toEqual(['TST2']);
 		vi.restoreAllMocks();
+	});
+
+	describe('the three universes', () => {
+		const VATSIM = 'https://data.vatsim.net/v3/vatsim-data.json';
+		const CONTROLLERS = {
+			live: 'https://live.env.vnas.vatsim.net/data-feed/controllers.json',
+			sweatbox1: 'https://sweatbox1.env.vnas.vatsim.net/data-feed/controllers.json',
+			sweatbox2: 'https://sweatbox2.env.vnas.vatsim.net/data-feed/controllers.json'
+		};
+		type Universe = keyof typeof CONTROLLERS;
+		const CID = '1000001';
+		const on = (callsign: string, extra: object = {}) => controller(CID, callsign, extra);
+		const tower = controller('1000002', 'IND_TWR');
+		const otherTower = controller('1000003', 'CMH_TWR');
+
+		/** The outside world, with these controllers in each universe, or this answer from its feed. */
+		function world(controllers: Partial<Record<Universe, object[] | (() => Response)>>) {
+			const asked: string[] = [];
+			const fetcher = (async (url: string) => {
+				asked.push(url);
+				if (url === VATSIM) return Response.json(feed);
+				for (const universe of Object.keys(CONTROLLERS) as Universe[]) {
+					if (url !== CONTROLLERS[universe]) continue;
+					const answer = controllers[universe] ?? [];
+					return typeof answer === 'function' ? answer() : vnasFeed(answer);
+				}
+				if (url.includes('vatsim.net')) throw new Error(`Unexpected feed: ${url}`);
+				return Response.json(positions);
+			}) as typeof fetch;
+			return { asked, fetcher };
+		}
+
+		/** What the member's page is sent, with nothing cached yet. */
+		async function seen(
+			controllers: Parameters<typeof world>[0],
+			activeSession: object | null = null
+		) {
+			const { asked, fetcher } = world(controllers);
+			vi.resetModules();
+			const fresh = await import('../src/lib/server/watch');
+			const session = { user: { cid: CID }, activeSession } as never;
+			return { asked, ...(await fresh.watch(fetcher, undefined, session, now)) };
+		}
+
+		it('is live for a member with a live session, who is on a sweatbox too', async () => {
+			const { scope, flights, asked } = await seen({ sweatbox1: [on('CMH_TWR')] }, on('IND_TWR'));
+			expect(scope).toMatchObject({ universe: 'live', airports: ['KIND'] });
+			expect(flights.map((f) => f.callsign)).toEqual(['TST2']);
+			expect(asked).toContain(CONTROLLERS.live);
+			expect(asked).not.toContain(CONTROLLERS.sweatbox1);
+			expect(asked).not.toContain(CONTROLLERS.sweatbox2);
+		});
+
+		it.each(['sweatbox1', 'sweatbox2'] as const)(
+			'is %s for a member on a position there and not on live',
+			async (universe) => {
+				const { scope } = await seen({ [universe]: [tower, on('CMH_TWR')] });
+				expect(scope).toEqual({
+					kind: 'session',
+					universe,
+					instructor: false,
+					level: 'cab',
+					callsigns: ['CMH_TWR'],
+					airports: ['KCMH'],
+					staffed: []
+				});
+			}
+		);
+
+		it('says the universe to a center and to traffic management too', async () => {
+			const center = await seen({ sweatbox2: [on('IND_83_CTR')] });
+			expect(center.scope).toMatchObject({ kind: 'all', universe: 'sweatbox2' });
+			const tmu = await seen({ sweatbox2: [on('IND_TMU')] });
+			expect(tmu.scope).toMatchObject({ kind: 'pick', universe: 'sweatbox2' });
+		});
+
+		it('is Sweatbox 1 for a member on both', async () => {
+			const { scope } = await seen({ sweatbox1: [on('CMH_TWR')], sweatbox2: [on('IND_TWR')] });
+			expect(scope).toMatchObject({ universe: 'sweatbox1', airports: ['KCMH'] });
+		});
+
+		it('is none for a member on neither sweatbox, and reads nothing more', async () => {
+			const { asked, ...result } = await seen({ sweatbox1: [tower], sweatbox2: [otherTower] });
+			expect(result).toEqual({ scope: { kind: 'offline' }, ...nothing });
+			expect(asked).toEqual([CONTROLLERS.sweatbox1, CONTROLLERS.sweatbox2]);
+		});
+
+		describe('a sweatbox feed that is no use', () => {
+			beforeEach(() => void vi.spyOn(console, 'error').mockImplementation(() => {}));
+			afterEach(() => vi.restoreAllMocks());
+			const down = () => new Response('', { status: 500 });
+			const stale = () => vnasFeed([on('IND_TWR')], '2026-06-01T11:58:00Z');
+
+			it.each([
+				['answers 500', down],
+				['is two minutes old', stale]
+			])('counts as not being on it when it %s', async (_, answer) => {
+				const neither = await seen({ sweatbox1: answer, sweatbox2: answer });
+				expect(neither.scope).toEqual({ kind: 'offline' });
+				const second = await seen({ sweatbox1: answer, sweatbox2: [on('CMH_TWR')] });
+				expect(second.scope).toMatchObject({ universe: 'sweatbox2' });
+			});
+
+			it('never fails the page', async () => {
+				vi.resetModules();
+				const { load } = await import('../src/routes/routing/+page.server');
+				const page = await load({
+					fetch: world({ sweatbox1: down, sweatbox2: stale }).fetcher,
+					platform: { env: {} },
+					locals: { session: { user: { cid: CID }, activeSession: null } },
+					depends: () => {},
+					url: new URL('https://tools.flyindycenter.com/routing')
+				} as never);
+				expect(page).toMatchObject({ signedIn: true, watch: { scope: { kind: 'offline' } } });
+			});
+		});
+
+		it('has nothing for a ramp or a position outside Indy Center on a sweatbox', async () => {
+			const ramp = await seen({ sweatbox1: [on('IND_RMP')] });
+			expect(ramp.scope).toEqual({ kind: 'unused', reason: 'ramp', callsign: 'IND_RMP' });
+			const outside = await seen({ sweatbox1: [on('ZZZ_APP', { artccId: 'ZZZ' })] });
+			expect(outside.scope).toEqual({ kind: 'unused', reason: 'outside', callsign: 'ZZZ_APP' });
+		});
+
+		it('shows an observer on a sweatbox what the position they observe sees', async () => {
+			const seat = on('IND_APP', { isObserver: true, isActive: false });
+			seat.positions[0].isActive = false;
+			const { scope } = await seen({ sweatbox1: [seat, tower] });
+			expect(scope).toMatchObject({ level: 'tracon', airports: ['KIND'], staffed: ['KIND'] });
+		});
+
+		it("reads who is staffed below from the member's own universe", async () => {
+			const center = on('IND_83_CTR');
+			const staffed = async (activeSession: object | null) => {
+				const controllers = {
+					live: [otherTower],
+					sweatbox1: [...(activeSession ? [] : [center]), tower],
+					sweatbox2: [otherTower, tower]
+				};
+				return (await seen(controllers, activeSession)).scope;
+			};
+			expect(await staffed(null)).toMatchObject({ universe: 'sweatbox1', staffed: ['KIND'] });
+			expect(await staffed(center)).toMatchObject({ universe: 'live', staffed: ['KCMH'] });
+		});
+
+		it("never sends a sweatbox member a flight from VATSIM's feed", async () => {
+			for (const callsign of ['IND_TWR', 'IND_APP', 'IND_83_CTR', 'IND_TMU']) {
+				const { asked, scope, flights, valid } = await seen({ sweatbox1: [on(callsign)] });
+				expect(scope).toMatchObject({ universe: 'sweatbox1' });
+				const sent = [...flights, ...valid].map((f) => f.callsign);
+				for (const { callsign } of [...feed.pilots, ...feed.prefiles]) {
+					expect(sent).not.toContain(callsign);
+				}
+				expect(asked).not.toContain(VATSIM);
+			}
+		});
+
+		it('says whether the member is an instructor, on live and on a sweatbox', async () => {
+			for (const role of ['Instructor', 'Controller', 'Student', 'Observer']) {
+				const member = on('IND_83_CTR', { role });
+				const expected = { kind: 'all', instructor: role === 'Instructor', staffed: ['KIND'] };
+				expect((await seen({ live: [tower] }, member)).scope).toMatchObject(expected);
+				expect((await seen({ sweatbox1: [member, tower] })).scope).toMatchObject(expected);
+			}
+		});
+
+		it('lets the demo stand on a sweatbox, and be an instructor', async () => {
+			const { fetcher } = world({});
+			const onSweatbox = await demoWatch(fetcher, 'IND_CTR', 'sweatbox2', true);
+			expect(onSweatbox).toMatchObject({
+				scope: { kind: 'all', universe: 'sweatbox2', instructor: true, staffed: ['KIND'] },
+				flights: [],
+				valid: []
+			});
+			const live = await demoWatch(fetcher, 'IND_CTR', 'live', true);
+			expect(live.scope).toMatchObject({ universe: 'live', instructor: true, staffed: ['KIND'] });
+			expect(live.flights).not.toEqual([]);
+			const asController = await demoWatch(fetcher, 'IND_CTR', 'sweatbox1');
+			expect(asController.scope).toMatchObject({ universe: 'sweatbox1', instructor: false });
+			expect((await demoWatch(fetcher, 'none')).scope).toEqual({ kind: 'offline' });
+		});
 	});
 
 	describe('reading the CMS', () => {

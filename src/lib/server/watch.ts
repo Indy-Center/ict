@@ -16,8 +16,8 @@ import { otherRoutes, type OtherRoute } from '$lib/routing/others';
 import { judge, type NavCriteria, type NavFlightPlan, type NavState } from '$lib/routing/pbn';
 import { settle, type Settlement } from '$lib/routing/settle';
 import { facilities, navigation, routeData, type CmsEnv, type RouteData } from './routes-api';
-import { readFeed } from './vatsim';
-import { readControllers } from './vnas';
+import { readFeed, type FeedIndex } from './vatsim';
+import { readControllers, type Universe } from './vnas';
 
 /** Faster than this on the ground means the flight is moving: it's past clearance. */
 const TAXI_SPEED = 50;
@@ -54,6 +54,9 @@ export type ValidFlight = ListedFlight & {
 /** What the plan shows of each criteria; point-to-point is only ever shown or ruled out. */
 export type NavBasis = { departure: NavState; arrival: NavState; pointToPoint: NavState };
 
+/** Where the member is on: which universe, and whether they're instructing there. */
+type Seat = { universe: Universe; instructor: boolean };
+
 export type Watch = {
 	/**
 	 * Whose airports. `session`: a cab's or TRACON's own. `all`: a center's, all of Indy Center.
@@ -62,18 +65,18 @@ export type Watch = {
 	 * `unused`: a ramp, or a position outside Indy Center, which has no use for the tool.
 	 *
 	 * `staffed` are the airports among them staffed at a level below. Both lists have their flights
-	 * too: the page leaves them out unless the member asks to see them.
+	 * too: the page leaves them out unless the member asks to see them, or is an instructor.
 	 */
 	scope:
-		| {
+		| (Seat & {
 				kind: 'session';
 				level: 'cab' | 'tracon';
 				callsigns: string[];
 				airports: string[];
 				staffed: string[];
-		  }
-		| { kind: 'all'; staffed: string[] }
-		| { kind: 'pick'; airports: string[] }
+		  })
+		| (Seat & { kind: 'all'; staffed: string[] })
+		| (Seat & { kind: 'pick'; airports: string[] })
 		| { kind: 'unused'; reason: 'ramp' | 'outside'; callsign: string }
 		| { kind: 'offline' };
 	flights: WatchedFlight[];
@@ -109,19 +112,44 @@ function toWorked(position: OnlineController['positions'][number]) {
 }
 
 /**
- * Everyone else controlling in Indy Center. Nobody when vNAS can't say: a flight listed for two
- * controllers is better than one listed for neither.
+ * The universe the member is in, and their entry there. Live wins; only a member who isn't on it
+ * is looked for on the sweatboxes, by CID. A feed that can't say counts as them not being on it.
+ */
+async function findMember(
+	fetcher: typeof fetch,
+	session: SessionContext | null,
+	now: Date,
+	feedKey?: string
+): Promise<{ universe: Universe; self: OnlineController } | null> {
+	if (!session) return null;
+	if (session.activeSession) return { universe: 'live', self: session.activeSession };
+	for (const universe of ['sweatbox1', 'sweatbox2'] as const) {
+		try {
+			const online = await readControllers(fetcher, universe, now, feedKey);
+			const self = online.find((c) => String(c.vatsimData.cid) === String(session.user.cid));
+			if (self) return { universe, self };
+		} catch (error) {
+			console.error('Sweatbox controllers unavailable', error);
+		}
+	}
+	return null;
+}
+
+/**
+ * Everyone else controlling in Indy Center, in the member's universe. Nobody when vNAS can't say: a
+ * flight listed for two controllers is better than one listed for neither.
  */
 async function othersOnline(
 	fetcher: typeof fetch,
+	universe: Universe,
 	self: OnlineController,
 	now: Date,
 	feedKey?: string
 ): Promise<Staffing[]> {
 	try {
-		const online = await readControllers(fetcher, now, feedKey);
+		const online = await readControllers(fetcher, universe, now, feedKey);
 		return online
-			.filter((c) => c.isActive && !c.isObserver)
+			.filter((c) => c.artccId === ARTCC && c.isActive && !c.isObserver)
 			.filter((c) => String(c.vatsimData.cid) !== String(self.vatsimData.cid))
 			.map(staffing)
 			.filter((s) => s !== null);
@@ -154,9 +182,11 @@ export async function watch(
 	now: Date,
 	feedKey?: string
 ): Promise<Watch> {
-	const self = session?.activeSession;
-	const worked = staffing(self);
-	if (!self || !worked) return { scope: { kind: 'offline' }, ...NOTHING };
+	const member = await findMember(fetcher, session, now, feedKey);
+	const worked = staffing(member?.self);
+	if (!member || !worked) return { scope: { kind: 'offline' }, ...NOTHING };
+	const { universe, self } = member;
+	const seat: Seat = { universe, instructor: self.role === 'Instructor' };
 	const outside = self.artccId !== ARTCC;
 	if (outside || isRamp(worked.primary)) {
 		const { callsign } = worked.primary;
@@ -164,10 +194,11 @@ export async function watch(
 		return { scope: { kind: 'unused', reason, callsign }, ...NOTHING };
 	}
 	const [feed, data, tree, online, nav] = await Promise.all([
-		readFeed(fetcher, feedKey),
+		// VATSIM's flights are the live network's: a sweatbox has none of them.
+		universe === 'live' ? readFeed(fetcher, feedKey) : (new Map() as FeedIndex),
 		routeData(fetcher, env),
 		facilities(fetcher),
-		othersOnline(fetcher, self, now, feedKey),
+		othersOnline(fetcher, universe, self, now, feedKey),
 		// For an ADR's transition fix inside a filed airway or procedure. Empty when it can't be
 		// read: ADRs then match only by a fix the route names.
 		navigation(fetcher, env)
@@ -243,9 +274,9 @@ export async function watch(
 
 	function scopeOf(): Watch['scope'] {
 		const airports = [...watched].sort();
-		if (!level) return { kind: 'pick', airports };
-		if (level === 'center' || !covered) return { kind: 'all', staffed };
+		if (!level) return { kind: 'pick', ...seat, airports };
+		if (level === 'center' || !covered) return { kind: 'all', ...seat, staffed };
 		const callsigns = positions.map((p) => p.callsign).filter(Boolean);
-		return { kind: 'session', level, callsigns, airports, staffed };
+		return { kind: 'session', ...seat, level, callsigns, airports, staffed };
 	}
 }

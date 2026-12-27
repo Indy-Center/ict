@@ -1,4 +1,5 @@
 import type { SessionContext } from '@indy-center/identity';
+import type { Universe } from './vnas';
 import { watch, type Watch } from './watch';
 
 /*
@@ -146,8 +147,9 @@ const DEMO_FEED = {
 };
 
 /** An invented controller on one position, in vNAS's shape. */
-const controller = (cid: string, callsign: string) => ({
+const controller = (cid: string, callsign: string, role = 'Controller') => ({
 	artccId: 'ZID',
+	role,
 	isActive: true,
 	isObserver: false,
 	primaryPositionId: 'demo',
@@ -163,21 +165,32 @@ const controller = (cid: string, callsign: string) => ({
 });
 
 /**
- * As this position sees it, with IND's tower online: traffic management, which sees everything,
- * when none is named, and `none` for a member who isn't on a position.
+ * As this position sees it, with IND's tower online in every universe: traffic management, which
+ * sees everything, when none is named, and `none` for a member who isn't on a position. On the live
+ * network unless a sweatbox is named, and a plain controller unless `instructor`.
  */
-export function demoWatch(fetcher: typeof fetch, callsign = ''): Promise<Watch> {
+export function demoWatch(
+	fetcher: typeof fetch,
+	callsign = '',
+	universe: Universe = 'live',
+	instructor = false
+): Promise<Watch> {
 	const now = new Date();
+	const role = instructor ? 'Instructor' : 'Controller';
+	const member =
+		callsign === 'none' ? null : controller('1', callsign.toUpperCase() || 'ZID_TMU', role);
 	const demoFetch = ((input: RequestInfo | URL, init?: RequestInit) => {
 		const url = String(input);
 		if (url.includes('data.vatsim.net')) return Promise.resolve(Response.json(DEMO_FEED));
 		if (url.includes('vnas.vatsim.net')) {
-			const controllers = [controller('2', 'IND_TWR')];
+			const here = member && url.includes(`//${universe}.`) ? [member] : [];
+			const controllers = [...here, controller('2', 'IND_TWR')];
 			return Promise.resolve(Response.json({ updatedAt: now.toISOString(), controllers }));
 		}
 		return fetcher(input, init);
 	}) as typeof fetch;
-	const activeSession =
-		callsign === 'none' ? null : controller('1', callsign.toUpperCase() || 'ZID_TMU');
-	return watch(demoFetch, undefined, { activeSession } as unknown as SessionContext, now, 'demo');
+	const session = { user: { cid: '1' }, activeSession: universe === 'live' ? member : null };
+	// Feeds are kept a while by key, and these differ by who is asking.
+	const key = `demo:${callsign}:${universe}:${role}`;
+	return watch(demoFetch, undefined, session as unknown as SessionContext, now, key);
 }
