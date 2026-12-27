@@ -495,7 +495,9 @@ describe('watch', () => {
 			if (url.endsWith('/adrs')) return Response.json({ release: {}, adrs });
 			if (url.endsWith('/adars')) return Response.json({ adars: [] });
 			if (url.endsWith('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [] });
-			const read = url.split('/').pop() ?? '';
+			const [read, query] = (url.split('/').pop() ?? '').split('?');
+			// Fixes asked for by name: none beyond those the hourly read gives.
+			if (read === 'fixes' && query !== 'inArea=true') return Response.json({ fixes: [] });
 			if (read in nav) return Response.json(nav[read]);
 			return Response.json(url.endsWith('/positions') ? positions : []);
 		}) as typeof fetch;
@@ -1175,7 +1177,7 @@ describe('watch', () => {
 			'nav-criteria': { release: {}, criteria: [] },
 			adrs: { release: {}, adrs: [] },
 			cdrs: { file: { uploadedAt: null }, cdrs: [] },
-			fixes: { fixes: [] },
+			'fixes?inArea=true': { fixes: [] },
 			airways: { airways: [] },
 			'departure-procedures': { procedures: [] },
 			airports: { airports: [airport] }
@@ -1294,7 +1296,7 @@ describe('watch', () => {
 			};
 			const { fetcher } = cms((name) => {
 				if (name === 'airports') return new Response('', { status: 500 });
-				return name === 'fixes' ? Response.json({ fixes: [fix] }) : served(name);
+				return name === 'fixes?inArea=true' ? Response.json({ fixes: [fix] }) : served(name);
 			});
 			const { navigation } = await fresh();
 			const index = await navigation(fetcher, env);
@@ -1321,6 +1323,251 @@ describe('watch', () => {
 			expect(later.flights).toEqual(first.flights);
 			expect(log()).toContain('CMS refused CMS_API_TOKEN (401)');
 			expect(log()).not.toContain(TOKEN);
+		});
+
+		describe('fixes', () => {
+			// Invented positions on one parallel, east of the airport.
+			const at = (fix: string, longitude: number, inArea: boolean, region = 'X1') => ({
+				fix,
+				region,
+				kind: 'WAYPOINT',
+				latitude: 37,
+				longitude,
+				inArea
+			});
+			const near = [at('SMPAA', -86, true), at('SMPAB', -85, true)];
+			const far = [at('SMPFA', -62, false), at('SMPAB', -61, false, 'X2')];
+			const LOOKUP = 'fixes?ids=';
+			const namesIn = (name: string) =>
+				decodeURIComponent(name.slice(LOOKUP.length)).split(',').sort();
+			/** The reads served as `bodies` has them, but for the fixes, and those by name by `byName`. */
+			const answering =
+				(
+					byName: (names: string[]) => Response,
+					more: Record<string, unknown> = {}
+				): ((name: string) => Response) =>
+				(name) => {
+					if (name.startsWith(LOOKUP)) return byName(namesIn(name));
+					if (name === 'fixes?inArea=true') return Response.json({ fixes: near });
+					return name in more ? Response.json(more[name]) : served(name);
+				};
+			const holding = (names: string[]) =>
+				Response.json({ fixes: [...near, ...far].filter(({ fix }) => names.includes(fix)) });
+			/** The names each lookup sent asked for. */
+			const lookups = (asked: { url: string }[]) =>
+				asked
+					.map(({ url }) => url.slice(ROUTING.length))
+					.filter((name) => name.startsWith(LOOKUP))
+					.map(namesIn);
+
+			/** `GET /routing/map` for these routes, with nothing cached at the first call. */
+			async function mapper(fetcher: typeof fetch, platformEnv: object = env) {
+				vi.resetModules();
+				const { GET } = await import('../src/routes/routing/map/+server');
+				return async (...routes: string[]) => {
+					const url = new URL('https://tools.flyindycenter.com/routing/map?from=KSMC&to=KSMD');
+					for (const route of routes) url.searchParams.append('route', route);
+					const locals = { session };
+					const platform = { env: platformEnv };
+					const response = await GET({ url, fetch: fetcher, locals, platform } as never);
+					return (await response.json()) as RouteMapData;
+				};
+			}
+			const names = ({ routes }: RouteMapData) =>
+				routes.map(({ points }) => points.map(({ name }) => name));
+			/** Everything logged with `console.log`, a string for each line. */
+			function lines() {
+				const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+				return () => log.mock.calls.map((parts) => parts.join(' '));
+			}
+
+			it('reads those in the area, never all of them, and logs each fresh read', async () => {
+				const log = lines();
+				vi.useFakeTimers({ toFake: ['Date'] });
+				vi.setSystemTime(now);
+				const { asked, fetcher } = cms(answering(holding));
+				const { navigation } = await fresh();
+				await navigation(fetcher, env);
+				await navigation(fetcher, env);
+
+				const fixReads = () => asked.map(({ url }) => url).filter((url) => url.includes('/fixes'));
+				expect(fixReads()).toEqual([`${ROUTING}fixes?inArea=true`]);
+				expect(log()).toEqual([
+					'Navigation data read: 2 fixes, 0 airways, 0 procedures, 1 airports, 0 ms'
+				]);
+
+				vi.setSystemTime(now.getTime() + 61 * 60 * 1000);
+				await navigation(fetcher, env);
+				expect(fixReads()).toHaveLength(2);
+				expect(log()).toHaveLength(2);
+				for (const line of log()) expect(line).not.toMatch(new RegExp(`${TOKEN}|http`));
+			});
+
+			it('asks by name for what a mapped route needs, once, and draws the leg to it', async () => {
+				const log = lines();
+				const { asked, fetcher } = cms(answering(holding));
+				const map = await mapper(fetcher);
+				const first = await map('SMPAA SMPFA', 'SMPAA SMPAB');
+
+				expect(names(first)).toEqual([
+					['KSMC', 'SMPAA', 'SMPFA'],
+					['KSMC', 'SMPAA', 'SMPAB']
+				]);
+				expect(first.routes[0].points.map(({ inView }) => inView)).toEqual([true, true, false]);
+				// Every route's names together, those already held too.
+				expect(lookups(asked)).toEqual([['SMPAA', 'SMPAB', 'SMPFA']]);
+				expect(log().slice(1)).toEqual([
+					expect.stringMatching(/^Fixes by name: 3 names asked, 4 fixes came back, \d+ ms$/)
+				]);
+				for (const line of log()) expect(line).not.toMatch(new RegExp(`${TOKEN}|http`));
+
+				expect(await map('SMPAA SMPFA', 'SMPAA SMPAB')).toEqual(first);
+				expect(lookups(asked)).toHaveLength(1);
+			});
+
+			it('asks again once the hourly read is fresh', async () => {
+				vi.useFakeTimers({ toFake: ['Date'] });
+				vi.setSystemTime(now);
+				const { asked, fetcher } = cms(answering(holding));
+				const map = await mapper(fetcher);
+				await map('SMPFA SMPNO');
+				vi.setSystemTime(now.getTime() + 59 * 60 * 1000);
+				await map('SMPFA SMPNO');
+				expect(lookups(asked)).toEqual([['SMPFA', 'SMPNO']]);
+
+				vi.setSystemTime(now.getTime() + 61 * 60 * 1000);
+				expect(names(await map('SMPFA SMPNO'))).toEqual([['KSMC', 'SMPFA']]);
+				expect(lookups(asked)).toHaveLength(2);
+			});
+
+			it('picks the far fix of a shared name when the point before it is far', async () => {
+				const { asked, fetcher } = cms(answering(holding));
+				const map = await mapper(fetcher);
+				const { routes } = await map('SMPAB', 'SMPFA SMPAB');
+
+				expect(lookups(asked)).toEqual([['SMPAB', 'SMPFA']]);
+				expect(routes[0].points.at(-1)).toMatchObject({ name: 'SMPAB', longitude: -85 });
+				expect(routes[1].points.at(-1)).toMatchObject({ name: 'SMPAB', longitude: -61 });
+			});
+
+			it("asks for an airway's and a procedure's fixes it doesn't hold, not those it does", async () => {
+				const ref = ({ fix, region }: { fix: string; region: string }) => ({ fix, region });
+				const inside = [at('SMPFB', -70, false), at('SMPFC', -75, false)];
+				const airway = [near[0], near[1], inside[0], far[0], at('SMPFD', -50, false)];
+				const more = {
+					airways: { airways: [{ id: 'SMPV1', fixes: airway.map(ref) }] },
+					'departure-procedures': {
+						procedures: [
+							{
+								id: 'SMPDP1',
+								rnav: true,
+								commonRoute: [ref(inside[1]), ref(near[1])],
+								airports: [],
+								transitions: [{ id: 'SMPDP1.SMPAA', fixes: [ref(near[1]), ref(near[0])] }]
+							}
+						]
+					}
+				};
+				const all = [...near, ...far, ...inside];
+				const { asked, fetcher } = cms(
+					answering(
+						(wanted) => Response.json({ fixes: all.filter(({ fix }) => wanted.includes(fix)) }),
+						more
+					)
+				);
+				const map = await mapper(fetcher);
+
+				expect(names(await map('SMPDP1 SMPAA SMPV1 SMPFA'))).toEqual([
+					['KSMC', 'SMPFC', 'SMPAB', 'SMPAA', 'SMPAB', 'SMPFB', 'SMPFA']
+				]);
+				// Neither the airway nor the procedure by its own name, nor the airway past its exit.
+				expect(lookups(asked)).toEqual([['SMPAA', 'SMPFA', 'SMPFB', 'SMPFC']]);
+			});
+
+			it('sends 150 names in two lookups of up to 100', async () => {
+				const { asked, fetcher } = cms(answering(holding));
+				const map = await mapper(fetcher);
+				const wanted = Array.from({ length: 150 }, (_, i) => `SMQ${100 + i}`);
+				await map(wanted.join(' '));
+
+				expect(lookups(asked).map(({ length }) => length)).toEqual([100, 50]);
+				expect(lookups(asked).flat().sort()).toEqual(wanted);
+			});
+
+			it('sends no lookup for a route that names nothing', async () => {
+				const { asked, fetcher } = cms(answering(holding));
+				const map = await mapper(fetcher);
+				await map('DCT');
+				expect(lookups(asked)).toEqual([]);
+			});
+
+			it.each([
+				['a 500', () => new Response('', { status: 500 })],
+				['a refused token', refused],
+				['no list of fixes', () => Response.json({})]
+			])('draws from what it holds after %s, and asks again next time', async (_, failure) => {
+				const log = logged();
+				let byName: (names: string[]) => Response = failure;
+				const { asked, fetcher } = cms(answering((wanted) => byName(wanted)));
+				const map = await mapper(fetcher);
+
+				const { routes } = await map('SMPAA SMPFA');
+				expect(routes[0].points.map(({ name }) => name)).toEqual(['KSMC', 'SMPAA']);
+				expect(routes[0].missed).toEqual(['SMPFA']);
+				expect(log()).toContain('Fixes by name unavailable');
+				expect(log()).not.toMatch(new RegExp(`${TOKEN}|https:`));
+
+				byName = holding;
+				expect(names(await map('SMPAA SMPFA'))).toEqual([['KSMC', 'SMPAA', 'SMPFA']]);
+				expect(lookups(asked)).toHaveLength(2);
+			});
+
+			it('keeps the names of the lookup that came back when another sent with it fails', async () => {
+				logged();
+				const wanted = Array.from({ length: 150 }, (_, i) => `SMQ${100 + i}`);
+				const { asked, fetcher } = cms(
+					answering((batch) =>
+						batch.includes(wanted[0]) ? new Response('', { status: 500 }) : holding(batch)
+					)
+				);
+				const map = await mapper(fetcher);
+				await map(wanted.join(' '));
+				await map(wanted.join(' '));
+				expect(lookups(asked).map(({ length }) => length)).toEqual([100, 50, 100]);
+			});
+
+			it('takes an answer with fixes it did not ask for, and asks no second time', async () => {
+				// What a CMS that doesn't know the option answers: every fix it holds.
+				const { asked, fetcher } = cms(
+					answering(() => Response.json({ fixes: [...near, ...far] }))
+				);
+				const { navigation } = await fresh();
+				const { lookUpFixes } = await import('../src/lib/server/routes-api');
+				const index = await navigation(fetcher, env);
+				await lookUpFixes(fetcher, env, index, ['SMPFA', 'SMPNO']);
+				await lookUpFixes(fetcher, env, index, ['SMPFA', 'SMPNO']);
+
+				expect(lookups(asked)).toEqual([['SMPFA', 'SMPNO']]);
+				// Those held already aren't added twice.
+				expect(index.named.get('SMPAA')).toEqual([near[0]]);
+				expect(index.named.get('SMPAB')).toEqual([near[1], far[1]]);
+				expect(index.exact.size).toBe(4);
+			});
+
+			it('sends no lookup with the sample data, or while the navigation reads fail', async () => {
+				logged();
+				const sample = cms(answering(holding));
+				const map = await mapper(sample.fetcher, {});
+				await map('SMPAA SMPFA');
+				expect(sample.asked).toEqual([]);
+
+				const down = cms((name) =>
+					name === 'airways' ? new Response('', { status: 500 }) : answering(holding)(name)
+				);
+				const without = await mapper(down.fetcher);
+				expect(await without('SMPAA SMPFA')).toMatchObject({ available: false });
+				expect(lookups(down.asked)).toEqual([]);
+			});
 		});
 	});
 });

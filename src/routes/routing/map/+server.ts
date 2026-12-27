@@ -1,9 +1,9 @@
 import { dev } from '$app/environment';
 import { error, json } from '@sveltejs/kit';
 import { lineCrossing } from '$lib/routing/crossing';
-import { drawLegs, mapRoute, type RouteMapData } from '$lib/routing/path';
+import { drawLegs, mapRoute, namesToLookUp, type RouteMapData } from '$lib/routing/path';
 import { routeTokens } from '$lib/routing/route-text';
-import { navigation, routeData } from '$lib/server/routes-api';
+import { lookUpFixes, navigation, routeData } from '$lib/server/routes-api';
 import type { RequestHandler } from './$types';
 
 const AIRPORT = /^[A-Z0-9]{3,4}$/;
@@ -23,8 +23,11 @@ export const GET: RequestHandler = async ({ url, fetch, platform }) => {
 	const demo = dev && url.searchParams.has('demo');
 	const env = demo ? undefined : platform?.env;
 	const [index, data] = await Promise.all([navigation(fetch, env), routeData(fetch, env)]);
+	const routes = texts.map((text) => routeTokens(text, from, to));
+	const names = routes.flatMap((tokens) => namesToLookUp(tokens, index));
+	await lookUpFixes(fetch, env, index, names);
 	// Where the first route, the filed one, crosses each line as ADR matching counts a crossing.
-	const legs = drawLegs(routeTokens(texts[0], from, to), from, to, index);
+	const legs = drawLegs(routes[0], from, to, index);
 	const lines = data.adrs
 		.filter((adr) => adr.airports.includes(from))
 		.flatMap((adr) =>

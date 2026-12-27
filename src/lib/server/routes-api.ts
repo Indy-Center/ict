@@ -1,5 +1,5 @@
 import type { Facility } from '$lib/routing/coverage';
-import { navIndex, type NavData, type NavIndex } from '$lib/routing/path';
+import { addFixes, navIndex, type NavData, type NavIndex } from '$lib/routing/path';
 import { DEFAULT_NAV_CRITERIA, type NavCriteria } from '$lib/routing/pbn';
 import type { Adar, Adr, AircraftClass, Cdr } from '$lib/routing/types';
 import { cached } from './cache';
@@ -58,17 +58,23 @@ export type RouteData = {
 	sample: boolean;
 };
 
-async function getJson<T>(fetcher: typeof fetch, url: string, token?: string): Promise<T> {
+/** `what` is how a failure names the read: its URL, unless that is too long to log. */
+async function getJson<T>(
+	fetcher: typeof fetch,
+	url: string,
+	token?: string,
+	what = url
+): Promise<T> {
 	const res = await fetcher(url, token ? { headers: { Authorization: `Bearer ${token}` } } : {});
 	if (res.status === 401) {
 		// Named for what it is, and never with the token's text. Logged here, because a cache
 		// holding a good copy serves it and says nothing of the failure.
-		const refused = `CMS refused CMS_API_TOKEN (401) for ${url}`;
+		const refused = `CMS refused CMS_API_TOKEN (401) for ${what}`;
 		console.error(refused);
 		throw new Error(refused);
 	}
 	// A 500 means the CMS couldn't build the list; it never sends an old one.
-	if (!res.ok) throw new Error(`CMS answered ${res.status} for ${url}`);
+	if (!res.ok) throw new Error(`CMS answered ${res.status} for ${what}`);
 	return res.json() as Promise<T>;
 }
 
@@ -76,7 +82,7 @@ async function getJson<T>(fetcher: typeof fetch, url: string, token?: string): P
 function routingReader(fetcher: typeof fetch, env: CmsEnv) {
 	const token = env.CMS_API_TOKEN;
 	if (!token) throw new Error('CMS_API_TOKEN is not set, so the CMS routing data cannot be read');
-	return <T>(name: string) => getJson<T>(fetcher, `${ROUTING}/${name}`, token);
+	return <T>(name: string, what?: string) => getJson<T>(fetcher, `${ROUTING}/${name}`, token, what);
 }
 type Reader = ReturnType<typeof routingReader>;
 
@@ -204,19 +210,24 @@ const HOUR = 60 * 60 * 1000;
 const navCache = cached<NavIndex>(HOUR);
 const NO_NAV: NavData = { fixes: [], airports: [], airways: [], procedures: [] };
 
+/** The names already asked of the CMS for each index read from it (`lookUpFixes`). */
+const askedFor = new WeakMap<NavIndex, Set<string>>();
+
 /**
  * The fixes, airports, airways and departure procedures the route map draws from, indexed. They
- * change with the NASR cycle, so they're kept an hour. Sample data unless `ROUTES_SOURCE=cms`;
- * empty when the CMS can't be read, or has none yet. Airports alone failing leaves only them out,
- * until the hour is up.
+ * change with the NASR cycle, so they're kept an hour. The fixes are those in Indy Center's area:
+ * `lookUpFixes` adds others (ict 0027). Sample data unless `ROUTES_SOURCE=cms`; empty when the CMS
+ * can't be read, or has none yet. Airports alone failing leaves only them out, until the hour is
+ * up.
  */
 export function navigation(fetcher: typeof fetch, env: CmsEnv | undefined): Promise<NavIndex> {
 	if (!fromCms(env)) return Promise.resolve(navIndex(SAMPLE_NAV));
 	return optional('Navigation data', navIndex(NO_NAV), () =>
 		navCache('all', async () => {
+			const started = Date.now();
 			const read = routingReader(fetcher, env);
 			const [fixes, airports, airways, procedures] = await Promise.all([
-				read<{ fixes: NavData['fixes'] }>('fixes'),
+				read<{ fixes: NavData['fixes'] }>('fixes?inArea=true'),
 				// The map draws without airports, so their failure doesn't empty the rest.
 				optional<{ airports: NavData['airports'] }>('Airports', { airports: [] }, async () => {
 					const body = await read<{ airports: NavData['airports'] }>('airports');
@@ -235,7 +246,59 @@ export function navigation(fetcher: typeof fetch, env: CmsEnv | undefined): Prom
 			if (!Object.values(nav).every(Array.isArray)) {
 				throw new Error('CMS sent no navigation lists');
 			}
-			return navIndex(nav);
+			const index = navIndex(nav);
+			askedFor.set(index, new Set());
+			console.log(
+				`Navigation data read: ${nav.fixes.length} fixes, ${nav.airways.length} airways, ` +
+					`${nav.procedures.length} procedures, ${nav.airports.length} airports, ` +
+					`${Date.now() - started} ms`
+			);
+			return index;
 		})
+	);
+}
+
+/** How many names one lookup asks for: they go in its URL. */
+const LOOKUP_NAMES = 100;
+
+/**
+ * Asks the CMS for the fixes of these names and adds them to `index`, from `navigation()`, so a
+ * route can be drawn and matched past Indy Center's area (ict 0027). Each name is asked once for
+ * an index, whether or not a fix has it. A lookup that fails is logged and leaves the index as it
+ * was, its names to be asked again. Nothing is asked for the sample data, or for the empty index
+ * that stands in when the CMS can't be read.
+ */
+export async function lookUpFixes(
+	fetcher: typeof fetch,
+	env: CmsEnv | undefined,
+	index: NavIndex,
+	names: string[]
+): Promise<void> {
+	const asked = askedFor.get(index);
+	if (!fromCms(env) || !asked) return;
+	const wanted = [...new Set(names)].filter((name) => name && !asked.has(name));
+	const batches: string[][] = [];
+	for (let at = 0; at < wanted.length; at += LOOKUP_NAMES) {
+		batches.push(wanted.slice(at, at + LOOKUP_NAMES));
+	}
+	await Promise.all(
+		batches.map((batch) =>
+			optional('Fixes by name', undefined, async () => {
+				const started = Date.now();
+				const ids = batch.map(encodeURIComponent).join(',');
+				const read = routingReader(fetcher, env);
+				const { fixes } = await read<{ fixes: NavData['fixes'] }>(
+					`fixes?ids=${ids}`,
+					'fixes by name'
+				);
+				if (!Array.isArray(fixes)) throw new Error('CMS sent no fix list');
+				addFixes(index, fixes);
+				for (const name of batch) asked.add(name);
+				console.log(
+					`Fixes by name: ${batch.length} names asked, ${fixes.length} fixes came back, ` +
+						`${Date.now() - started} ms`
+				);
+			})
+		)
 	);
 }

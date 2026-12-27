@@ -116,6 +116,42 @@ function procedureFixes(procedure: DepartureProcedure, next: string | undefined)
 	return [...procedure.commonRoute, ...(transition?.fixes ?? [])];
 }
 
+/** An airway's fixes between two it names, either way round; none when either isn't on it. */
+function airwayBetween(airway: Airway, entry = '', exit = ''): FixRef[] {
+	const names = airway.fixes.map(({ fix }) => fix);
+	const from = names.indexOf(entry);
+	const to = names.indexOf(exit);
+	if (from === -1 || to === -1) return [];
+	return from < to ? airway.fixes.slice(from + 1, to) : airway.fixes.slice(to + 1, from).reverse();
+}
+
+/**
+ * The names whose fixes decide where a route goes, for asking the CMS (ict 0027). Every one the
+ * route names itself, held or not, since a far fix can share its name with a near one; and those
+ * a filed airway or departure procedure passes that the index doesn't hold.
+ */
+export function namesToLookUp(tokens: string[], index: NavIndex): string[] {
+	const names = tokens.flatMap((token, i) => {
+		const procedure = index.procedures.get(token);
+		const airway = index.airways.get(token);
+		if (!procedure && !airway) return [token];
+		const passed = procedure
+			? procedureFixes(procedure, tokens[i + 1])
+			: airwayBetween(airway!, tokens[i - 1], tokens[i + 1]);
+		return passed.filter((ref) => !index.exact.has(key(ref))).map(({ fix }) => fix);
+	});
+	return [...new Set(names)];
+}
+
+/** Adds fixes to the index, but for those it holds already. */
+export function addFixes(index: NavIndex, fixes: Fix[]): void {
+	for (const fix of fixes) {
+		if (index.exact.has(key(fix))) continue;
+		index.exact.set(key(fix), fix);
+		index.named.set(fix.fix, [...(index.named.get(fix.fix) ?? []), fix]);
+	}
+}
+
 /**
  * One part of a filed route, and the fixes it passes without naming them, in order:
  * - an airway: its fixes between the points filed either side of it, either way round. None for
@@ -136,12 +172,8 @@ export function routeLegs(tokens: string[], index: NavIndex): Leg[] {
 		}
 		const airway = index.airways.get(token);
 		if (!airway) return { token, kind: 'named', inside: [] };
-		const names = airway.fixes.map(({ fix }) => fix);
-		const from = names.indexOf(tokens[i - 1] ?? '');
-		const to = names.indexOf(tokens[i + 1] ?? '');
-		if (from === -1 || to === -1) return { token, kind: 'airway', inside: [] };
-		const between = from < to ? names.slice(from + 1, to) : names.slice(to + 1, from).reverse();
-		return { token, kind: 'airway', inside: between };
+		const between = airwayBetween(airway, tokens[i - 1], tokens[i + 1]);
+		return { token, kind: 'airway', inside: between.map(({ fix }) => fix) };
 	});
 }
 
