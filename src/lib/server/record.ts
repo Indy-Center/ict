@@ -5,6 +5,7 @@ import type { VatsimFlightPlan } from '$lib/routing/flight';
 import { follows, routeTokens } from '$lib/routing/route-text';
 import { database } from './db';
 import { flights, type FlightResult, type FlightRow } from './db/schema';
+import { leftoverPrefiles } from './leftover';
 import { readFeedNow, type FeedFlight } from './vatsim';
 import { readControllers } from './vnas';
 import {
@@ -35,7 +36,7 @@ type Changes = Partial<FlightRow>;
  * network, for all of Indy Center, as it was filed, what the rules assigned, and how it ended.
  *
  * Only what changed is written, all of it at once. Throws, with nothing written, when the feed, the
- * routes, the classes or the facilities can't be read.
+ * routes, the classes, the facilities or the record itself can't be read.
  */
 export async function recordDepartures(
 	env: App.Platform['env'],
@@ -43,7 +44,9 @@ export async function recordDepartures(
 	{ fetcher, feedKey }: Feeds = { fetcher: fetch }
 ): Promise<void> {
 	const [feed, routing] = await Promise.all([readFeedNow(fetcher), readRouting(fetcher, env)]);
-	const settled = settleDepartures(feed.values(), routing.coverage.all, routing, now);
+	const airports = routing.coverage.all;
+	const leftover = await leftoverPrefiles(env.DB, feed.values(), airports, now);
+	const settled = settleDepartures(feed.values(), airports, routing, now, leftover);
 	const listed = new Map([...settled.flights, ...settled.valid].map((f) => [f.callsign, f]));
 
 	const db = database(env.DB);
@@ -168,7 +171,7 @@ function resultOf(row: FlightRow, entry: Filed, routing: Routing, now: Date): Fl
 	// The rules say which route it filed, as if it were still on the ground: an ADR is only the
 	// start of one, which its text alone doesn't show.
 	const parked = { ...entry, groundspeed: 0 };
-	const settled = settleDepartures([parked], new Set([row.departure]), routing, now);
+	const settled = settleDepartures([parked], new Set([row.departure]), routing, now, new Set());
 	const filed = [...settled.flights, ...settled.valid][0]?.settlement.filed;
 	if (filed?.source === row.assignedSource && filed?.id === row.assignedId) return 'amended';
 
