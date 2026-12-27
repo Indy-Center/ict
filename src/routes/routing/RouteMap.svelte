@@ -46,11 +46,15 @@
 	const ALONE_ACROSS = 100;
 	/** The drawing's box, the same whether or not anything is in it. */
 	const FRAME = 'border-border bg-background w-full rounded-md border';
-	/** A route's colour, by its place among those drawn: the first is quiet, the next stands out. */
+	/**
+	 * A route's colour, by its place among those drawn: the first is quiet, the next stands out.
+	 * Four values in light and in dark, which `info` or `link` would break: both are `primary`'s in
+	 * light.
+	 */
 	const COLORS = [
 		'var(--color-muted-foreground)',
 		'var(--color-primary)',
-		'var(--color-info)',
+		'var(--color-foreground)',
 		'var(--color-success)'
 	];
 	/** The dashes of a leg whose path isn't held, on the drawing and in the key. */

@@ -1,3 +1,4 @@
+import tokens from '@indy-center/centerline-tokens/tokens.json';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -661,7 +662,15 @@ describe('route map', () => {
 		await open();
 		const colors = routesOf(await drawing()).flatMap((route) => route.colors);
 		expect(colors).toHaveLength(4);
-		expect(new Set(colors).size).toBe(4);
+		// By the values Centerline gives them: two of its tokens can have one value.
+		for (const scheme of [tokens.light, tokens.dark]) {
+			const values = new Map(
+				Object.entries(scheme.color).map(([name, value]) => [`var(--color-${name})`, value])
+			);
+			const resolved = colors.map((color) => values.get(color!));
+			expect(resolved).not.toContain(undefined);
+			expect(new Set(resolved).size).toBe(4);
+		}
 	});
 
 	it('shows and hides the crossing lines, with a ring only where one is crossed', async () => {
