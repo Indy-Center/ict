@@ -2701,7 +2701,16 @@ describe("controllers' choices, shared", () => {
 		it('is not asked to be coordinated again once a coordination CDR is filed', async () => {
 			await act('assign', ground, { ...COORDINATED_CDR, ...confirmed });
 			file(COORDINATED_CDR.route);
-			expect((await sees(approach)).valid[0].settlement.reason).toBe('assigned');
+			for (const who of [ground, approach]) {
+				const { flights, valid } = await sees(who);
+				expect(flights).toEqual([]);
+				expect(valid).toMatchObject([
+					{
+						settlement: { reason: 'assigned', filed: { id: COORDINATED_CDR.id } },
+						choice: { kind: 'assigned', position: 'IND_GND' }
+					}
+				]);
+			}
 			await act('undo', approach, {}, COORDINATED_CDR.route);
 			expect((await sees(ground)).flights[0].settlement.issue).toBe('coordinate');
 		});
@@ -2720,7 +2729,16 @@ describe("controllers' choices, shared", () => {
 			}
 			expect(await rows()).toMatchObject([{ choiceCoordinated: false }]);
 			file(ALTERNATIVE.route, 'KMEM');
-			expect((await sees(approach)).valid[0].settlement.reason).toBe('assigned');
+			for (const who of [ground, approach]) {
+				const { flights, valid } = await sees(who);
+				expect(flights).toEqual([]);
+				expect(valid).toMatchObject([
+					{
+						settlement: { reason: 'assigned', filed: { id: ALTERNATIVE.id } },
+						choice: { kind: 'assigned', position: 'IND_GND' }
+					}
+				]);
+			}
 		});
 
 		it.each([
