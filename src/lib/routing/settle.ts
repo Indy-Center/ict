@@ -145,6 +145,28 @@ function arePeers(a: Candidate, b: Candidate): boolean {
 	);
 }
 
+/**
+ * Whether a controller must coordinate before giving this route, or before leaving the flight on
+ * the one it `filed`: the only place it's decided. `candidates` are those the flight was settled
+ * from. Never for the route `settle` gives or one tied with it, nor for a CDR the FAA says needs
+ * none while no event route applies. Any other route needs it, as does leaving a flight that needs
+ * a reroute on its own.
+ */
+export function needsCoordination(
+	settlement: Settlement,
+	chosen: Pick<Candidate, 'id' | 'source' | 'needsCoordination'> | 'filed',
+	candidates: Candidate[]
+): boolean {
+	if (chosen === 'filed') return settlement.kind === 'issue' && settlement.issue === 'reroute';
+	const settledFrom = ({ id, source }: Pick<Candidate, 'id' | 'source'>) =>
+		candidates.find((candidate) => candidate.id === id && candidate.source === source);
+	const best = settlement.route && settledFrom(settlement.route);
+	const same = settledFrom(chosen);
+	if (best && same && (same === best || arePeers(same, best))) return false;
+	const event = candidates.some(({ source }) => source === 'event');
+	return event || chosen.source !== 'cdr' || chosen.needsCoordination;
+}
+
 export function compareRanks(a: number[], b: number[]): number {
 	for (let i = 0; i < Math.min(a.length, b.length); i++) {
 		if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;

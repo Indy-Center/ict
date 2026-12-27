@@ -1,189 +1,130 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-	applyOverrides,
-	flightKey,
-	pruneOverrides,
-	savedOverrides,
-	saveOverrides
-} from '../src/lib/routing/overrides';
-import type { ValidFlight, WatchedFlight } from '../src/lib/server/watch';
+import { describe, expect, it } from 'vitest';
+import type { SettledRoute, Settlement } from '../src/lib/routing/settle';
+import { applyChoice, type OpenFlight } from '../src/lib/server/choices';
 
 // Invented values throughout.
-const route = (text: string, source: 'adar' | 'cdr' = 'adar', label: string | null = null) => ({
-	id: text,
-	source,
-	text,
-	label
-});
-const base = {
-	departure: 'KIND',
-	arrival: 'KORD',
-	aircraftType: 'B738',
-	altitude: 36000,
-	filedRoute: 'SMPFA SMPFB',
-	status: 'ground' as const,
-	navBasis: {
-		departure: 'shown' as const,
-		arrival: 'shown' as const,
-		pointToPoint: 'shown' as const
-	},
-	others: [],
-	adrTried: false
-};
-const cdr = route('SMPFA SMPFB', 'cdr', 'SMPINDO1');
+const route = (
+	text: string,
+	source: SettledRoute['source'] = 'adar',
+	label: string | null = null
+): SettledRoute => ({ id: text, source, text, label });
+const FILED = 'SMPFA SMPFB';
+const cdr = route(FILED, 'cdr', 'SMPINDO1');
 const best = route('SMPAA SMPAB');
+const other = route('SMPAC');
 
-const flagged = (callsign: string, issue: 'reroute' | 'coordinate'): WatchedFlight => ({
-	...base,
-	callsign,
-	settlement: {
-		kind: 'issue',
-		issue,
-		filed: cdr,
-		route: best,
-		note: issue === 'reroute' ? 'An invented note.' : null
-	}
+const flagged = (issue: 'reroute' | 'coordinate'): Settlement => ({
+	kind: 'issue',
+	issue,
+	filed: cdr,
+	route: best,
+	note: issue === 'reroute' ? 'An invented note.' : null
 });
 const fine = (
-	callsign: string,
-	reason: 'as-filed' | 'accepted' = 'accepted',
-	back: ReturnType<typeof route> | null = best
-): ValidFlight => ({
-	...base,
-	callsign,
-	settlement: { kind: 'valid', reason, filed: cdr, route: back }
-});
+	reason: 'as-filed' | 'accepted' | 'no-route' = 'accepted',
+	back: SettledRoute | null = best
+): Settlement => ({ kind: 'valid', reason, filed: cdr, route: back });
 
-const lists = () => ({
-	flights: [flagged('TST2', 'reroute'), flagged('TST4', 'coordinate')],
-	valid: [fine('TST1'), fine('TST3')]
+/** An open row with this choice on it, made against the route above. */
+const chose = (
+	choiceKind: OpenFlight['choiceKind'],
+	chosen: SettledRoute | null = null
+): OpenFlight => ({
+	id: 1,
+	callsign: 'TST1',
+	departure: 'KIND',
+	arrival: 'KORD',
+	listedAt: null,
+	choiceKind,
+	choiceRoute: chosen?.text ?? null,
+	choiceSource: chosen?.source ?? null,
+	choiceId: chosen?.id ?? null,
+	choiceLabel: chosen?.label ?? null,
+	choiceAgainst: FILED,
+	choicePosition: 'IND_GND',
+	choiceAt: new Date('2026-12-27T14:02:00Z')
 });
-const chose = (callsign: string, choice: 'kept-filed' | 'coordinated' | 'returned') => ({
-	[flightKey({ ...base, callsign })]: choice
-});
-const callsigns = (list: { callsign: string }[]) => list.map((f) => f.callsign);
+const made = (kind: string) => ({ kind, position: 'IND_GND', at: '2026-12-27T14:02:00.000Z' });
 
-afterEach(() => vi.unstubAllGlobals());
+const apply = (
+	ruled: Settlement,
+	row: OpenFlight | undefined,
+	filed = FILED,
+	isFiled: (route: SettledRoute) => boolean = () => false
+) => applyChoice(ruled, row, filed, isFiled);
 
-describe('flightKey', () => {
-	it('is the callsign, departure, arrival and filed route', () => {
-		expect(flightKey({ ...base, callsign: 'TST1' })).toBe('TST1|KIND|KORD|SMPFA SMPFB');
+describe("a controller's choice", () => {
+	it.each([
+		['no row', undefined],
+		['a row with none made', { ...chose(null), choiceAt: null }]
+	])('changes nothing with %s', (_, row) => {
+		expect(apply(flagged('reroute'), row)).toEqual({ settlement: flagged('reroute') });
 	});
-});
 
-describe('applyOverrides', () => {
-	it('changes nothing with no choices', () => {
-		expect(applyOverrides(lists(), {})).toEqual(lists());
-	});
-
-	it('moves a reroute kept as filed to the valid list, in callsign order', () => {
-		const made = applyOverrides(lists(), chose('TST2', 'kept-filed'));
-		expect(callsigns(made.flights)).toEqual(['TST4']);
-		expect(callsigns(made.valid)).toEqual(['TST1', 'TST2', 'TST3']);
-		expect(made.valid[1].settlement).toEqual({
-			kind: 'valid',
-			reason: 'kept-filed',
-			filed: cdr,
-			route: best
+	it('makes a reroute kept as filed valid, and says who kept it', () => {
+		expect(apply(flagged('reroute'), chose('kept-filed'))).toEqual({
+			settlement: { kind: 'valid', reason: 'kept-filed', filed: cdr, route: best },
+			choice: made('kept-filed')
 		});
 	});
 
-	it('moves a coordinated CDR to the valid list', () => {
-		const made = applyOverrides(lists(), chose('TST4', 'coordinated'));
-		expect(callsigns(made.flights)).toEqual(['TST2']);
-		expect(callsigns(made.valid)).toEqual(['TST1', 'TST3', 'TST4']);
-		expect(made.valid[2].settlement.reason).toBe('cdr-coordinated');
+	it('makes a coordinated CDR valid', () => {
+		expect(apply(flagged('coordinate'), chose('coordinated'))).toEqual({
+			settlement: { kind: 'valid', reason: 'cdr-coordinated', filed: cdr, route: best },
+			choice: made('coordinated')
+		});
 	});
 
-	it('returns a valid CDR to a reroute to the route on its settlement', () => {
-		const made = applyOverrides(lists(), chose('TST3', 'returned'));
-		expect(callsigns(made.valid)).toEqual(['TST1']);
-		expect(callsigns(made.flights)).toEqual(['TST2', 'TST3', 'TST4']);
-		expect(made.flights[1]).toMatchObject({
-			returned: true,
-			settlement: {
-				kind: 'issue',
-				issue: 'reroute',
-				filed: cdr,
-				route: best,
-				note: null
+	it('returns a valid CDR to a reroute to the route that applies', () => {
+		expect(apply(fine(), chose('returned', best))).toEqual({
+			settlement: { kind: 'issue', issue: 'reroute', filed: cdr, route: best, note: null },
+			choice: made('returned')
+		});
+	});
+
+	it.each([
+		['kept-filed on a coordination', flagged('coordinate'), 'kept-filed'],
+		['coordinated on a reroute', flagged('reroute'), 'coordinated'],
+		['returned on a flagged flight', flagged('reroute'), 'returned'],
+		['kept-filed on a valid flight', fine(), 'kept-filed'],
+		['coordinated on a valid flight', fine(), 'coordinated'],
+		['returned on a flight that is not on a CDR', fine('as-filed'), 'returned'],
+		['returned with no route to go back to', fine('accepted', null), 'returned'],
+		['returned to the route already filed', fine('accepted', route(FILED)), 'returned']
+	] as const)('ignores %s', (_, ruled, kind) => {
+		expect(apply(ruled, chose(kind))).toEqual({ settlement: ruled });
+	});
+
+	it.each(['kept-filed', 'coordinated', 'returned', 'assigned'] as const)(
+		'ignores %s once another route is filed',
+		(kind) => {
+			const ruled = { 'kept-filed': flagged('reroute'), coordinated: flagged('coordinate') };
+			const settlement = kind in ruled ? ruled[kind as keyof typeof ruled] : fine();
+			expect(apply(settlement, chose(kind, other), 'SMPFC')).toEqual({ settlement });
+		}
+	);
+
+	describe('another route assigned', () => {
+		it.each([
+			['a reroute', flagged('reroute'), 'An invented note.'],
+			['a coordination', flagged('coordinate'), null],
+			['a valid flight', fine('as-filed'), null],
+			['a flight no route fits', fine('no-route', null), null]
+		])('is the one to give on %s', (_, ruled, note) => {
+			expect(apply(ruled, chose('assigned', other))).toEqual({
+				settlement: { kind: 'issue', issue: 'reroute', filed: cdr, route: other, note },
+				choice: made('assigned')
+			});
+		});
+
+		it('is valid once filed, whatever the rules make of it', () => {
+			for (const ruled of [flagged('reroute'), flagged('coordinate'), fine()]) {
+				const isFiled = (asked: SettledRoute) => asked.text === other.text;
+				expect(apply(ruled, chose('assigned', other), 'SMPAC DCT', isFiled)).toEqual({
+					settlement: { kind: 'valid', reason: 'assigned', filed: other, route: best },
+					choice: made('assigned')
+				});
 			}
-		});
-	});
-
-	it.each([
-		['kept-filed on a coordination', 'TST4', 'kept-filed'],
-		['coordinated on a reroute', 'TST2', 'coordinated'],
-		['returned on a flagged flight', 'TST2', 'returned'],
-		['kept-filed on a valid flight', 'TST1', 'kept-filed'],
-		['coordinated on a valid flight', 'TST1', 'coordinated']
-	] as const)('ignores %s', (_, callsign, choice) => {
-		expect(applyOverrides(lists(), chose(callsign, choice))).toEqual(lists());
-	});
-
-	it.each([
-		['is not on a CDR', fine('TST1', 'as-filed')],
-		['has no route to go back to', fine('TST1', 'accepted', null)],
-		['filed the route it would go back to', fine('TST1', 'accepted', route('SMPFA SMPFB'))]
-	])("won't return a flight that %s", (_, flight) => {
-		const watch = { flights: [], valid: [flight] };
-		expect(applyOverrides(watch, chose('TST1', 'returned'))).toEqual(watch);
-	});
-
-	it('does nothing once the route is refiled', () => {
-		const watch = lists();
-		watch.flights[0] = { ...watch.flights[0], filedRoute: 'SMPFC' };
-		const made = applyOverrides(watch, chose('TST2', 'kept-filed'));
-		expect(made).toEqual(watch);
-	});
-
-	it('never changes the total across the two lists', () => {
-		const made = applyOverrides(lists(), {
-			...chose('TST2', 'kept-filed'),
-			...chose('TST3', 'returned'),
-			...chose('TST4', 'coordinated')
-		});
-		expect(made.flights.length + made.valid.length).toBe(4);
-	});
-});
-
-describe('the saved choices', () => {
-	const stub = (saved: string | null = null) => {
-		const kept = new Map(saved === null ? [] : [['ict:route:overrides', saved]]);
-		vi.stubGlobal('sessionStorage', {
-			getItem: (key: string) => kept.get(key) ?? null,
-			setItem: (key: string, value: string) => kept.set(key, value)
-		});
-		return kept;
-	};
-
-	it('round-trips through sessionStorage', () => {
-		const kept = stub();
-		const choices = { ...chose('TST2', 'kept-filed'), ...chose('TST3', 'returned') };
-		saveOverrides(choices);
-		expect([...kept.keys()]).toEqual(['ict:route:overrides']);
-		expect(savedOverrides()).toEqual(choices);
-	});
-
-	it.each([null, '{not json', '"text"', '["kept-filed"]', 'null'])('reads %s as none', (saved) => {
-		stub(saved);
-		expect(savedOverrides()).toEqual({});
-	});
-
-	it('leaves out a value it does not know', () => {
-		stub('{"a":"kept-filed","b":"binned","c":4}');
-		expect(savedOverrides()).toEqual({ a: 'kept-filed' });
-	});
-
-	it('drops the entries for flights in neither list', () => {
-		const choices = {
-			...chose('TST2', 'kept-filed'),
-			...chose('TST1', 'returned'),
-			...chose('TST9', 'kept-filed')
-		};
-		expect(pruneOverrides(choices, lists())).toEqual({
-			...chose('TST2', 'kept-filed'),
-			...chose('TST1', 'returned')
 		});
 	});
 });

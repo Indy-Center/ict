@@ -1,46 +1,204 @@
 import { dev } from '$app/environment';
-import { demoWatch } from '$lib/server/demo';
-import { watch, type Watch } from '$lib/server/watch';
-import type { PageServerLoad } from './$types';
+import { fail, type RequestEvent } from '@sveltejs/kit';
+import { canReturn } from '$lib/routing/overrides';
+import { needsCoordination, type SettledRoute } from '$lib/routing/settle';
+import { rowKey } from '$lib/server/choices';
+import { demoMember } from '$lib/server/demo';
+import { markListed, saveChoice, type NewChoice } from '$lib/server/record';
+import { watchAs, type RuledFlight, type Watch, type Watcher } from '$lib/server/watch';
+import type { Actions, PageServerLoad } from './$types';
 
-async function watchOrNull(...args: Parameters<typeof watch>): Promise<Watch | null> {
+type Visit = Pick<RequestEvent, 'fetch' | 'platform' | 'locals' | 'url'>;
+
+/**
+ * Who is asking, and where their flights and routes are read.
+ *
+ * Dev only, `?demo`: invented flights in every state, against the sample routes. `?demo=IND_APP`
+ * shows them as that position sees them, `?demo=none` as someone on no position does.
+ * `&universe=sweatbox1` (or `sweatbox2`) puts the position on that sweatbox, and `&instructor`
+ * makes the member an instructor there. Choices are kept in the local database, as the page's are.
+ */
+function visitor({ fetch, platform, locals, url }: Visit) {
+	const env = platform?.env;
+	if (dev && url.searchParams.has('demo')) {
+		const universe = url.searchParams.get('universe');
+		const member = demoMember(
+			fetch,
+			url.searchParams.get('demo') ?? '',
+			universe === 'sweatbox1' || universe === 'sweatbox2' ? universe : 'live',
+			url.searchParams.has('instructor')
+		);
+		return { ...member, demo: true, env: { DB: env?.DB } };
+	}
+	const now = new Date();
+	return { fetcher: fetch, session: locals.session, now, feedKey: undefined, demo: false, env };
+}
+
+const watchFor = ({ fetcher, env, session, now, feedKey }: ReturnType<typeof visitor>) =>
+	watchAs(fetcher, env, session, now, feedKey);
+
+/** The member's lists, null when they can't be read; what is on them is marked as listed. */
+async function readLists(who: ReturnType<typeof visitor>): Promise<Watch | null> {
 	try {
-		return await watch(...args);
+		const { watch, watcher } = await watchFor(who);
+		if (watcher) await keepListed(watch, watcher, who);
+		return watch;
 	} catch (error) {
 		console.error('Watch unavailable', error);
 		return null;
 	}
 }
 
-export const load: PageServerLoad = async ({ fetch, platform, locals, depends, url }) => {
-	// The page re-runs this every 15 seconds to refresh the list.
-	depends('app:watch');
-	// Dev only: invented flights in every state, against the sample routes.
-	// `?demo=IND_APP` shows them as that position sees them, `?demo=none` as someone on no position does.
-	// `&universe=sweatbox1` (or `sweatbox2`) puts the position on that sweatbox, and `&instructor`
-	// makes the member an instructor there.
-	if (dev && url.searchParams.has('demo')) {
-		const universe = url.searchParams.get('universe');
-		return {
-			signedIn: true,
-			sample: true,
-			watch: await demoWatch(
-				fetch,
-				url.searchParams.get('demo') ?? '',
-				universe === 'sweatbox1' || universe === 'sweatbox2' ? universe : 'live',
-				url.searchParams.has('instructor')
-			),
-			openAll: url.searchParams.has('open')
-		};
+/**
+ * Records the first time a live flight is on a controller's page (ict 0015). Not one at an airport
+ * staffed below the member, which the page leaves out unless they ask, in a setting only their
+ * browser knows; an instructor's page always has those. Failing never costs the member their lists.
+ */
+async function keepListed(
+	{ scope, flights, valid }: Watch,
+	{ universe, callsign, open }: Watcher,
+	{ env, now }: ReturnType<typeof visitor>
+) {
+	if (!env?.DB || universe !== 'live') return;
+	const hidden =
+		'staffed' in scope && !scope.instructor ? new Set(scope.staffed) : new Set<string>();
+	const ids = [...flights, ...valid].flatMap((flight) => {
+		const row = open.get(rowKey(flight));
+		return row && row.listedAt === null && !hidden.has(flight.departure) ? [row.id] : [];
+	});
+	if (ids.length === 0) return;
+	try {
+		// One who picks their airports isn't working any of them.
+		await markListed(env.DB, ids, scope.kind === 'pick' ? null : callsign, now);
+	} catch (error) {
+		console.error("Couldn't record which flights were listed", error);
 	}
-	const env = platform?.env;
+}
+
+export const load: PageServerLoad = async (event) => {
+	// The page re-runs this every 15 seconds to refresh the list.
+	event.depends('app:watch');
+	const who = visitor(event);
 	// The hook sends members who are signed out away; this is identity failing to answer.
-	if (!locals.session) return { signedIn: false, openAll: false, sample: false, watch: null };
+	if (!who.session) return { signedIn: false, openAll: false, sample: false, watch: null };
 	return {
 		signedIn: true,
-		openAll: false,
+		// Dev only, as the demo is.
+		openAll: who.demo && event.url.searchParams.has('open'),
 		// Without the CMS, the routes are invented and the page says so.
-		sample: env?.ROUTES_SOURCE !== 'cms',
-		watch: await watchOrNull(fetch, env, locals.session, new Date())
+		sample: who.demo || event.platform?.env?.ROUTES_SOURCE !== 'cms',
+		watch: await readLists(who)
 	};
+};
+
+/** What a controller asks for, before who they are. `needsCoordination`: it must be confirmed. */
+type Asked = Pick<NewChoice, 'kind' | 'route'> & { needsCoordination: boolean };
+type Field = (name: string) => string;
+
+/** A form writes a line break its own way, so routes are compared without their spacing. */
+const spaced = (text: string) => text.split(/\s+/).filter(Boolean).join(' ');
+
+/**
+ * Saves a choice about the flight the form names by `callsign`, `departure`, `arrival` and
+ * `filedRoute`, as its row showed them. `ask` makes the choice from the flight as the rules alone
+ * have it and the routes its row offers: null when it doesn't fit the flight any more, `undo` to
+ * take back the one there is.
+ *
+ * Anyone whose own lists have the flight may (the maintainer, ict 0015), and the last one saved
+ * wins. Throws when their lists can't be read.
+ */
+async function choose(
+	event: RequestEvent,
+	ask: (flight: RuledFlight, field: Field, offered: Offered[]) => Asked | 'undo' | null
+) {
+	const form = await event.request.formData();
+	const field: Field = (name) => String(form.get(name) ?? '').trim();
+	const who = visitor(event);
+	const { watch, watcher } = await watchFor(who);
+
+	const key = rowKey({
+		callsign: field('callsign'),
+		departure: field('departure'),
+		arrival: field('arrival')
+	});
+	const isIt = (flight: Parameters<typeof rowKey>[0]) => rowKey(flight) === key;
+	const listed = [...watch.flights, ...watch.valid].find(isIt);
+	const lists = listed && watcher?.ruled();
+	const flight = lists && [...lists.flights, ...lists.valid].find(isIt);
+	const plan = flight && watcher?.feed.get(flight.callsign)?.plan;
+	if (!who.session || !watcher || !listed || !flight || !plan) {
+		return fail(403, { message: "That flight isn't on your list." });
+	}
+
+	const asked =
+		spaced(flight.filedRoute) === spaced(field('filedRoute'))
+			? ask(flight, field, [...offeredOn(listed), ...offeredOn(flight)])
+			: null;
+	if (!asked) {
+		return fail(409, { message: "That flight's plan changed. Check the row again." });
+	}
+	const confirmed = field('confirmed') === 'true';
+	if (asked !== 'undo' && asked.needsCoordination && !confirmed) {
+		return fail(400, { message: 'Confirm the coordination first.' });
+	}
+
+	const choice =
+		asked === 'undo'
+			? null
+			: {
+					kind: asked.kind,
+					route: asked.route,
+					coordinated: asked.kind === 'coordinated' || confirmed,
+					cid: String(who.session.user.cid),
+					position: watcher.callsign
+				};
+	const { DB } = who.env ?? {};
+	if (!DB) throw new Error('No database to keep the choice in');
+	await saveChoice(DB, watcher.universe, flight, plan, choice, who.now);
+}
+
+type Offered = SettledRoute & { needsCoordination: boolean };
+
+/** The routes a row offers to give instead. */
+const offeredOn = ({ settlement, others }: Watch['flights'][number] | Watch['valid'][number]) => [
+	...(settlement.kind === 'issue' ? (settlement.alternatives ?? []) : []),
+	...others
+];
+
+export const actions: Actions = {
+	/** Leave a flight that needs a reroute on the route it filed. */
+	keep: (event) =>
+		choose(event, ({ settlement }) =>
+			settlement.kind === 'issue' && settlement.issue === 'reroute'
+				? {
+						kind: 'kept-filed',
+						route: null,
+						needsCoordination: needsCoordination(settlement, 'filed', [])
+					}
+				: null
+		),
+	/** The filed CDR was coordinated: asking is the confirmation. */
+	coordinated: (event) =>
+		choose(event, ({ settlement }) =>
+			settlement.kind === 'issue' && settlement.issue === 'coordinate'
+				? { kind: 'coordinated', route: null, needsCoordination: false }
+				: null
+		),
+	/** Put an accepted filed CDR back to the route that applies, which never needs coordination. */
+	return: (event) =>
+		choose(event, ({ settlement }) =>
+			settlement.kind === 'valid' && canReturn(settlement)
+				? { kind: 'returned', route: settlement.route, needsCoordination: false }
+				: null
+		),
+	/** Give another of the row's routes, named by `source`, `id` and `route`, its text. */
+	assign: (event) =>
+		choose(event, (_, field, offered) => {
+			const route = offered.find(
+				({ source, id, text }) =>
+					source === field('source') && id === field('id') && text === field('route')
+			);
+			return route ? { kind: 'assigned', route, needsCoordination: route.needsCoordination } : null;
+		}),
+	undo: (event) => choose(event, () => 'undo')
 };

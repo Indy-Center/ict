@@ -38,6 +38,8 @@
 				return ['Kept as filed'];
 			case 'cdr-coordinated':
 				return ['Coordinated'];
+			case 'assigned':
+				return ['Assigned'];
 		}
 	}
 

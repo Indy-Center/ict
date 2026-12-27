@@ -13,10 +13,20 @@ import { adrCandidates } from '$lib/routing/adr';
 import { routeCandidates } from '$lib/routing/candidate';
 import { cdrCandidates } from '$lib/routing/cdr';
 import { toFlight } from '$lib/routing/flight';
-import { otherRoutes, type OtherRoute } from '$lib/routing/others';
+import { COORDINATE, otherRoutes, type OtherRoute } from '$lib/routing/others';
 import type { NavIndex } from '$lib/routing/path';
 import { judge, type NavCriteria, type NavFlightPlan, type NavState } from '$lib/routing/pbn';
-import { settle, type Settlement } from '$lib/routing/settle';
+import { needsCoordination, settle, type SettledRoute, type Settlement } from '$lib/routing/settle';
+import {
+	applyChoice,
+	hasFiled,
+	openFlights,
+	rowKey,
+	type FinalSettlement,
+	type MadeChoice,
+	type OpenFlights
+} from './choices';
+import { database } from './db';
 import { facilities, navigation, routeData, type CmsEnv, type RouteData } from './routes-api';
 import { readFeed, type FeedFlight, type FeedIndex } from './vatsim';
 import { readControllers, type Universe } from './vnas';
@@ -40,17 +50,35 @@ type ListedFlight = {
 	others: OtherRoute[];
 	/** No route fits, so ERAM's departure routes were looked at, with some for this airport. */
 	adrTried: boolean;
+	/** The controller's choice the row shows, and who made it. Absent while none applies. */
+	choice?: MadeChoice;
 };
 
+type Issue = Extract<Settlement, { kind: 'issue' }>;
+
 /** One flight that needs the controller. */
-export type WatchedFlight = ListedFlight & { settlement: Extract<Settlement, { kind: 'issue' }> };
+export type WatchedFlight = ListedFlight & {
+	settlement: Omit<Issue, 'alternatives'> & {
+		alternatives?: (SettledRoute & Pick<OtherRoute, 'needsCoordination'>)[];
+	};
+	/** It's here because a controller put it back. */
+	returned?: true;
+};
 
 /** One flight that needs nothing done, and why. */
 export type ValidFlight = ListedFlight & {
-	settlement: Extract<Settlement, { kind: 'valid' }>;
+	settlement: Extract<FinalSettlement, { kind: 'valid' }>;
 	/** Reason `no-route`, though ADRs matched: the plan rules out every one. Absent otherwise. */
 	adrsRuledOut?: true;
 };
+
+type Lists = { flights: WatchedFlight[]; valid: ValidFlight[] };
+
+/** A flight as the rules alone settle it, before any controller's choice. */
+export type RuledFlight =
+	| WatchedFlight
+	| (Omit<ValidFlight, 'settlement'> & { settlement: Extract<Settlement, { kind: 'valid' }> });
+type RuledLists = { flights: WatchedFlight[]; valid: Exclude<RuledFlight, WatchedFlight>[] };
 
 /** What the plan says of RNAV 1, by phase: a pilot can decline one and not the other. */
 /** What the plan shows of each criteria; point-to-point is only ever shown or ruled out. */
@@ -81,6 +109,7 @@ export type Watch = {
 		| (Seat & { kind: 'pick'; airports: string[] })
 		| { kind: 'unused'; reason: 'ramp' | 'outside'; callsign: string }
 		| { kind: 'offline' };
+	/** Both lists have the controllers' choices made already, the same for everyone (ict 0015). */
 	flights: WatchedFlight[];
 	/** Every other flight considered: each is in exactly one of the two lists (ict 0014). */
 	valid: ValidFlight[];
@@ -211,14 +240,30 @@ export async function readRouting(
 /**
  * The IFR departures on the ground at these airports, each settled into one of the two lists, by
  * callsign. The only place flights are settled: whoever is asking, and whichever universe the
- * flights are from.
+ * flights are from. `open` is that universe's open rows, whose choices are applied; without it the
+ * lists are what the rules alone say.
  */
 export function settleDepartures(
 	entries: Iterable<FeedFlight>,
 	airports: Set<string>,
-	{ data, nav }: Routing,
+	routing: Routing,
 	now: Date
-): Pick<Watch, 'flights' | 'valid'> {
+): RuledLists;
+export function settleDepartures(
+	entries: Iterable<FeedFlight>,
+	airports: Set<string>,
+	routing: Routing,
+	now: Date,
+	open: OpenFlights
+): Lists;
+export function settleDepartures(
+	entries: Iterable<FeedFlight>,
+	airports: Set<string>,
+	routing: Routing,
+	now: Date,
+	open?: OpenFlights
+): Lists {
+	const { data, nav } = routing;
 	const flights: WatchedFlight[] = [];
 	const valid: ValidFlight[] = [];
 	for (const entry of entries) {
@@ -250,23 +295,57 @@ export function settleDepartures(
 		const tryAdrs = routes.length === 0;
 		const adrs = tryAdrs ? adrCandidates(flight, data.adrs, data.classes, { nav }) : [];
 		const candidates = [...routes, ...(event ? [] : cdrCandidates(flight, data.cdrs)), ...adrs];
-		const settlement = settle(flight, candidates, data.navCriteria);
+		const ruled = settle(flight, candidates, data.navCriteria);
+		const { settlement, choice } = applyChoice(
+			ruled,
+			open?.get(rowKey(base)),
+			base.filedRoute,
+			(route) => hasFiled(flight, route, routing)
+		);
+		/** By what the rules say, whatever was chosen since. */
+		const coordinate = (route: Parameters<typeof needsCoordination>[1]) =>
+			needsCoordination(ruled, route, candidates);
 		// What the row gives already: the routes to give, on a flight that needs one.
 		const given =
 			settlement.kind === 'issue' ? [settlement.route, ...(settlement.alternatives ?? [])] : [];
-		const shown = [settlement.filed, ...given].flatMap((route) => route?.text ?? []);
+		const shown = given.flatMap((route) => route?.text ?? []);
+		const filed = settlement.filed ? [settlement.filed.text] : [];
+		const known = { ...data, nav };
+		const all = otherRoutes(flight, known, data.navCriteria, now, filed, coordinate);
 		const listed = {
 			...base,
 			aircraftType: flight.aircraftType,
 			altitude: flight.altitude,
-			others: otherRoutes(flight, { ...data, nav }, data.navCriteria, now, shown),
-			adrTried: tryAdrs && data.adrs.some((adr) => adr.airports.includes(departure))
+			others: all.filter(({ text }) => !shown.includes(text)),
+			adrTried: tryAdrs && data.adrs.some((adr) => adr.airports.includes(departure)),
+			...(choice ? { choice } : {})
 		};
 		if (settlement.kind === 'valid') {
 			// One the plan allowed would have been given, or accepted if silent.
 			const ruledOut = settlement.reason === 'no-route' && adrs.length > 0;
 			valid.push({ ...listed, settlement, ...(ruledOut ? { adrsRuledOut: true } : {}) });
-		} else flights.push({ ...listed, settlement });
+			continue;
+		}
+		const { alternatives, ...issue } = settlement;
+		if (choice?.kind === 'assigned') {
+			// The coordination is confirmed by now; an altitude to request is still to do.
+			const steps = all.find(({ text }) => text === issue.route?.text)?.notes ?? [];
+			const notes = [issue.note, ...steps.filter((step) => step !== COORDINATE)];
+			issue.note = notes.filter(Boolean).join(' ') || null;
+		}
+		flights.push({
+			...listed,
+			settlement: {
+				...issue,
+				...(alternatives && {
+					alternatives: alternatives.map((route) => ({
+						...route,
+						needsCoordination: coordinate({ ...route, needsCoordination: false })
+					}))
+				})
+			},
+			...(choice?.kind === 'returned' ? { returned: true } : {})
+		});
 	}
 
 	const byCallsign = (a: ListedFlight, b: ListedFlight) =>
@@ -274,33 +353,69 @@ export function settleDepartures(
 	return { flights: flights.sort(byCallsign), valid: valid.sort(byCallsign) };
 }
 
+type WatchEnv = CmsEnv & { DB?: D1Database };
+
+/**
+ * The universe's open rows. None when the database can't say: a flight listed again though a
+ * controller dealt with it is better than no list.
+ */
+async function readOpen(env: WatchEnv | undefined, universe: Universe): Promise<OpenFlights> {
+	if (!env?.DB) return new Map();
+	try {
+		return await openFlights(database(env.DB), universe);
+	} catch (error) {
+		console.error("Controllers' choices unavailable", error);
+		return new Map();
+	}
+}
+
+/** What an action needs of the member besides their lists. */
+export type Watcher = {
+	universe: Universe;
+	/** The callsign they are working or observing, null for none. */
+	callsign: string | null;
+	/** Their universe's flights, by callsign. */
+	feed: FeedIndex;
+	/** Its open rows. */
+	open: OpenFlights;
+	/** Their lists as the rules alone have them. */
+	ruled: () => RuledLists;
+};
+
 /**
  * IFR departures on the ground at the member's airports: those that need a reroute or a CDR
  * coordinated, and those that need nothing. Throws when the feed or the routes can't be read.
  */
-export async function watch(
+export async function watch(...args: Parameters<typeof watchAs>): Promise<Watch> {
+	return (await watchAs(...args)).watch;
+}
+
+/** The same, with who is watching: null for a member with no lists. */
+export async function watchAs(
 	fetcher: typeof fetch,
-	env: CmsEnv | undefined,
+	env: WatchEnv | undefined,
 	session: SessionContext | null,
 	now: Date,
 	feedKey?: string
-): Promise<Watch> {
+): Promise<{ watch: Watch; watcher: Watcher | null }> {
+	const nothing = (scope: Watch['scope']) => ({ watch: { scope, ...NOTHING }, watcher: null });
 	const member = await findMember(fetcher, session, now, feedKey);
 	const worked = staffing(member?.self);
-	if (!member || !worked) return { scope: { kind: 'offline' }, ...NOTHING };
+	if (!member || !worked) return nothing({ kind: 'offline' });
 	const { universe, self } = member;
 	const seat: Seat = { universe, instructor: self.role === 'Instructor' };
 	const outside = self.artccId !== ARTCC;
 	if (outside || isRamp(worked.primary)) {
 		const { callsign } = worked.primary;
 		const reason = outside ? 'outside' : 'ramp';
-		return { scope: { kind: 'unused', reason, callsign }, ...NOTHING };
+		return nothing({ kind: 'unused', reason, callsign });
 	}
-	const [feed, routing, online] = await Promise.all([
+	const [feed, routing, online, open] = await Promise.all([
 		// VATSIM's flights are the live network's: a sweatbox has none of them.
 		universe === 'live' ? readFeed(fetcher, feedKey) : (new Map() as FeedIndex),
 		readRouting(fetcher, env),
-		othersOnline(fetcher, universe, self, now, feedKey)
+		othersOnline(fetcher, universe, self, now, feedKey),
+		readOpen(env, universe)
 	]);
 	const { coverage } = routing;
 	const { level, positions } = worked;
@@ -310,9 +425,18 @@ export async function watch(
 	const staffed = [...below].filter((airport) => watched.has(airport)).sort();
 
 	return {
-		scope: scopeOf(),
-		...settleDepartures(feed.values(), watched, routing, now),
-		cdrFile: routing.data.cdrFile
+		watch: {
+			scope: scopeOf(),
+			...settleDepartures(feed.values(), watched, routing, now, open),
+			cdrFile: routing.data.cdrFile
+		},
+		watcher: {
+			universe,
+			callsign: worked.primary.callsign || null,
+			feed,
+			open,
+			ruled: () => settleDepartures(feed.values(), watched, routing, now)
+		}
 	};
 
 	function scopeOf(): Watch['scope'] {

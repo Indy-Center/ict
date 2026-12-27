@@ -170,12 +170,18 @@ const controller = (cid: string, callsign: string, role = 'Controller') => ({
  * sees everything, when none is named, and `none` for a member who isn't on a position. On the live
  * network unless a sweatbox is named, and a plain controller unless `instructor`.
  */
-export function demoWatch(
+export function demoWatch(...as: Parameters<typeof demoMember>): Promise<Watch> {
+	const { fetcher, session, now, feedKey } = demoMember(...as);
+	return watch(fetcher, undefined, session, now, feedKey);
+}
+
+/** That position's member and their feeds, for the page's own load and actions. */
+export function demoMember(
 	fetcher: typeof fetch,
 	callsign = '',
 	universe: Universe = 'live',
 	instructor = false
-): Promise<Watch> {
+) {
 	const now = new Date();
 	const role = instructor ? 'Instructor' : 'Controller';
 	const member =
@@ -192,8 +198,8 @@ export function demoWatch(
 	}) as typeof fetch;
 	const session = { user: { cid: '1' }, activeSession: universe === 'live' ? member : null };
 	// Feeds are kept a while by key, and these differ by who is asking.
-	const key = `demo:${callsign}:${universe}:${role}`;
-	return watch(demoFetch, undefined, session as unknown as SessionContext, now, key);
+	const feedKey = `demo:${callsign}:${universe}:${role}`;
+	return { fetcher: demoFetch, session: session as unknown as SessionContext, now, feedKey };
 }
 
 /** What the demo's flights are doing, for the job that records departures. */
