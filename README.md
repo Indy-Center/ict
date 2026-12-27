@@ -140,7 +140,7 @@ curl "http://localhost:8787/cdn-cgi/handler/scheduled?cron=ground&time=$(date +%
 npx wrangler d1 execute ict-db --local --command "SELECT callsign, last_seen_at, departed_route, coverage, result FROM flights"
 ```
 
-`cron` says what the flights are doing: `ground`, `moving` (DEMO1 departs on the route it was given, and DEMO7 on the one it filed) or `failing` (the VATSIM feed is down). Add 60000 to `time` for each minute later. Never deploy this entry, or run it with `--remote`: it would write the demo's flights to the real database.
+`cron` says what the flights are doing: `ground`, `moving` (DEMO1 departs on the route it was given, and DEMO7 on the one it filed) or `failing` (the VATSIM feed is down). Add 60000 to `time` for each minute later. Never deploy this entry or point it at a real database: it would write the demo's flights there.
 
 `/routing` reads the CMS (`ROUTES_SOURCE` is `cms` in `wrangler.jsonc`), which needs the token. Put it in a `.dev.vars` file beside `wrangler.jsonc`, which git ignores:
 
