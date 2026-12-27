@@ -764,8 +764,11 @@ describe('route page', () => {
 		const box = (name: string) => screen.getByRole('switch', { name });
 		const button = (name: string) => screen.queryByRole('button', { name });
 
+		/** When the flight's choice was made, which the page is sent whether or not it applies. */
+		const choiceAt = '2026-12-27T14:02:00.000Z';
 		const by = (kind: string, position: string | null = 'IND_GND') => ({
-			choice: { kind, position, at: '2026-12-27T14:02:00.000Z' }
+			choice: { kind, position, at: choiceAt },
+			choiceAt
 		});
 		/** The flight once a choice made it valid. */
 		const fine = (reason: string, kind: string, filed: object | null = null) => ({
@@ -1011,18 +1014,37 @@ describe('route page', () => {
 			};
 
 			const kept = fine('kept-filed', 'kept-filed');
+			/** What an undo leaves on the flight: a row with no choice. */
+			const undone = { choiceAt: null };
 
 			// Whoever chose: all this page sees is the lists the server sends next.
 			it.each([
-				['a kept route given up', [kept], flagged],
-				['a coordination taken back', [fine('cdr-coordinated', 'coordinated', filed)], coordinate],
+				['a kept route given up', [kept], { ...flagged, ...undone }],
+				[
+					'a coordination taken back',
+					[fine('cdr-coordinated', 'coordinated', filed)],
+					{ ...coordinate, ...undone }
+				],
 				['a CDR returned', [onCdr()], { ...flagged, callsign: 'TST2', ...by('returned') }],
 				[
 					'a valid flight assigned another route',
-					[{ ...kept, choice: undefined }],
+					[{ ...kept, choice: undefined, ...undone }],
 					{ ...flagged, ...by('assigned') }
 				],
-				['an assignment undone once filed', [fine('assigned', 'assigned')], flagged]
+				[
+					'a kept flight assigned another route',
+					[kept],
+					{
+						...flagged,
+						choice: { kind: 'assigned', position: 'IND_APP', at: '2026-12-27T14:03:00.000Z' },
+						choiceAt: '2026-12-27T14:03:00.000Z'
+					}
+				],
+				[
+					'an assignment undone once filed',
+					[fine('assigned', 'assigned')],
+					{ ...flagged, ...undone }
+				]
 			])('stays silent for %s', async (_, valid, moved) => {
 				vi.useFakeTimers();
 				const page = show({ scope: all, flights: [], valid });
@@ -1037,13 +1059,63 @@ describe('route page', () => {
 				expect(chime).not.toHaveBeenCalled();
 			});
 
+			// Nobody acted between the two reads, though the flight has, or had, a choice.
+			it.each([
+				[
+					'a coordinated CDR once an event route applies',
+					fine('cdr-coordinated', 'coordinated', filed),
+					{ ...flagged, choiceAt }
+				],
+				[
+					'an assigned route the pilot files away from again',
+					{ ...fine('assigned', 'assigned'), filedRoute: 'SMPZZ' },
+					{ ...flagged, ...by('assigned') }
+				],
+				[
+					'a returned CDR the pilot files again',
+					{ ...fine('as-filed', ''), choice: undefined, filedRoute: 'SMPZZ' },
+					{ ...settledAs({ filed }), returned: true, ...by('returned') }
+				],
+				[
+					'a choice undone and the plan refiled',
+					kept,
+					{ ...flagged, filedRoute: 'SMPYY', ...undone }
+				],
+				['a kept route whose record cannot be read', kept, flagged]
+			])('sounds for %s', async (_, before, after) => {
+				vi.useFakeTimers();
+				const page = show({ scope: all, flights: [], valid: [before] });
+				await tick();
+				await page.rerender(propsFor({ scope: all, flights: [after] }));
+				await tick();
+				vi.advanceTimersByTime(4000);
+				expect(chime).not.toHaveBeenCalled();
+				vi.advanceTimersByTime(2000);
+				expect(chime).toHaveBeenCalledOnce();
+			});
+
+			it('sounds for an assigned flight that comes to them as a position below signs off', async () => {
+				vi.useFakeTimers();
+				const flights = [{ ...flagged, ...by('assigned') }];
+				const staffed = { scope: { kind: 'all', staffed: ['KIND'] }, flights };
+				const page = show(staffed);
+				await tick();
+				await page.rerender(propsFor(staffed));
+				await tick();
+				await page.rerender(propsFor({ scope: all, flights }));
+				await wait();
+				expect(chime).toHaveBeenCalledOnce();
+			});
+
 			it('sounds for a new flight that comes in with one that was moved', async () => {
 				vi.useFakeTimers();
 				const page = show({ scope: all, flights: [], valid: [kept] });
 				await tick();
-				await page.rerender(
-					propsFor({ scope: all, flights: [flagged, { ...flagged, callsign: 'TST8' }] })
-				);
+				const flights = [
+					{ ...flagged, ...undone },
+					{ ...flagged, callsign: 'TST8' }
+				];
+				await page.rerender(propsFor({ scope: all, flights }));
 				await wait();
 				expect(chime).toHaveBeenCalledOnce();
 			});
@@ -1065,7 +1137,7 @@ describe('route page', () => {
 				const page = show({ scope: all, flights: [], valid: [kept] });
 				await tick();
 				await page.rerender(
-					propsFor({ scope: all, flights: [{ ...flagged, filedRoute: 'SMPYY' }] })
+					propsFor({ scope: all, flights: [{ ...flagged, filedRoute: 'SMPYY', choiceAt }] })
 				);
 				await wait();
 				// An odd number of seconds, while the flashing title shows its alert.

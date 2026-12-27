@@ -67,15 +67,20 @@
 	const keysOf = (list: WatchedFlight[]) =>
 		new Set(list.map((f) => `${f.callsign}:${f.settlement.issue}`));
 
-	/** Flights that had a controller's choice when the lists were last read, by `planOf`. */
-	let chosen = new Set<string>();
-	const planOf = (f: WatchedFlight | ValidFlight) =>
-		[f.callsign, f.departure, f.arrival, f.filedRoute].join('|');
+	type Listed = WatchedFlight | ValidFlight;
+	/** Every flight when the lists were last read, hidden ones included. */
+	let before = new Map<string, Listed>();
+	const keyOf = (f: Listed) => [f.callsign, f.departure, f.arrival].join('|');
 	/**
-	 * Whether a flight is where it is by someone's choice, or by one just taken back: never news,
-	 * for anyone (ict 0015). A pilot who refiled since is.
+	 * Whether a controller's action since the last read put the flight here, by a choice or by
+	 * taking one back: never news, for anyone (ict 0015). It is when nobody acted: the choice stopped
+	 * applying, or the pilot refiled.
 	 */
-	const wasMoved = (f: WatchedFlight) => !!f.choice || chosen.has(planOf(f));
+	function wasMoved(f: WatchedFlight) {
+		const last = before.get(keyOf(f));
+		if (f.choice) return last?.choiceAt !== f.choice.at;
+		return !!last?.choiceAt && f.choiceAt === null && last.filedRoute === f.filedRoute;
+	}
 	/**
 	 * For a change the member makes to what's listed: what it brings in isn't news. A flight that
 	 * comes to them because a position below signed off is.
@@ -90,7 +95,7 @@
 		// Kept as it was through a read that failed.
 		if (data.watch) {
 			const all = [...data.watch.flights, ...data.watch.valid];
-			chosen = new Set(all.filter((f) => f.choice).map(planOf));
+			before = new Map(all.map((f) => [keyOf(f), f]));
 		}
 		if (fresh.length === 0) return;
 		if (document.hidden) flashing = true;

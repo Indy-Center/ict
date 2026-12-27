@@ -2597,6 +2597,34 @@ describe("controllers' choices, shared", () => {
 		expect(await rows()).toMatchObject([{ choiceKind: null, choiceCid: null, choiceAt: null }]);
 	});
 
+	it('tells a choice that stopped applying from one taken back, for the chime', async () => {
+		const { SAMPLE_ADARS } = await import('../src/lib/server/sample-routes');
+		const [adar] = SAMPLE_ADARS;
+		const start = new Date(START.getTime() + 60_000).toISOString();
+		const event = { name: 'An invented event', start, end: '2026-12-28T00:00:00Z' };
+		SAMPLE_ADARS.push({ ...adar, id: 'TST-EVENT', source: 'manual', event });
+
+		file(COORDINATED_CDR.route);
+		// No row yet, so nothing to say of its choice.
+		expect((await sees(ground)).flights[0]).not.toHaveProperty('choiceAt');
+		vi.setSystemTime(START);
+		await act('coordinated', ground, {}, COORDINATED_CDR.route);
+		const choiceAt = START.toISOString();
+		expect((await sees(approach)).valid[0]).toMatchObject({ choice: { at: choiceAt }, choiceAt });
+
+		// The event's window opens, and no CDR is accepted in it: nobody acted.
+		vi.setSystemTime(START.getTime() + 60_000);
+		for (const who of [ground, approach]) {
+			const [flight] = (await sees(who)).flights;
+			expect(flight).toMatchObject({ settlement: { issue: 'reroute' }, choiceAt });
+			expect(flight).not.toHaveProperty('choice');
+			expect(JSON.stringify(flight)).not.toContain('1000001');
+		}
+
+		await act('undo', approach, {}, COORDINATED_CDR.route);
+		expect((await sees(ground)).flights[0].choiceAt).toBeNull();
+	});
+
 	it('returns an accepted CDR to the route that applies', async () => {
 		file(CDR.route);
 		expect((await sees(ground)).valid[0].settlement.reason).toBe('accepted');

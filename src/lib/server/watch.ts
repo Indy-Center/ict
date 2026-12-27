@@ -61,6 +61,12 @@ type ListedFlight = {
 	adrTried: boolean;
 	/** The controller's choice the row shows, and who made it. Absent while none applies. */
 	choice?: MadeChoice;
+	/**
+	 * When the choice kept for the flight was made, one that doesn't apply included: null once it's
+	 * taken back or when there never was one, absent when the flight has no row, or none could be
+	 * read. It changes only when a controller acts, which the page's chime goes by (ict 0015).
+	 */
+	choiceAt?: string | null;
 };
 
 type Issue = Extract<Settlement, { kind: 'issue' }>;
@@ -401,11 +407,9 @@ export function settleDepartures(
 		const adrs = tryAdrs ? adrCandidates(flight, data.adrs, data.classes, { nav }) : [];
 		const candidates = [...routes, ...(event ? [] : cdrCandidates(flight, data.cdrs)), ...adrs];
 		const ruled = settle(flight, candidates, data.navCriteria);
-		const { settlement, choice } = applyChoice(
-			ruled,
-			open?.get(rowKey(base)),
-			base.filedRoute,
-			(route) => hasFiled(flight, route, routing)
+		const row = open?.get(rowKey(base));
+		const { settlement, choice } = applyChoice(ruled, row, base.filedRoute, (route) =>
+			hasFiled(flight, route, routing)
 		);
 		/** By what the rules say, whatever was chosen since. */
 		const coordinate = (route: Parameters<typeof needsCoordination>[1]) =>
@@ -423,7 +427,8 @@ export function settleDepartures(
 			altitude: flight.altitude,
 			others: all.filter(({ text }) => !shown.includes(text)),
 			adrTried: tryAdrs && data.adrs.some((adr) => adr.airports.includes(departure)),
-			...(choice ? { choice } : {})
+			...(choice ? { choice } : {}),
+			...(row ? { choiceAt: row.choiceAt?.toISOString() ?? null } : {})
 		};
 		if (settlement.kind === 'valid') {
 			// One the plan allowed would have been given, or accepted if silent.
