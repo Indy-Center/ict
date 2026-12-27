@@ -72,6 +72,7 @@ export function otherRoutes(
 			text,
 			label: candidate.label,
 			...(state === 'unsure' ? { assumed: true as const } : {}),
+			...(candidate.byLine ? { byLine: true as const } : {}),
 			notes
 		});
 	}

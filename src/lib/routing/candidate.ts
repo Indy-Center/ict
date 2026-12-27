@@ -23,6 +23,8 @@ export type Candidate = {
 	rank: number[];
 	/** A short label for the page, such as a CDR's code or an ADR's id; null for most. */
 	label: string | null;
+	/** An ADR that matched by a crossing line; one without it matched by a transition fix. */
+	byLine?: true;
 	/**
 	 * True for a route that hides every one ranked behind it, unless the plan rules it out: then
 	 * it's as if it weren't there (a silent ADR, ict 0020).

@@ -243,6 +243,7 @@ function toCandidate(
 		rank: [ADR_TIER, withoutRnav(adr), priority(adr), adr.order, place],
 		// The page names the line a record matched by (the user, 2026-12-26).
 		label: line ? `${adr.id} · line ${line.id}` : adr.id,
+		...(line ? { byLine: true } : {}),
 		hidesRest: silent,
 		// By a line, the flight has to be in the line's band as well as the record's.
 		altitudes: {
