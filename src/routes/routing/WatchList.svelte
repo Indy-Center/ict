@@ -1,5 +1,6 @@
 <script lang="ts">
 	import {
+		Badge,
 		Button,
 		Chip,
 		EmptyState,
@@ -80,6 +81,11 @@
 			? watch.scope.airports.filter((code) => !hidden.includes(code))
 			: null
 	);
+	/** The airports to show: none for one who picks theirs in Settings. */
+	const chips = $derived(watch.scope.kind === 'session' ? (airports ?? []) : []);
+	const SWEATBOXES = { live: null, sweatbox1: 'Sweatbox 1', sweatbox2: 'Sweatbox 2' };
+	/** The sweatbox the member is on, null on the live network. */
+	const sweatbox = $derived('universe' in watch.scope ? SWEATBOXES[watch.scope.universe] : null);
 	/** Why the list is empty, when it's because no airport is watched; otherwise nothing. */
 	const why = $derived.by(() => {
 		if (airports?.length !== 0) return null;
@@ -93,17 +99,20 @@
 	{#snippet icon()}<Icon path={mdiAirplaneAlert} />{/snippet}
 	<!--
 		The departure airports watched, when the member is controlling below center. Center has all
-		of Indy Center, and everyone else picks theirs in Settings: no chips.
+		of Indy Center, and everyone else picks theirs in Settings: no chips. On a sweatbox, which
+		one comes first, whatever the position.
 	-->
-	{#if watch.scope.kind === 'session' && airports?.length}
-		<ul
-			class="border-border flex flex-wrap gap-2 border-b px-4 py-3"
-			aria-label="Departure airports watched"
-		>
-			{#each airports as airport (airport)}
-				<li><Chip>{airport}</Chip></li>
-			{/each}
-		</ul>
+	{#if sweatbox || chips.length}
+		<div class="border-border flex flex-wrap items-center gap-2 border-b px-4 py-3">
+			{#if sweatbox}<Badge variant="orange" pill>{sweatbox}</Badge>{/if}
+			{#if chips.length}
+				<ul class="flex flex-wrap gap-2" aria-label="Departure airports watched">
+					{#each chips as airport (airport)}
+						<li><Chip>{airport}</Chip></li>
+					{/each}
+				</ul>
+			{/if}
+		</div>
 	{/if}
 
 	{#if count === 0}
