@@ -11,6 +11,7 @@
 	import { formatAltitude } from '$lib/routing/flight';
 	import type { AttentionFlight } from '$lib/routing/overrides';
 	import { remark } from '$lib/routing/remark';
+	import { shownRoute } from '$lib/routing/route-text';
 	import type { SettledRoute } from '$lib/routing/settle';
 	import RouteMap from './RouteMap.svelte';
 
@@ -91,6 +92,9 @@
 			...(second ? [{ label: name(second), text: second.text }] : [])
 		];
 	});
+
+	/** The filed route without DCT and speed and level groups, as it's shown and linked. */
+	const filedShown = $derived(shownRoute(flight.filedRoute));
 
 	/** The route the chip names. */
 	const chip = $derived(named ?? amend);
@@ -187,7 +191,7 @@
 				<div>
 					<dt>Filed</dt>
 					<dd class="font-mono break-words">
-						{#if flight.filedRoute}{@render onSkyVector(flight.filedRoute)}{:else}none filed{/if}
+						{#if filedShown}{@render onSkyVector(filedShown)}{:else}none filed{/if}
 					</dd>
 				</div>
 				<div>

@@ -13,17 +13,35 @@ export function routeTokens(route: string, departure = '', arrival = ''): string
 	return route
 		.toUpperCase()
 		.split(/[\s.]+/)
-		.map((token) => token.split('/')[0])
+		.map(named)
 		.filter(
 			(token) =>
 				token &&
-				token !== 'DCT' &&
+				!isFiller(token) &&
 				token !== departure &&
 				token !== arrival &&
-				!/^(IFR|VFR)$/.test(token) &&
-				!/^[NKM]\d{3,4}([FAMS]\d{3,4})?$/.test(token)
+				!/^(IFR|VFR)$/.test(token)
 		);
 }
+
+/**
+ * A filed route as a controller reads it (the user, 2026-12-26): no DCT, and no ICAO speed and
+ * level groups, alone (`N0450F350`) or after a fix (`SMPAA/N0450F370`). The rest is the pilot's.
+ */
+export function shownRoute(route: string): string {
+	return route
+		.toUpperCase()
+		.split(/\s+/)
+		.map((token) => (isFiller(token.slice(token.indexOf('/') + 1)) ? named(token) : token))
+		.filter((token) => token && !isFiller(token))
+		.join(' ');
+}
+
+/** A token without what follows a slash: `SMPAA/N0450F370` names `SMPAA`. */
+const named = (token: string) => token.split('/')[0];
+
+/** DCT, or a speed and level group: neither names a part of the path. */
+const isFiller = (token: string) => token === 'DCT' || /^[NKM]\d{3,4}([FAMS]\d{3,4})?$/.test(token);
 
 /** True when the filed route runs through the route's parts in order, side by side. */
 export function follows(filed: string[], route: string[]): boolean {
