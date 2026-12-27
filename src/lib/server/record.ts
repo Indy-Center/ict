@@ -2,7 +2,7 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { coveredBy, type Staffing } from '$lib/routing/coverage';
 import type { VatsimFlightPlan } from '$lib/routing/flight';
-import { follows, routeTokens } from '$lib/routing/route-text';
+import { isOnRoute, isSamePath, routeTokens } from '$lib/routing/route-text';
 import type { SettledRoute } from '$lib/routing/settle';
 import { database } from './db';
 import {
@@ -278,16 +278,10 @@ function resultOf(row: FlightRow, entry: Filed, routing: Routing, now: Date): Fl
 	const filed = [...settled.flights, ...settled.valid][0]?.settlement.filed;
 	if (filed?.source === row.assignedSource && filed?.id === row.assignedId) return 'amended';
 
-	// The rules may name another it fits, or no longer have this one, as when an event ends. A CDR
-	// is only ever the whole path.
-	const assigned = tokens(row.assignedRoute);
-	const onIt =
-		row.assignedSource === 'cdr' ? isSamePath(departed, assigned) : follows(departed, assigned);
+	// The rules may name another it fits, or no longer have this one, as when an event ends.
+	const onIt = isOnRoute(departed, tokens(row.assignedRoute), row.assignedSource);
 	return onIt ? 'amended' : 'other';
 }
-
-const isSamePath = (a: string[], b: string[]) =>
-	a.length === b.length && a.every((token, i) => token === b[i]);
 
 /** Who covered the airport, top-down. `online` is null when vNAS couldn't say. */
 function coverageOf(airport: string, online: Staffing[] | null, { coverage }: Routing): Changes {

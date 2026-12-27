@@ -116,7 +116,7 @@ The routing audit groups a flight by how it departed (`src/lib/server/audit.ts`)
   - `candidate.ts`, `pbn.ts`, `settle.ts`: candidate, judge and settle, as [Routing rules](#routing-rules) describes them.
   - `cdr.ts`, `adr.ts`: the CDRs and the ADRs as candidates.
   - `overrides.ts`: whether a filed CDR can be returned to the route that applies.
-  - `route-text.ts`: reading a route's text, and whether a filed route follows it.
+  - `route-text.ts`: reading a route's text, and whether a filed route is on a given one.
   - `coverage.ts`: which airports a position covers.
   - `remark.ts`: the strip remark for a route that is given.
   - `others.ts`: the other routes a controller could give a flight, for a row's "More routes".

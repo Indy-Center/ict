@@ -1,5 +1,7 @@
 /** Reading and comparing route text: what a pilot filed, and what a source publishes. */
 
+import type { Candidate } from './candidate';
+
 /** ADAR's dotted form as a controller types it: `..FIXAA..FIXBB.STAR1.` gives `FIXAA FIXBB STAR1`. */
 export function formatRoute(routeString: string): string {
 	return routeString.split('.').filter(Boolean).join(' ');
@@ -42,6 +44,23 @@ const named = (token: string) => token.split('/')[0];
 
 /** DCT, or a speed and level group: neither names a part of the path. */
 const isFiller = (token: string) => token === 'DCT' || /^[NKM]\d{3,4}([FAMS]\d{3,4})?$/.test(token);
+
+/** True when the two name the same parts in the same order, with nothing more in either. */
+export function isSamePath(a: string[], b: string[]): boolean {
+	return a.length === b.length && a.every((token, i) => token === b[i]);
+}
+
+/**
+ * Whether a filed route is on a given one: a CDR only as the whole path, any other when the filed
+ * route follows it.
+ */
+export function isOnRoute(
+	filed: string[],
+	route: string[],
+	source: Candidate['source'] | null
+): boolean {
+	return source === 'cdr' ? isSamePath(filed, route) : follows(filed, route);
+}
 
 /** True when the filed route runs through the route's parts in order, side by side. */
 export function follows(filed: string[], route: string[]): boolean {

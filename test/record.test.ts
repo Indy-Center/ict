@@ -1,9 +1,13 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { toFlight } from '$lib/routing/flight';
+import { hasFiled } from '$lib/server/choices';
 import { database } from '$lib/server/db';
 import { flights } from '$lib/server/db/schema';
 import { recordDepartures } from '$lib/server/record';
+import { SAMPLE_ADARS, SAMPLE_ADRS } from '$lib/server/sample-routes';
 import { runScheduled } from '$lib/server/scheduled';
+import { readRouting } from '$lib/server/watch';
 import demoWorker from '../src/demo-worker';
 import { flight, localD1 } from './local-d1';
 
@@ -309,6 +313,74 @@ describe('how it ended', () => {
 		// The start is the ADR's; the pilot changed what follows it.
 		await run(1, { pilots: [pilot({ arrival: 'KMEM', route: 'SMPDP7 SMPGA SMPZZ' }, 140)] });
 		expect(await only()).toMatchObject({ assignedId: 'SMPADR1', result: 'amended' });
+	});
+
+	// The page asks `hasFiled` whether a flight is on a route, to show it "Assigned". The record
+	// compares the same way, but the two don't look for an ADR alike. These are today's answers.
+	describe("where the page and the record differ on whether it's on the route", () => {
+		const adars = [...SAMPLE_ADARS];
+		const [adr] = SAMPLE_ADRS;
+		const band = adr.upperAltitude;
+		afterEach(() => {
+			SAMPLE_ADARS.splice(0, SAMPLE_ADARS.length, ...adars);
+			adr.upperAltitude = band;
+		});
+
+		/** Records the flight on the ground, so with the route the rules assign it then. */
+		async function assigned(extra: object) {
+			await run(0, { pilots: [pilot(extra)] });
+			const { assignedId, assignedSource, assignedRoute } = await only();
+			return { id: assignedId!, source: assignedSource!, text: assignedRoute!, label: null };
+		}
+		/** What the page would say of the same flight, asked about that route. */
+		async function onThePage(extra: object, route: Awaited<ReturnType<typeof assigned>>) {
+			const made = toFlight('SMP1', plan(extra));
+			if ('problem' in made) throw new Error(made.problem);
+			const fetcher = (async () => Response.json(FACILITIES)) as typeof fetch;
+			return hasFiled(made.flight, route, await readRouting(fetcher, env));
+		}
+		const departs = async (extra: object) => {
+			await run(1, { pilots: [pilot(extra, 140)] });
+			return (await only()).result;
+		};
+
+		const toKmem = { arrival: 'KMEM', route: 'SMPXX SMPGA SMPYY' };
+		/** The ADR's start, with what follows it changed. */
+		const onTheAdr = { arrival: 'KMEM', route: 'SMPDP7 SMPGA SMPZZ' };
+
+		it("for an ADR, at an altitude outside the ADR's band", async () => {
+			adr.upperAltitude = 30000;
+			const route = await assigned(toKmem);
+			expect(route).toMatchObject({ source: 'adr', id: 'SMPADR1' });
+			const higher = { ...onTheAdr, altitude: '31000' };
+			expect(await onThePage(higher, route)).toBe(true);
+			expect(await departs(higher)).toBe('other');
+		});
+
+		it('for an ADR, once another route fits, so the rules try no ADR', async () => {
+			const [adar] = adars;
+			SAMPLE_ADARS.push({
+				...adar,
+				id: 'TST-HIGH',
+				arrivals: ['KMEM'],
+				lowerAltitude: 30000,
+				upperAltitude: 99900
+			});
+			const route = await assigned(toKmem);
+			const higher = { ...onTheAdr, altitude: '31000' };
+			expect(await onThePage(higher, route)).toBe(true);
+			expect(await departs(higher)).toBe('other');
+		});
+
+		it('for a route whose text has changed since it was assigned, which the record knows by id', async () => {
+			const route = await assigned({});
+			expect(route).toMatchObject({ source: 'adar', text: ASSIGNED });
+			const [adar] = adars;
+			SAMPLE_ADARS[0] = { ...adar, routeString: '..SMPAA..SMPAF.SMPAR1.' };
+			const changed = { route: 'SMPAA SMPAF SMPAR1' };
+			expect(await onThePage(changed, route)).toBe(false);
+			expect(await departs(changed)).toBe('amended');
+		});
 	});
 
 	it('is other for a flight that departs on more than the CDR it had filed', async () => {
