@@ -4,6 +4,7 @@ import { database } from '$lib/server/db';
 import { flights } from '$lib/server/db/schema';
 import { recordDepartures } from '$lib/server/record';
 import { runScheduled } from '$lib/server/scheduled';
+import demoWorker from '../src/demo-worker';
 import { flight, localD1 } from './local-d1';
 
 // Invented flights, routes and controllers; real airport codes only. Routes are the sample ones:
@@ -443,5 +444,43 @@ describe('a minute that is skipped', () => {
 		const logged = error.mock.calls.flat().map(String).join(' ');
 		expect(logged).toMatch(/Scheduled job failed: departures.*ADAR/s);
 		expect(logged).not.toContain('smp-invented-token');
+	});
+});
+
+describe('the demo Worker, for trying the job by hand', () => {
+	/** One run of its handler, this many minutes in: the cron names what the demo's flights do. */
+	const demo = (at: number, cron: string) =>
+		demoWorker.scheduled({ cron, scheduledTime: minute(at).getTime() }, env);
+	const demoRow = async (callsign: string) =>
+		(await rows()).find((row) => row.callsign === callsign);
+
+	beforeEach(() => {
+		// As in wrangler.jsonc: the demo uses the sample routes all the same.
+		env.ROUTES_SOURCE = 'cms';
+		vi.stubGlobal('fetch', async () => Response.json(FACILITIES));
+	});
+	afterEach(() => vi.unstubAllGlobals());
+
+	it('records the demo flights once, then how two of them departed', async () => {
+		await demo(0, 'ground');
+		const count = (await rows()).length;
+		expect(count).toBeGreaterThan(2);
+		await demo(1, 'ground');
+		expect(batch).toHaveBeenCalledTimes(1);
+
+		await demo(2, 'moving');
+
+		expect(await rows()).toHaveLength(count);
+		const covered = { departedAt: minute(2), coverage: 'cab', coverageCallsign: 'IND_TWR' };
+		expect(await demoRow('DEMO1')).toMatchObject({ ...covered, result: 'amended' });
+		expect(await demoRow('DEMO7')).toMatchObject({ ...covered, result: 'as-filed' });
+		expect(error).not.toHaveBeenCalled();
+	});
+
+	it('writes nothing when its feed fails', async () => {
+		await demo(0, 'failing');
+
+		expect(await rows()).toEqual([]);
+		expect(error).toHaveBeenCalledTimes(1);
 	});
 });

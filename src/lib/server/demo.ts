@@ -1,4 +1,5 @@
 import type { SessionContext } from '@indy-center/identity';
+import type { Feeds } from './record';
 import type { Universe } from './vnas';
 import { watch, type Watch } from './watch';
 
@@ -193,4 +194,39 @@ export function demoWatch(
 	// Feeds are kept a while by key, and these differ by who is asking.
 	const key = `demo:${callsign}:${universe}:${role}`;
 	return watch(demoFetch, undefined, session as unknown as SessionContext, now, key);
+}
+
+/** What the demo's flights are doing, for the job that records departures. */
+const DEMO_SKIES = {
+	/** All on the ground or prefiled, as the page's demo has them. */
+	ground: () => Response.json(DEMO_FEED),
+	/** Two have departed: DEMO1 on the route it was given, and DEMO7 on the one it filed. */
+	moving: () => {
+		const pilots = DEMO_FEED.pilots.map((pilot) => {
+			if (pilot.callsign === 'DEMO1') {
+				return { ...pilot, groundspeed: 140, flight_plan: plan({ route: 'SMPAA SMPAB SMPAR1' }) };
+			}
+			return pilot.callsign === 'DEMO7' ? { ...pilot, groundspeed: 140 } : pilot;
+		});
+		return Response.json({ ...DEMO_FEED, pilots });
+	},
+	/** VATSIM's feed can't be read. */
+	failing: () => new Response('The demo feed is down', { status: 503 })
+};
+export type DemoSky = keyof typeof DEMO_SKIES;
+export const isDemoSky = (name: string): name is DemoSky => Object.hasOwn(DEMO_SKIES, name);
+
+/** Feeds for one scheduled run at `now`, with IND's tower online. */
+export function demoFeeds(fetcher: typeof fetch, sky: DemoSky, now: Date): Feeds {
+	const demoFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+		const url = String(input);
+		if (url.includes('data.vatsim.net')) return DEMO_SKIES[sky]();
+		if (url.includes('vnas.vatsim.net')) {
+			const controllers = [controller('2', 'IND_TWR')];
+			return Response.json({ updatedAt: now.toISOString(), controllers });
+		}
+		return fetcher(input, init);
+	}) as typeof fetch;
+	// Controllers are kept a while by key, and these say they are from this run's minute.
+	return { fetcher: demoFetch, feedKey: `demo:record:${now.getTime()}` };
 }
