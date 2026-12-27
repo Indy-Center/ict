@@ -1,5 +1,5 @@
 import { inspect } from 'node:util';
-import { and, eq, lt } from 'drizzle-orm';
+import { and, eq, inArray, lt } from 'drizzle-orm';
 import { database } from './db';
 import { flights } from './db/schema';
 import { recordDepartures } from './record';
@@ -16,6 +16,7 @@ export interface Job {
 /** What the cron trigger runs every minute, in this order. To add a job, add it here. */
 const JOBS: Job[] = [
 	{ name: 'record clean-up', run: cleanUpRecord },
+	{ name: 'sweatbox clean-up', run: cleanUpSweatboxes },
 	{ name: 'departures', run: (env, now) => recordDepartures(env, now) }
 ];
 
@@ -54,5 +55,27 @@ async function cleanUpRecord(env: Env, now: Date): Promise<void> {
 		.run();
 	console.log(
 		`Record clean-up: ${meta.changes} deleted, live flights first seen before ${oldest.toISOString()}`
+	);
+}
+
+/** How long a sweatbox flight is kept after it was filed. */
+const SWEATBOX_KEPT_FOR = 12 * 60 * 60 * 1000;
+
+/**
+ * Deletes sweatbox flights filed more than 12 hours ago, departed or not (the maintainer's ruling),
+ * once an hour, at half past: never in the minute of the other clean-up.
+ */
+async function cleanUpSweatboxes(env: Env, now: Date): Promise<void> {
+	if (now.getUTCMinutes() !== 30) return;
+
+	const oldest = new Date(now.getTime() - SWEATBOX_KEPT_FOR);
+	const { meta } = await database(env.DB)
+		.delete(flights)
+		.where(
+			and(inArray(flights.universe, ['sweatbox1', 'sweatbox2']), lt(flights.firstSeenAt, oldest))
+		)
+		.run();
+	console.log(
+		`Sweatbox clean-up: ${meta.changes} deleted, sweatbox flights filed before ${oldest.toISOString()}`
 	);
 }

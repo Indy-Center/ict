@@ -6,7 +6,7 @@ import { DEFAULT_NAV_CRITERIA, type NavCriteria } from '../src/lib/routing/pbn';
 import type { Adr } from '../src/lib/routing/types';
 import { cached } from '../src/lib/server/cache';
 import { database } from '../src/lib/server/db';
-import { flights, flights as flightRows } from '../src/lib/server/db/schema';
+import { flights, flights as flightRows, type NewFlight } from '../src/lib/server/db/schema';
 import { demoWatch } from '../src/lib/server/demo';
 import { recordDepartures } from '../src/lib/server/record';
 import { routeData } from '../src/lib/server/routes-api';
@@ -737,6 +737,17 @@ describe('watch', () => {
 					const named = (listed: { callsign: string }[]) => listed.map((f) => f.callsign);
 					return { flights, valid, attention: named(flights), fine: named(valid) };
 				},
+				/** The same for traffic management on Sweatbox 1, whose flights are in `DB`. */
+				pollSweatbox: async (time: Date) => {
+					const seat = controller('1000001', 'IND_TMU');
+					const there = (async (url: string, init?: RequestInit) =>
+						url.includes('//sweatbox1.')
+							? vnasFeed([seat], time.toISOString())
+							: fetcher(url, init)) as typeof fetch;
+					const member = { user: { cid: '1000001' }, activeSession: null } as never;
+					const lists = await watch(there, { ...CMS_ENV, DB }, member, time, 'far');
+					return [...lists.flights, ...lists.valid].map((f) => f.callsign);
+				},
 				/** Runs the job, and gives the callsigns recorded by then. */
 				record: async (time = now) => {
 					await runScheduled({ ...CMS_ENV, DB } as App.Platform['env'], time, [
@@ -834,6 +845,19 @@ describe('watch', () => {
 			expect(await record(after(60))).toEqual(['TST1']);
 			// It's still asked for each time.
 			expect(lookups).toHaveLength(5);
+		});
+
+		it('counts the minute in each universe apart, for the same flight in both', async () => {
+			const { poll, pollSweatbox, DB } = await worker([FAR], down);
+			const typed = { callsign: 'TST1', arrival: 'KMEM', firstRoute: FAR.route };
+			await database(DB)
+				.insert(flights)
+				.values(flight({ ...typed, lastRoute: FAR.route, universe: 'sweatbox1', origin: 'typed' }));
+			await poll();
+			expect(await pollSweatbox(after(30))).toEqual([]);
+			expect(await poll(after(60))).toMatchObject({ fine: ['TST1'] });
+			expect(await pollSweatbox(after(60))).toEqual([]);
+			expect(await pollSweatbox(after(90))).toEqual(['TST1']);
 		});
 
 		it('sends no second lookup for the same flights', async () => {
@@ -2476,7 +2500,7 @@ describe("controllers' choices, shared", () => {
 		],
 		...extra
 	});
-	type Member = { user: { cid: string }; roles: string[]; activeSession: object } | null;
+	type Member = { user: { cid: string }; roles: string[]; activeSession: object | null } | null;
 	const member = (cid: string, callsign: string, extra: object = {}): Member => ({
 		user: { cid },
 		roles: [],
@@ -2491,11 +2515,15 @@ describe("controllers' choices, shared", () => {
 	/** What VATSIM's feed has, and who vNAS says is on. */
 	let pilots: { callsign: string; groundspeed: number; flight_plan: ReturnType<typeof plan> }[];
 	let online: object[];
+	/** Who vNAS says is on each sweatbox; `online` is the live network's. */
+	let sweatboxes: { sweatbox1: object[]; sweatbox2: object[] };
 
 	const fetcher = (async (url: string) => {
 		if (url.includes('data.vatsim.net')) return Response.json({ pilots, prefiles: [] });
 		if (url.includes('vnas.vatsim.net')) {
-			return Response.json({ updatedAt: new Date().toISOString(), controllers: online });
+			const sweatbox = /\/\/(sweatbox[12])\./.exec(url)?.[1] as keyof typeof sweatboxes | undefined;
+			const controllers = sweatbox ? sweatboxes[sweatbox] : online;
+			return Response.json({ updatedAt: new Date().toISOString(), controllers });
 		}
 		return Response.json(facilities);
 	}) as typeof fetch;
@@ -2511,6 +2539,7 @@ describe("controllers' choices, shared", () => {
 		page = await import('../src/routes/routing/+page.server');
 		env = { DB: localD1() };
 		online = [];
+		sweatboxes = { sweatbox1: [], sweatbox2: [] };
 		file(FILED);
 	});
 	afterEach(() => void vi.useRealTimers());
@@ -2850,6 +2879,229 @@ describe("controllers' choices, shared", () => {
 			expect(await reasons('sweatbox1')).toEqual(['kept-filed']);
 			expect(await reasons('live')).toEqual([]);
 			expect(await reasons('sweatbox2')).toEqual([]);
+		});
+	});
+
+	describe('flights on a sweatbox', () => {
+		type Sweatbox = keyof typeof sweatboxes;
+		/** Signs a member on to a sweatbox: they aren't on live, so only its feed has them. */
+		const on = (universe: Sweatbox, cid: string, callsign: string, extra: object = {}): Member => {
+			sweatboxes[universe].push(controller(cid, callsign, extra));
+			return { user: { cid }, roles: [], activeSession: null };
+		};
+		/** A flight an instructor filed there: the same plan as the pilot's on live. */
+		const typed = (universe: Sweatbox, changes: Partial<NewFlight> = {}) => {
+			const { aircraft, aircraft_faa, aircraft_short, altitude, remarks } = plan(FILED);
+			return database(env.DB)
+				.insert(flightRows)
+				.values(
+					flight({
+						...FLIGHT,
+						universe,
+						origin: 'typed',
+						filedByCid: '1000009',
+						firstRoute: FILED,
+						lastRoute: FILED,
+						aircraft,
+						aircraftFaa: aircraft_faa,
+						aircraftShort: aircraft_short,
+						altitude,
+						remarks,
+						firstSeenAt: START,
+						lastSeenAt: START,
+						...changes
+					})
+				);
+		};
+		type Lists = Awaited<ReturnType<typeof sees>>;
+		const callsigns = ({ flights, valid }: Lists) => [...flights, ...valid].map((f) => f.callsign);
+		const nobodyFlying = () => void (pilots = []);
+
+		it('settles one as the same plan on live, for everyone there who watches its airport', async () => {
+			const live = await sees(ground);
+			expect(live.flights[0].settlement).toMatchObject({
+				issue: 'reroute',
+				route: { text: GIVEN }
+			});
+
+			nobodyFlying();
+			await typed('sweatbox1');
+			for (const [cid, callsign] of [
+				['1000011', 'IND_GND'],
+				['1000012', 'IND_APP'],
+				['1000013', 'IND_83_CTR']
+			]) {
+				const { scope, flights, valid } = await sees(on('sweatbox1', cid, callsign));
+				expect(scope).toMatchObject({ universe: 'sweatbox1' });
+				// It has a row already, with no choice on it.
+				expect(flights).toEqual([{ ...live.flights[0], choiceAt: null }]);
+				expect(valid).toEqual([]);
+			}
+		});
+
+		it('is on no list on the other sweatbox, on live, or where its airport is not watched', async () => {
+			nobodyFlying();
+			await typed('sweatbox1');
+			for (const who of [
+				on('sweatbox2', '1000011', 'IND_GND'),
+				ground,
+				on('sweatbox1', '1000012', 'CMH_TWR')
+			]) {
+				expect(callsigns(await sees(who))).toEqual([]);
+			}
+			expect(callsigns(await sees(on('sweatbox1', '1000013', 'IND_GND')))).toEqual(['TST1']);
+		});
+
+		it("says the universe to every kind of position, with that universe's flights and no other's", async () => {
+			pilots = [{ ...pilots[0], callsign: 'LIVE1' }];
+			await typed('sweatbox1', { callsign: 'BOX1' });
+			await typed('sweatbox2', { callsign: 'BOX2' });
+			for (const [callsign, kind] of [
+				['IND_TWR', 'session'],
+				['IND_APP', 'session'],
+				['IND_83_CTR', 'all'],
+				['IND_TMU', 'pick']
+			]) {
+				sweatboxes = { sweatbox1: [], sweatbox2: [] };
+				for (const [universe, who, its] of [
+					['live', member('1000010', callsign), 'LIVE1'],
+					['sweatbox1', on('sweatbox1', '1000011', callsign), 'BOX1'],
+					['sweatbox2', on('sweatbox2', '1000012', callsign), 'BOX2']
+				] as const) {
+					const seen = await sees(who);
+					expect(seen.scope).toMatchObject({ kind, universe });
+					expect(callsigns(seen)).toEqual([its]);
+				}
+			}
+		});
+
+		it('is never recorded: the every-minute record writes live flights only', async () => {
+			pilots = [{ ...pilots[0], callsign: 'LIVE1' }];
+			await typed('sweatbox1');
+			await typed('sweatbox2');
+			const before = await rows();
+			const { recordDepartures } = await import('../src/lib/server/record');
+			for (const minutes of [1, 2, 13]) {
+				const at = new Date(START.getTime() + minutes * 60_000);
+				vi.setSystemTime(at);
+				await recordDepartures(env as never, at, { fetcher });
+			}
+			const after = await rows();
+			expect(after.filter(({ universe }) => universe !== 'live')).toEqual(before);
+			expect(after.filter(({ universe }) => universe === 'live')).toMatchObject([
+				{ callsign: 'LIVE1' }
+			]);
+		});
+
+		it('is not marked as listed on a page, which only the audit of live flights reads', async () => {
+			await typed('sweatbox1');
+			await sees(on('sweatbox1', '1000011', 'IND_GND'));
+			expect(await rows()).toMatchObject([{ listedAt: null, listedPosition: null }]);
+		});
+
+		it('is not listed once it has departed or is deleted', async () => {
+			const who = on('sweatbox1', '1000011', 'IND_GND');
+			await typed('sweatbox1', { departedAt: START });
+			expect(callsigns(await sees(who))).toEqual([]);
+			await typed('sweatbox1');
+			expect(callsigns(await sees(who))).toEqual(['TST1']);
+			await database(env.DB).delete(flightRows);
+			expect(callsigns(await sees(who))).toEqual([]);
+		});
+
+		it('is never a leftover prefile, though the same flight was flown on live', async () => {
+			const flown = { ...FLIGHT, firstRoute: FILED, lastRoute: FILED, lastConnectedAt: START };
+			await database(env.DB)
+				.insert(flightRows)
+				.values(flight({ ...flown, departedAt: START }));
+			await typed('sweatbox1');
+			expect(callsigns(await sees(on('sweatbox1', '1000011', 'IND_GND')))).toEqual(['TST1']);
+		});
+
+		it("applies a choice to that sweatbox's flight only, not the same one elsewhere", async () => {
+			await typed('sweatbox1');
+			await typed('sweatbox2');
+			const student = on('sweatbox1', '1000011', 'IND_GND');
+			const colleague = on('sweatbox1', '1000012', 'IND_APP');
+			const other = on('sweatbox2', '1000013', 'IND_GND');
+			await sees(student);
+			expect(await act('keep', student, confirmed)).toBeUndefined();
+
+			for (const who of [student, colleague]) {
+				const { flights, valid } = await sees(who);
+				expect(flights).toEqual([]);
+				expect(valid).toMatchObject([
+					{
+						...FLIGHT,
+						settlement: { reason: 'kept-filed' },
+						choice: { kind: 'kept-filed', position: 'IND_GND' }
+					}
+				]);
+			}
+			for (const who of [other, ground]) {
+				const { flights, valid } = await sees(who);
+				expect(valid).toEqual([]);
+				expect(flights).toMatchObject([
+					{ ...FLIGHT, filedRoute: FILED, settlement: { issue: 'reroute', route: { text: GIVEN } } }
+				]);
+				expect(flights[0]).not.toHaveProperty('choice');
+			}
+			// Kept on the flight's own row: none is made for it.
+			expect((await rows()).map((row) => [row.universe, row.origin, row.choiceCid])).toEqual([
+				['sweatbox1', 'typed', '1000011'],
+				['sweatbox2', 'typed', null]
+			]);
+		});
+
+		it.each([
+			['keep', FILED, confirmed, 'kept-filed'],
+			['coordinated', COORDINATED_CDR.route, {}, 'coordinated'],
+			['return', CDR.route, {}, 'returned'],
+			['assign', FILED, { ...ADR, ...confirmed }, 'assigned']
+		])('takes %s, and undo', async (name, filed, fields, kind) => {
+			await typed('sweatbox1', { firstRoute: filed, lastRoute: filed });
+			const student = on('sweatbox1', '1000011', 'IND_GND');
+			const before = await sees(student);
+			expect(await act(name, student, fields, filed)).toBeUndefined();
+			const { flights, valid } = await sees(student);
+			expect([...flights, ...valid]).toMatchObject([{ choice: { kind, position: 'IND_GND' } }]);
+			expect(await act('undo', student, {}, filed)).toBeUndefined();
+			expect(await sees(student)).toEqual(before);
+		});
+
+		it('asks for the confirmation, and refuses one on another sweatbox, as on live', async () => {
+			await typed('sweatbox1');
+			nobodyFlying();
+			const student = on('sweatbox1', '1000011', 'IND_GND');
+			expect(await act('keep', student)).toMatchObject({ status: 400 });
+			const other = on('sweatbox2', '1000012', 'IND_GND');
+			expect(await act('keep', other, confirmed)).toMatchObject({ status: 403 });
+			expect(await rows()).toMatchObject([{ choiceKind: null }]);
+		});
+
+		it('is not brought back by a choice saved as it departs', async () => {
+			await typed('sweatbox1');
+			const student = on('sweatbox1', '1000011', 'IND_GND');
+			const prepare = env.DB.prepare.bind(env.DB);
+			// It departs once the action has read it, and before the choice is written.
+			const spy = vi.spyOn(env.DB, 'prepare').mockImplementation((sql) => {
+				if (!/^select/i.test(sql)) void prepare('UPDATE flights SET departed_at = 1').run();
+				return prepare(sql);
+			});
+			await act('keep', student, confirmed);
+			spy.mockRestore();
+			expect(callsigns(await sees(student))).toEqual([]);
+			expect(await rows()).toHaveLength(1);
+		});
+
+		it("says the flights couldn't be loaded when the database fails, as when the feed does", async () => {
+			const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+			const down = () => {
+				throw new Error('down');
+			};
+			env = { DB: { prepare: down } as never };
+			expect(await sees(on('sweatbox1', '1000011', 'IND_GND'))).toBeNull();
+			error.mockRestore();
 		});
 	});
 

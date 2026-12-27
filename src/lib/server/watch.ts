@@ -37,6 +37,7 @@ import {
 	type CmsEnv,
 	type RouteData
 } from './routes-api';
+import { sweatboxFeed } from './sweatbox';
 import { readFeed, type FeedFlight, type FeedIndex } from './vatsim';
 import { readControllers, type Universe } from './vnas';
 
@@ -282,22 +283,23 @@ function considered(
 const HELD_BACK_FOR = 60 * 1000;
 
 /**
- * When this Worker first saw each flight now in the live feed. In memory only, so each instance
- * keeps its own and starts again when it does.
+ * When this Worker first saw each flight now in each universe's feed. In memory only, so each
+ * instance keeps its own and starts again when it does.
  */
-let firstSeen = new Map<string, number>();
+const firstSeen = new Map<Universe, Map<string, number>>();
 
 const flightKey = ({ callsign, plan }: FeedFlight) =>
 	[callsign, plan?.departure, plan?.arrival].join(' ').toUpperCase();
 
 /**
- * `settleDepartures` for the whole feed, once the CMS has been asked for the fixes outside Indy
- * Center's area that ADRs are matched with (ict 0027), all in one lookup. A flight that names one
+ * `settleDepartures` for a universe's whole feed, once the CMS has been asked for the fixes outside
+ * Indy Center's area that ADRs are matched with (ict 0027), all in one lookup. A flight that names one
  * the lookup couldn't read is in neither list, so it's never listed as valid and then turned into
  * a reroute; but only until it has been in the feed for a minute, when it is settled from the
  * fixes held. `/routing` and the shared record both settle through this, the record without `open`.
  */
 export function settleWithFarFixes(
+	universe: Universe,
 	feed: Iterable<FeedFlight>,
 	airports: Set<string>,
 	routing: Routing,
@@ -305,6 +307,7 @@ export function settleWithFarFixes(
 	leftover: ReadonlySet<string>
 ): Promise<RuledLists>;
 export function settleWithFarFixes(
+	universe: Universe,
 	feed: Iterable<FeedFlight>,
 	airports: Set<string>,
 	routing: Routing,
@@ -313,6 +316,7 @@ export function settleWithFarFixes(
 	open: OpenFlights
 ): Promise<Lists>;
 export async function settleWithFarFixes(
+	universe: Universe,
 	feed: Iterable<FeedFlight>,
 	airports: Set<string>,
 	routing: Routing,
@@ -321,13 +325,12 @@ export async function settleWithFarFixes(
 	open?: OpenFlights
 ): Promise<Lists> {
 	const entries = [...feed];
-	// A sweatbox has no flights, and says nothing of the live ones.
-	if (entries.length === 0) return { flights: [], valid: [] };
-	// This call's own, since another can replace `firstSeen` during the lookup.
+	const before = firstSeen.get(universe);
+	// This call's own, since another can replace the universe's during the lookup.
 	const seenAt = new Map(
-		entries.map(flightKey).map((key) => [key, firstSeen.get(key) ?? now.getTime()])
+		entries.map(flightKey).map((key) => [key, before?.get(key) ?? now.getTime()])
 	);
-	firstSeen = seenAt;
+	firstSeen.set(universe, seenAt);
 
 	const { nav } = routing;
 	const asking = entries.flatMap((entry) => {
@@ -508,7 +511,7 @@ async function readRecord(
 
 /**
  * IFR departures on the ground at the member's airports: those that need a reroute or a CDR
- * coordinated, and those that need nothing. Throws when the feed or the routes can't be read.
+ * coordinated, and those that need nothing. Throws when the flights or the routes can't be read.
  */
 export async function watch(...args: Parameters<typeof watchAs>): Promise<Watch> {
 	return (await watchAs(...args)).watch;
@@ -535,8 +538,8 @@ export async function watchAs(
 		return nothing({ kind: 'unused', reason, callsign });
 	}
 	const [feed, routing, online] = await Promise.all([
-		// VATSIM's flights are the live network's: a sweatbox has none of them.
-		universe === 'live' ? readFeed(fetcher, feedKey) : (new Map() as FeedIndex),
+		// The one place it's decided: VATSIM's flights are the live network's, and a sweatbox has its own.
+		universe === 'live' ? readFeed(fetcher, feedKey) : sweatboxFeed(env?.DB, universe),
 		readRouting(fetcher, env),
 		othersOnline(fetcher, universe, self, now, feedKey)
 	]);
@@ -547,13 +550,11 @@ export async function watchAs(
 	const watched = level && covered ? covered : coverage.all;
 	const staffed = [...below].filter((airport) => watched.has(airport)).sort();
 	const { leftover, open } = await readRecord(env?.DB, universe, feed, watched, now);
+	const flights = feed.values();
+	const lists = await settleWithFarFixes(universe, flights, watched, routing, now, leftover, open);
 
 	return {
-		watch: {
-			scope: scopeOf(),
-			...(await settleWithFarFixes(feed.values(), watched, routing, now, leftover, open)),
-			cdrFile: routing.data.cdrFile
-		},
+		watch: { scope: scopeOf(), ...lists, cdrFile: routing.data.cdrFile },
 		watcher: {
 			universe,
 			callsign: worked.primary.callsign || null,

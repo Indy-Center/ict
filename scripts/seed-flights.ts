@@ -1,6 +1,7 @@
 /**
  * `npm run db:seed:local`: invented flights in the local database, in every state the routing audit
- * shows. Migrate first. Callsigns start SEED; running it again replaces them and nothing else.
+ * shows, and some on each sweatbox for `/routing?demo`. Migrate first. Callsigns start SEED; running
+ * it again replaces them and nothing else.
  *
  * It opens the same SQLite file under .wrangler/ as `npm run dev`, never a database on Cloudflare.
  */
@@ -203,12 +204,44 @@ for (let i = 0; i < 46; i++) {
 rows.push(flight('SEED900', ago(20 * DAY)));
 rows.push(flight('SEED901', ago(MINUTE), { ...AMENDED, universe: 'sweatbox1' }));
 
+/** Filed by an instructor on a sweatbox: nothing but its plan is on the row until it departs. */
+const typed = (callsign: string, route: string, changes: Partial<NewFlight> = {}): NewFlight => ({
+	universe: 'sweatbox1',
+	callsign,
+	departure: 'KIND',
+	arrival: 'KORD',
+	origin: 'typed',
+	filedByCid: '1000009',
+	firstRoute: route,
+	lastRoute: route,
+	aircraft: 'B738/M-SDGIRW/LB1',
+	aircraftFaa: 'B738/L',
+	aircraftShort: 'B738',
+	altitude: '24000',
+	remarks: 'PBN/A1C1D1 /V/',
+	firstSeenAt: ago(10 * MINUTE),
+	lastSeenAt: ago(10 * MINUTE),
+	...changes
+});
+// For `/routing?demo=IND_GND&universe=sweatbox1`, and the same on sweatbox2.
+rows.push(
+	// Needs a reroute; and the same flight on the other sweatbox.
+	typed('SEED911', 'SMPXX SMPYY'),
+	typed('SEED911', 'SMPXX SMPYY', { universe: 'sweatbox2' }),
+	// Filed the route that applies: valid.
+	typed('SEED912', 'SMPAA SMPAB SMPAR1'),
+	// From an airport IND's tower doesn't watch.
+	typed('SEED913', 'SMPXX SMPYY', { departure: 'KSDF', arrival: 'KATL', altitude: '37000' }),
+	// Departed: on no list.
+	typed('SEED914', 'SMPXX SMPYY', { departedAt: ago(MINUTE), departedRoute: 'SMPXX SMPYY' })
+);
+
 const { env, dispose } = await getPlatformProxy<{ DB: D1Database }>({ remoteBindings: false });
 try {
 	const db = drizzle(env.DB);
 	await db.delete(flights).where(like(flights.callsign, 'SEED%'));
 	for (const row of rows) await db.insert(flights).values(row);
-	console.log(`Seeded ${rows.length} invented flights, callsigns SEED1 to SEED901.`);
+	console.log(`Seeded ${rows.length} invented flights, callsigns SEED1 to SEED914.`);
 } finally {
 	await dispose();
 }

@@ -54,7 +54,7 @@ export async function recordDepartures(
 	const [feed, routing] = await Promise.all([readFeedNow(fetcher), readRouting(fetcher, env)]);
 	const airports = routing.coverage.all;
 	const leftover = await leftoverPrefiles(env.DB, feed.values(), airports, now);
-	const settled = await settleWithFarFixes(feed.values(), airports, routing, now, leftover);
+	const settled = await settleWithFarFixes('live', feed.values(), airports, routing, now, leftover);
 	const listed = new Map([...settled.flights, ...settled.valid].map((f) => [f.callsign, f]));
 
 	const db = database(env.DB);
@@ -139,7 +139,8 @@ export type NewChoice = {
 
 /**
  * Keeps a choice on the flight's open row, over any before it, or takes the last one back with
- * null. `flight` is as the rules alone settle it: it makes the row when the job hasn't yet.
+ * null. `flight` is as the rules alone settle it: it makes the row when the job hasn't yet. Only on
+ * live: a sweatbox's flight is its row, so one that just departed or was deleted isn't made again.
  */
 export async function saveChoice(
 	d1: D1Database,
@@ -163,7 +164,7 @@ export async function saveChoice(
 		choiceAt: choice ? now : null
 	};
 	const open = and(isNull(flights.departedAt), isNull(flights.leftAt));
-	if (!choice) {
+	if (!choice || universe !== 'live') {
 		await db
 			.update(flights)
 			.set(made)
