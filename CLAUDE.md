@@ -50,7 +50,7 @@ Routing rules:
 - The user's `ADAR.xml` is an example of the structure only. Never use it, or values copied from it, in production, tests, fixtures or seed data, and never commit it. Tests, fixtures and samples use invented data, never values copied from the CMS either.
 - Source fields: `ADARAutoRouteAlphas.RouteString`, `ADARDepartureList`, `ADARArrivalList`, and `ADARACClassCriteriaList` (`AircraftClassCriteriaID`, `AircraftClassCriteriaFac`). The CMS serves them as `GET /api/routing/v1/adars` and `/aircraft-classes`; `src/lib/routing/types.ts` has the shape (`Adar`). The read is named for ADAR, but RMT, manual and event routes are in it too, told apart by `source`. A flight fits a class on its aircraft type or its airline (`carriers`).
 
-Stack, from the tech docs' default for an app with pages: SvelteKit on Cloudflare Workers with the upstream adapter, Svelte 5, Tailwind v4, Centerline, Node 22. `charts` is the repository to copy from.
+Stack, from the tech docs' default for an app with pages: SvelteKit on Cloudflare Workers, Svelte 5, Tailwind v4, Centerline, Node 22. `charts` is the repository to copy from. The adapter is the org's fork, `@indy-center/adapter-cloudflare`, with our own entry in `src/worker.ts`, as the tech docs give for an app that needs a handler besides `fetch` (a cron); `community-website` is the one to copy that from.
 
 ## Golden rules
 

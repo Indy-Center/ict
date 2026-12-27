@@ -2,7 +2,10 @@
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "ict",
 	"account_id": "afd63515948c9b2188ce14ef1504b2c1",
-	"main": ".svelte-kit/cloudflare/_worker.js",
+	// Our own entry, not the adapter's output: the org's adapter fork always writes its build to
+	// .svelte-kit/cloudflare/_worker.js, which src/worker.ts wraps.
+	"main": "src/worker.ts",
+	"alias": { "sveltekit-worker": "./.svelte-kit/cloudflare/_worker.js" },
 	"compatibility_date": "2025-09-01",
 	"compatibility_flags": ["nodejs_compat"],
 	"assets": {

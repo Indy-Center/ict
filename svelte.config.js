@@ -1,4 +1,6 @@
-import adapter from '@sveltejs/adapter-cloudflare';
+// The org's fork, not the upstream adapter: it leaves `main` in wrangler.jsonc free for our own
+// entry (src/worker.ts), which a scheduled handler needs.
+import adapter from '@indy-center/adapter-cloudflare';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 
 const config = {

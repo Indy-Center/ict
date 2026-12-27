@@ -17,7 +17,7 @@
 		"cf-typegen": "wrangler types"
 	},
 	"devDependencies": {
-		"@sveltejs/adapter-cloudflare": "^7.2.10",
+		"@indy-center/adapter-cloudflare": "^7.2.8-indy.3",
 		"@sveltejs/kit": "^2.70.4",
 		"@sveltejs/vite-plugin-svelte": "^7.3.3",
 		"@tailwindcss/vite": "^4.3.5",
