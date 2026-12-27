@@ -1,10 +1,18 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { coveredBy, type Staffing } from '$lib/routing/coverage';
 import type { VatsimFlightPlan } from '$lib/routing/flight';
 import { follows, routeTokens } from '$lib/routing/route-text';
+import type { SettledRoute } from '$lib/routing/settle';
 import { database } from './db';
-import { flights, type FlightResult, type FlightRow } from './db/schema';
+import {
+	flights,
+	type ChoiceKind,
+	type FlightResult,
+	type FlightRow,
+	type NewFlight,
+	type Universe
+} from './db/schema';
 import { leftoverPrefiles } from './leftover';
 import { readFeedNow, type FeedFlight } from './vatsim';
 import { readControllers } from './vnas';
@@ -15,8 +23,7 @@ import {
 	settleWithFarFixes,
 	TAXI_SPEED,
 	type Routing,
-	type ValidFlight,
-	type WatchedFlight
+	type RuledFlight
 } from './watch';
 
 const MINUTE = 60 * 1000;
@@ -86,20 +93,7 @@ export async function recordDepartures(
 		writes.push(
 			db
 				.insert(flights)
-				.values({
-					universe: 'live',
-					callsign: flight.callsign,
-					departure: flight.departure,
-					arrival: flight.arrival,
-					origin: 'feed',
-					firstRoute: plan.route.trim(),
-					...planOf(plan),
-					...assignmentOf(flight),
-					neededReroute: needsReroute(flight),
-					firstSeenAt: now,
-					lastSeenAt: now,
-					lastConnectedAt: flight.status === 'ground' ? now : null
-				})
+				.values(newRow('live', flight, plan, now))
 				// Someone else opened its row since `open` was read: the next run brings it up to date.
 				.onConflictDoNothing()
 		);
@@ -107,6 +101,113 @@ export async function recordDepartures(
 
 	const [first, ...rest] = writes;
 	if (first) await db.batch([first, ...rest]);
+}
+
+/** A flight's row as it's first seen. */
+function newRow(
+	universe: Universe,
+	flight: RuledFlight,
+	plan: VatsimFlightPlan,
+	now: Date
+): NewFlight {
+	return {
+		universe,
+		callsign: flight.callsign,
+		departure: flight.departure,
+		arrival: flight.arrival,
+		origin: 'feed',
+		firstRoute: plan.route.trim(),
+		...planOf(plan),
+		...assignmentOf(flight),
+		neededReroute: needsReroute(flight),
+		firstSeenAt: now,
+		lastSeenAt: now,
+		lastConnectedAt: flight.status === 'ground' ? now : null
+	};
+}
+
+/** What a controller decided, with who they are. */
+export type NewChoice = {
+	kind: ChoiceKind;
+	/** The route chosen, for a choice that names one. */
+	route: SettledRoute | null;
+	/** Whether they confirmed it was coordinated. */
+	coordinated: boolean;
+	cid: string;
+	position: string | null;
+};
+
+/**
+ * Keeps a choice on the flight's open row, over any before it, or takes the last one back with
+ * null. `flight` is as the rules alone settle it: it makes the row when the job hasn't yet.
+ */
+export async function saveChoice(
+	d1: D1Database,
+	universe: Universe,
+	flight: RuledFlight,
+	plan: VatsimFlightPlan,
+	choice: NewChoice | null,
+	now: Date
+): Promise<void> {
+	const db = database(d1);
+	const made = {
+		choiceKind: choice?.kind ?? null,
+		choiceRoute: choice?.route?.text ?? null,
+		choiceSource: choice?.route?.source ?? null,
+		choiceId: choice?.route?.id ?? null,
+		choiceLabel: choice?.route?.label ?? null,
+		choiceAgainst: choice ? flight.filedRoute : null,
+		choiceCoordinated: choice?.coordinated ?? null,
+		choiceCid: choice?.cid ?? null,
+		choicePosition: choice?.position ?? null,
+		choiceAt: choice ? now : null
+	};
+	const open = and(isNull(flights.departedAt), isNull(flights.leftAt));
+	if (!choice) {
+		await db
+			.update(flights)
+			.set(made)
+			.where(
+				and(
+					eq(flights.universe, universe),
+					eq(flights.callsign, flight.callsign),
+					eq(flights.departure, flight.departure),
+					eq(flights.arrival, flight.arrival),
+					open
+				)
+			);
+		return;
+	}
+	// One statement, so the job or another controller can't open a second row in between.
+	await db
+		.insert(flights)
+		.values({ ...newRow(universe, flight, plan, now), ...made })
+		.onConflictDoUpdate({
+			target: [flights.universe, flights.callsign, flights.departure, flights.arrival],
+			// As the index says it, or SQLite doesn't take this for its conflict.
+			targetWhere: sql`departed_at IS NULL AND left_at IS NULL`,
+			set: made
+		});
+}
+
+/** D1 takes 100 parameters a query; the rest is for what is set. */
+const IDS_A_QUERY = 90;
+
+/** Marks these rows as listed on a controller's page, where they aren't yet. */
+export async function markListed(
+	d1: D1Database,
+	ids: number[],
+	position: string | null,
+	now: Date
+): Promise<void> {
+	const db = database(d1);
+	for (let start = 0; start < ids.length; start += IDS_A_QUERY) {
+		const some = inArray(flights.id, ids.slice(start, start + IDS_A_QUERY));
+		await db
+			.update(flights)
+			.set({ listedAt: now, listedPosition: position })
+			.where(and(some, isNull(flights.listedAt)));
+	}
 }
 
 /** A flight is its callsign and airports: a pilot who files for somewhere else is another. */
@@ -123,7 +224,7 @@ function isSameFlight(entry: FeedFlight, row: FlightRow): entry is Filed {
 function whileSeen(
 	row: FlightRow,
 	entry: Filed,
-	flight: WatchedFlight | ValidFlight | undefined,
+	flight: RuledFlight | undefined,
 	now: Date
 ): Changes {
 	const connected = entry.groundspeed !== null;
@@ -223,7 +324,7 @@ function planOf(plan: VatsimFlightPlan) {
 }
 
 /** What the rules said, before any controller's choice. */
-function assignmentOf({ settlement, navBasis }: WatchedFlight | ValidFlight) {
+function assignmentOf({ settlement, navBasis }: RuledFlight) {
 	const reason = settlement.kind === 'issue' ? settlement.issue : settlement.reason;
 	// The route the flight's chip names, but nothing for one the plan rules out with none to give.
 	const assigned =
@@ -243,7 +344,7 @@ function assignmentOf({ settlement, navBasis }: WatchedFlight | ValidFlight) {
 	};
 }
 
-const needsReroute = ({ settlement }: WatchedFlight | ValidFlight) =>
+const needsReroute = ({ settlement }: RuledFlight) =>
 	settlement.kind === 'issue' && settlement.issue === 'reroute';
 
 /** Those of `seen` the row doesn't have already. */

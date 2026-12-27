@@ -5,15 +5,17 @@
 		CopyButton,
 		DescriptionList,
 		Disclosure,
-		Link
+		Link,
+		Time
 	} from '@indy-center/centerline-svelte';
 	import type { Snippet } from 'svelte';
 	import { formatAltitude } from '$lib/routing/flight';
-	import type { AttentionFlight } from '$lib/routing/overrides';
 	import { remark } from '$lib/routing/remark';
 	import { shownRoute } from '$lib/routing/route-text';
 	import type { SettledRoute } from '$lib/routing/settle';
 	import { navigationAssumed, navigationName, routeName, skyVectorUrl } from '$lib/routing/wording';
+	import type { WatchedFlight } from '$lib/server/watch';
+	import Choice from './Choice.svelte';
 	import RouteMap from './RouteMap.svelte';
 
 	/*
@@ -27,6 +29,7 @@
 		status,
 		named = null,
 		amend = null,
+		alternatives = [],
 		tags = [],
 		line,
 		copyable = false,
@@ -35,7 +38,7 @@
 		children
 	}: {
 		flight: Pick<
-			AttentionFlight,
+			WatchedFlight,
 			| 'callsign'
 			| 'departure'
 			| 'arrival'
@@ -45,7 +48,7 @@
 			| 'status'
 			| 'navBasis'
 		> &
-			Partial<Pick<AttentionFlight, 'others'>>;
+			Partial<Pick<WatchedFlight, 'others' | 'choice'>>;
 		open?: boolean;
 		/** What the flight needs, for a flight that needs something. */
 		status?: 'reroute' | 'coordinate';
@@ -53,6 +56,8 @@
 		named?: SettledRoute | null;
 		/** The route to give: the only one the rows show, with its strip remark. */
 		amend?: SettledRoute | null;
+		/** Others as good as `amend`, for the controller to assign instead (ict 0019). */
+		alternatives?: Offered[];
 		/** Words about the flight that aren't a route, each a badge: "Kept as filed". */
 		tags?: string[];
 		/** What the closed row says after its chips. */
@@ -61,7 +66,7 @@
 		copyable?: boolean;
 		/** Whether the route to give can be copied beside the closed row. */
 		copyClosed?: boolean;
-		/** Above the rows: why, and anything that chooses the route. */
+		/** Above the rows: why. */
 		before?: Snippet;
 		/** Below the rows: the controller's switches and buttons. */
 		children?: Snippet;
@@ -71,6 +76,17 @@
 		reroute: { text: 'Reroute', variant: 'orange' },
 		coordinate: { text: 'CDR: coordinate', variant: 'yellow' }
 	} as const;
+
+	/** A route the controller can assign; only those under "More routes" can have notes. */
+	type Offered = SettledRoute & { needsCoordination: boolean; notes?: string[] };
+
+	/** What a controller chose, before whose choice it was (ict 0015). */
+	const CHOSE: Record<NonNullable<WatchedFlight['choice']>['kind'], string> = {
+		'kept-filed': 'Kept as filed',
+		coordinated: 'Coordinated',
+		returned: 'Returned to the route that applies',
+		assigned: 'Assigned'
+	};
 
 	const others = $derived(flight.others ?? []);
 
@@ -100,6 +116,31 @@
 	</Link>
 {/snippet}
 
+<!-- Routes the controller could give instead, each to copy or to assign for everyone (ict 0015). -->
+{#snippet offer(routes: Offered[])}
+	{#each routes as route (route.source + route.id + route.text)}
+		{@const name = routeName(route)}
+		<li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+			<div class="min-w-0 flex-1 basis-48 space-y-1">
+				<div class="flex flex-wrap items-center gap-2">
+					<Chip>{name}</Chip>
+					{#if route.assumed}
+						<Badge variant="gray" size="sm" pill>RNAV 1 assumed</Badge>
+					{/if}
+				</div>
+				<p class="font-mono break-words">{@render onSkyVector(route.text)}</p>
+				{#each route.notes ?? [] as note (note)}
+					<p class="text-muted-foreground text-sm">{note}</p>
+				{/each}
+			</div>
+			<div class="flex items-center gap-2">
+				<CopyButton text={route.text} label="{name} for {flight.callsign}" />
+				<Choice {flight} action="assign" label="Assign" route={{ ...route, name }} />
+			</div>
+		</li>
+	{/each}
+{/snippet}
+
 <li class="flex items-center gap-2 px-4">
 	<Disclosure class="min-w-0 flex-1" bind:open>
 		{#snippet summary()}
@@ -125,6 +166,16 @@
 
 		<div class="space-y-3 pb-4">
 			{@render before?.()}
+			{#if alternatives.length > 0}
+				<div>
+					<p class="text-sm">
+						These are as good as the route below. Assign the one for the runway in use:
+					</p>
+					<ul class="divide-border divide-y" aria-label="Routes as good as the one to give">
+						{@render offer(alternatives)}
+					</ul>
+				</div>
+			{/if}
 			<DescriptionList terms="fit">
 				{#if amend && given}
 					<div>
@@ -151,6 +202,16 @@
 								{@render onSkyVector(named.text)}
 							</p>
 							<CopyButton text={named.text} label="{flight.callsign}'s route" />
+						</dd>
+					</div>
+				{/if}
+				{#if flight.choice}
+					{@const { kind, position, at } = flight.choice}
+					<div>
+						<dt>Choice</dt>
+						<!-- Zulu alone: controllers match it to what they say on frequency. -->
+						<dd>
+							{CHOSE[kind]}{position ? ` by ${position}` : ''}, <Time value={at} zone="zulu" />
 						</dd>
 					</div>
 				{/if}
@@ -183,23 +244,7 @@
 				<Disclosure>
 					{#snippet summary()}More routes ({others.length}){/snippet}
 					<ul class="divide-border divide-y pt-1">
-						{#each others as other (other.source + other.id + other.text)}
-							<li class="flex items-center gap-3 py-2">
-								<div class="min-w-0 flex-1 space-y-1">
-									<div class="flex flex-wrap items-center gap-2">
-										<Chip>{routeName(other)}</Chip>
-										{#if other.assumed}
-											<Badge variant="gray" size="sm" pill>RNAV 1 assumed</Badge>
-										{/if}
-									</div>
-									<p class="font-mono break-words">{@render onSkyVector(other.text)}</p>
-									{#each other.notes as note (note)}
-										<p class="text-muted-foreground text-sm">{note}</p>
-									{/each}
-								</div>
-								<CopyButton text={other.text} label="{routeName(other)} for {flight.callsign}" />
-							</li>
-						{/each}
+						{@render offer(others)}
 					</ul>
 				</Disclosure>
 			{/if}

@@ -1,78 +1,27 @@
 <script lang="ts">
-	import {
-		Badge,
-		Button,
-		Chip,
-		EmptyState,
-		Fieldset,
-		Icon,
-		Panel,
-		Radio,
-		Switch
-	} from '@indy-center/centerline-svelte';
+	import { Badge, Chip, EmptyState, Icon, Panel } from '@indy-center/centerline-svelte';
 	import { mdiAirplaneAlert } from '@mdi/js';
-	import {
-		flightKey,
-		type AttentionFlight,
-		type Override,
-		type Picks
-	} from '$lib/routing/overrides';
 	import type { Watch } from '$lib/server/watch';
+	import Choice from './Choice.svelte';
 	import FlightRow from './FlightRow.svelte';
 
 	let {
 		watch,
 		openAll = false,
-		hidden = [],
-		onchoose,
-		picks,
-		onpick
+		hidden = []
 	}: {
-		watch: Omit<Watch, 'flights' | 'valid'> & { flights: AttentionFlight[] };
-		/** The controller's choice about a flight. */
-		onchoose: (flight: AttentionFlight, choice: Override | null) => void;
-		/** The routes the controller picked, where a flight has several as good. */
-		picks: Picks;
-		onpick: (flight: AttentionFlight, id: string) => void;
+		watch: Omit<Watch, 'valid'>;
 		/** Every row open from the start (the dev demo's `&open`). */
 		openAll?: boolean;
 		/** Airports whose flights are left out: turned off, or staffed below the member. */
 		hidden?: string[];
 	} = $props();
 
-	type Flight = AttentionFlight;
-
 	/**
 	 * Which rows are open, by callsign. Kept here, not passed in, so the 15-second refresh
 	 * leaves an open row open.
 	 */
 	let openRows = $state<Record<string, boolean>>({});
-
-	/** The route a row is asking for: the one to give, or the controller's pick among those as good. */
-	function rerouteTo(flight: Flight) {
-		// A pick that's no longer an option is ignored.
-		return (
-			optionsFor(flight).find(({ id }) => id === picks[flightKey(flight)]) ??
-			flight.settlement.route
-		);
-	}
-
-	/** The routes to pick from, best first; none when there's only the one to give. */
-	function optionsFor({ settlement: { route, alternatives = [] } }: Flight) {
-		return route && alternatives.length > 0 ? [route, ...alternatives] : [];
-	}
-
-	/** The flight's picked id, to bind its radios to: a group can't bind to a pair of functions. */
-	function pickOf(flight: Flight) {
-		return {
-			get id() {
-				return rerouteTo(flight)?.id;
-			},
-			set id(id) {
-				if (id !== undefined) onpick(flight, id);
-			}
-		};
-	}
 
 	const count = $derived(watch.flights.length);
 	/** The airports watched, where the member doesn't have all of Indy Center. */
@@ -147,22 +96,21 @@
 								</p>
 							{/if}
 						{/snippet}
-						<Switch
+						<Choice
+							{flight}
+							action="coordinated"
 							label="Coordinated with traffic management"
-							checked={false}
-							onchange={() => onchoose(flight, 'coordinated')}
+							on={false}
 						/>
 					</FlightRow>
 				{:else}
-					{@const target = rerouteTo(flight)}
-					{@const { note } = flight.settlement}
-					{@const options = optionsFor(flight)}
-					{@const pick = pickOf(flight)}
+					{@const { route, note, alternatives } = flight.settlement}
 					<FlightRow
 						{flight}
 						status="reroute"
-						amend={target}
-						line={target ? `Amend route to ${target.text}` : undefined}
+						amend={route}
+						{alternatives}
+						line={route ? `Amend route to ${route.text}` : undefined}
 						copyClosed
 						bind:open={
 							() => openRows[flight.callsign] ?? openAll,
@@ -171,33 +119,14 @@
 					>
 						{#snippet before()}
 							{#if note}<p class="text-sm">{note}</p>{/if}
-							{#if target && options.length > 0}
-								<Fieldset legend="Pick the departure for the runway in use" class="min-w-0">
-									<!-- Mono from here: Radio's own class is for layout only. -->
-									<div class="font-mono">
-										{#each options as option (option.id)}
-											<Radio
-												label={option.text}
-												name="departure-{flight.callsign}"
-												value={option.id}
-												bind:group={pick.id}
-											/>
-										{/each}
-									</div>
-								</Fieldset>
-							{/if}
 						{/snippet}
 						<!-- A returned flight was accepted on its CDR, so it goes back to that. -->
 						{#if flight.returned}
-							<Button size="sm" variant="secondary" onclick={() => onchoose(flight, null)}>
-								Accept CDR {flight.settlement.filed?.label}
-							</Button>
+							<Choice {flight} action="undo" label="Accept CDR {flight.settlement.filed?.label}" />
+						{:else if flight.choice?.kind === 'assigned'}
+							<Choice {flight} action="undo" label="Undo assignment" />
 						{:else}
-							<Switch
-								label="Keep the pilot's filed route"
-								checked={false}
-								onchange={() => onchoose(flight, 'kept-filed')}
-							/>
+							<Choice {flight} action="keep" label="Keep the pilot's filed route" on={false} />
 						{/if}
 					</FlightRow>
 				{/if}

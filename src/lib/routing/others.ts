@@ -6,7 +6,7 @@
  * coordinate, a pilot to ask. Nothing here decides anything: `settle` does that.
  */
 import { adrCandidates } from './adr';
-import { routeCandidates } from './candidate';
+import { routeCandidates, type Candidate } from './candidate';
 import { cdrCandidates } from './cdr';
 import { formatAltitude, type Flight } from './flight';
 import type { NavIndex } from './path';
@@ -18,7 +18,12 @@ import type { Adar, Adr, AircraftClass, Cdr } from './types';
 export type OtherRoute = SettledRoute & {
 	/** What has to happen before the route is given; none when it can be given as it is. */
 	notes: string[];
+	/** Whether giving it must be coordinated first, by `needsCoordination()`. */
+	needsCoordination: boolean;
 };
+
+/** The note on a route whose `needsCoordination` is true. */
+export const COORDINATE = 'Coordinate with traffic management.';
 
 type Known = {
 	adars: Adar[];
@@ -32,14 +37,16 @@ type Known = {
 /**
  * Best first, as `settle` ranks them. Left out: a route the plan rules out (a conventional route
  * is never ruled out, so an RNAV aircraft is offered those too), a silent ADR, which is never
- * given, and any route whose text is in `shown`, which the row has already.
+ * given, and any route whose text is in `shown`, which the row has already. `coordinate` says
+ * whether giving a route needs coordination.
  */
 export function otherRoutes(
 	flight: Flight,
 	known: Known,
 	criteria: NavCriteria[],
 	now: Date,
-	shown: string[]
+	shown: string[],
+	coordinate: (candidate: Candidate) => boolean
 ): OtherRoute[] {
 	const path = routeTokens(flight.filedRoute, flight.departure, flight.arrival);
 	const skip = new Set([path.join(' '), ...shown]);
@@ -65,7 +72,8 @@ export function otherRoutes(
 		} else if (altitudes && flight.altitude < altitudes.lower) {
 			notes.push(`Update the requested altitude: ${formatAltitude(altitudes.lower)} or above.`);
 		}
-		if (candidate.needsCoordination) notes.push('Coordinate with traffic management.');
+		const needsCoordination = coordinate(candidate);
+		if (needsCoordination) notes.push(COORDINATE);
 		others.push({
 			id: candidate.id,
 			source: candidate.source,
@@ -73,7 +81,8 @@ export function otherRoutes(
 			label: candidate.label,
 			...(state === 'unsure' ? { assumed: true as const } : {}),
 			...(candidate.byLine ? { byLine: true as const } : {}),
-			notes
+			notes,
+			needsCoordination
 		});
 	}
 	return others;

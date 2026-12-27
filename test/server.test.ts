@@ -6,7 +6,7 @@ import { DEFAULT_NAV_CRITERIA, type NavCriteria } from '../src/lib/routing/pbn';
 import type { Adr } from '../src/lib/routing/types';
 import { cached } from '../src/lib/server/cache';
 import { database } from '../src/lib/server/db';
-import { flights } from '../src/lib/server/db/schema';
+import { flights, flights as flightRows } from '../src/lib/server/db/schema';
 import { demoWatch } from '../src/lib/server/demo';
 import { recordDepartures } from '../src/lib/server/record';
 import { routeData } from '../src/lib/server/routes-api';
@@ -368,21 +368,24 @@ describe('watch', () => {
 						source: 'adar',
 						text: 'SMPAA SMPAB SMPAR1',
 						label: null,
-						notes: []
+						notes: [],
+						needsCoordination: false
 					},
 					{
 						id: 'SAMPLE-IND-ORD-2',
 						source: 'adar',
 						text: 'SMPAA SMPAC SMPAD SMPAC2',
 						label: null,
-						notes: []
+						notes: ['Coordinate with traffic management.'],
+						needsCoordination: true
 					},
 					{
 						id: 'SMPINDO2',
 						source: 'cdr',
 						text: 'SMPFC SMPFD',
 						label: 'SMPINDO2',
-						notes: ['Coordinate with traffic management.']
+						notes: ['Coordinate with traffic management.'],
+						needsCoordination: true
 					}
 				],
 				adrTried: false,
@@ -726,8 +729,11 @@ describe('watch', () => {
 				lookups,
 				lookupSent,
 				answer: (next: Lookup) => void (state.answer = next),
-				poll: async (time = now) => {
-					const { flights, valid } = await watch(fetcher, CMS_ENV, session, time, 'far');
+				DB,
+				/** With a database, the page reads the shared record's choices from it. */
+				poll: async (time = now, record?: D1Database) => {
+					const env = { ...CMS_ENV, DB: record };
+					const { flights, valid } = await watch(fetcher, env, session, time, 'far');
 					const named = (listed: { callsign: string }[]) => listed.map((f) => f.callsign);
 					return { flights, valid, attention: named(flights), fine: named(valid) };
 				},
@@ -842,6 +848,46 @@ describe('watch', () => {
 			const { poll, record } = await worker([FAR, NEAR, { route: 'DCT' }], down);
 			expect(await poll()).toMatchObject({ attention: [], fine: ['TST2', 'TST3'] });
 			expect(await record()).toEqual(['TST2', 'TST3']);
+		});
+
+		/** TST1's open row, with a controller's choice to keep the route it filed. */
+		const kept = () =>
+			flight({
+				callsign: 'TST1',
+				arrival: 'KMEM',
+				firstRoute: FAR.route,
+				lastRoute: FAR.route,
+				choiceKind: 'kept-filed',
+				choiceAgainst: FAR.route,
+				choiceAt: now
+			});
+
+		it("applies a controller's choice to what the far fix gave, but not in the record", async () => {
+			const { poll, record, DB } = await worker([FAR], holding);
+			await database(DB).insert(flights).values(kept());
+			// Kept as filed only once the far fix made it a reroute.
+			expect(await poll(now, DB)).toMatchObject({
+				attention: [],
+				valid: [
+					{
+						callsign: 'TST1',
+						settlement: { reason: 'kept-filed', route: { id: 'SMPADR50' } },
+						choice: { kind: 'kept-filed' }
+					}
+				]
+			});
+			await record();
+			expect(await database(DB).select().from(flights)).toMatchObject([
+				{ settlementReason: 'reroute', assignedId: 'SMPADR50', choiceKind: 'kept-filed' }
+			]);
+		});
+
+		it('keeps a flight with a saved choice off both lists while the lookup fails', async () => {
+			const { poll, answer, DB } = await worker([FAR], down);
+			await database(DB).insert(flights).values(kept());
+			expect(await poll(now, DB)).toMatchObject({ attention: [], fine: [] });
+			answer(holding);
+			expect(await poll(after(15), DB)).toMatchObject({ attention: [], fine: ['TST1'] });
 		});
 
 		it('gives a flight the same after a map is opened', async () => {
@@ -2378,6 +2424,504 @@ describe('watch', () => {
 				expect(resolve).not.toHaveBeenCalled();
 				vi.doUnmock('@sveltejs/kit/hooks');
 			});
+		});
+	});
+});
+
+describe("controllers' choices, shared", () => {
+	// Invented flights and controllers, against the sample routes: out of KIND to KORD, GIVEN is
+	// given to a flight that filed anything ICT doesn't know.
+	const FILED = 'SMPXX SMPGA SMPYY';
+	const GIVEN = 'SMPAA SMPAB SMPAR1';
+	/** An ADR, which fits FILED though an ADAR applies. */
+	const ADR = { source: 'adr', id: 'SMPADR1', route: 'SMPDP7 SMPGA SMPYY' };
+	/** CDRs, without and with coordination. */
+	const CDR = { source: 'cdr', id: 'SMPINDO1', route: 'SMPFA SMPFB' };
+	const COORDINATED_CDR = { source: 'cdr', id: 'SMPINDO2', route: 'SMPFC SMPFD' };
+	/** Two ADRs alike but for the procedure, for a flight to KMEM. */
+	const TIED = 'SMPXX SMPGF SMPYY';
+	const ALTERNATIVE = { source: 'adr', id: 'SMPADR5', route: 'SMPDP9 SMPGE SMPGF SMPYY' };
+
+	const FLIGHT = { callsign: 'TST1', departure: 'KIND', arrival: 'KORD' };
+	const START = new Date('2026-12-27T14:02:00Z');
+	const plan = (route: string, arrival = 'KORD') => ({
+		flight_rules: 'I',
+		aircraft: 'B738/M-SDGIRW/LB1',
+		aircraft_faa: 'B738/L',
+		aircraft_short: 'B738',
+		departure: 'KIND',
+		arrival,
+		altitude: '24000',
+		route,
+		remarks: 'PBN/D1 /V/'
+	});
+	const facilities = [
+		{ facility: { id: 'ZID', parent: null } },
+		{ facility: { id: 'IND', parent: { id: 'ZID' } } },
+		{ facility: { id: 'CMH', parent: { id: 'ZID' } } }
+	];
+	const controller = (cid: string, callsign: string, extra: object = {}) => ({
+		artccId: 'ZID',
+		isActive: true,
+		isObserver: false,
+		primaryPositionId: 'p1',
+		vatsimData: { cid, callsign },
+		positions: [
+			{
+				positionId: 'p1',
+				facilityId: /_(CTR|TMU)$/.test(callsign) ? 'ZID' : callsign.split('_')[0],
+				defaultCallsign: callsign,
+				isActive: true
+			}
+		],
+		...extra
+	});
+	type Member = { user: { cid: string }; roles: string[]; activeSession: object } | null;
+	const member = (cid: string, callsign: string, extra: object = {}): Member => ({
+		user: { cid },
+		roles: [],
+		activeSession: controller(cid, callsign, extra)
+	});
+	const ground = member('1000001', 'IND_GND');
+	const approach = member('1000002', 'IND_APP');
+	const elsewhere = member('1000003', 'CMH_TWR');
+
+	let env: { DB: D1Database };
+	let page: typeof import('../src/routes/routing/+page.server');
+	/** What VATSIM's feed has, and who vNAS says is on. */
+	let pilots: { callsign: string; groundspeed: number; flight_plan: ReturnType<typeof plan> }[];
+	let online: object[];
+
+	const fetcher = (async (url: string) => {
+		if (url.includes('data.vatsim.net')) return Response.json({ pilots, prefiles: [] });
+		if (url.includes('vnas.vatsim.net')) {
+			return Response.json({ updatedAt: new Date().toISOString(), controllers: online });
+		}
+		return Response.json(facilities);
+	}) as typeof fetch;
+	/** The pilot files this. */
+	const file = (route: string, arrival = 'KORD') => {
+		pilots = [{ callsign: 'TST1', groundspeed: 0, flight_plan: plan(route, arrival) }];
+	};
+
+	beforeEach(async () => {
+		// Only the clock: what is read is kept a while by it.
+		vi.useFakeTimers({ toFake: ['Date'], now: START });
+		vi.resetModules();
+		page = await import('../src/routes/routing/+page.server');
+		env = { DB: localD1() };
+		online = [];
+		file(FILED);
+	});
+	afterEach(() => void vi.useRealTimers());
+
+	const event = (session: Member) => ({
+		fetch: fetcher,
+		platform: { env },
+		locals: { session },
+		depends: () => {},
+		url: new URL('https://tools.flyindycenter.com/routing')
+	});
+	/** The member's lists, a poll later than whatever came before. */
+	async function sees(who: Member) {
+		vi.setSystemTime(Date.now() + 20_000);
+		const data = (await page.load(event(who) as never)) as {
+			watch: Awaited<ReturnType<typeof watch>>;
+		};
+		return data.watch;
+	}
+	/** One action on the flight, as its row showed it. */
+	async function act(
+		name: string,
+		who: Member,
+		fields: Record<string, string> = {},
+		showed = FILED
+	) {
+		const form = new FormData();
+		const all = { ...FLIGHT, filedRoute: showed, ...fields };
+		for (const [key, value] of Object.entries(all)) form.set(key, value);
+		const request = { formData: async () => form };
+		return page.actions[name]({ ...event(who), request } as never);
+	}
+	const rows = () => database(env.DB).select().from(flightRows);
+	const confirmed = { confirmed: 'true' };
+
+	it('keeps the filed route for everyone, with who said so, and never sends their CID', async () => {
+		expect((await sees(approach)).flights[0].settlement.route?.text).toBe(GIVEN);
+		vi.setSystemTime(START);
+		expect(await act('keep', ground, confirmed)).toBeUndefined();
+
+		for (const who of [ground, approach]) {
+			const { flights, valid } = await sees(who);
+			expect(flights).toEqual([]);
+			expect(valid).toMatchObject([
+				{
+					callsign: 'TST1',
+					settlement: { reason: 'kept-filed' },
+					choice: { kind: 'kept-filed', position: 'IND_GND', at: START.toISOString() }
+				}
+			]);
+			expect(JSON.stringify({ flights, valid })).not.toContain('1000001');
+		}
+		expect(await rows()).toMatchObject([
+			{
+				...FLIGHT,
+				universe: 'live',
+				firstRoute: FILED,
+				assignedRoute: GIVEN,
+				neededReroute: true,
+				choiceKind: 'kept-filed',
+				choiceAgainst: FILED,
+				choiceCoordinated: true,
+				choiceCid: '1000001',
+				choicePosition: 'IND_GND',
+				choiceAt: START
+			}
+		]);
+	});
+
+	it('marks a filed CDR coordinated, and undoes it', async () => {
+		file(COORDINATED_CDR.route);
+		expect((await sees(ground)).flights[0].settlement.issue).toBe('coordinate');
+		expect(await act('coordinated', ground, {}, COORDINATED_CDR.route)).toBeUndefined();
+		expect((await sees(approach)).valid[0]).toMatchObject({
+			settlement: { reason: 'cdr-coordinated' },
+			choice: { kind: 'coordinated', position: 'IND_GND' }
+		});
+		expect(await rows()).toMatchObject([{ choiceCoordinated: true }]);
+
+		expect(await act('undo', approach, {}, COORDINATED_CDR.route)).toBeUndefined();
+		const { flights } = await sees(ground);
+		expect(flights[0].settlement.issue).toBe('coordinate');
+		expect(flights[0]).not.toHaveProperty('choice');
+		expect(await rows()).toMatchObject([{ choiceKind: null, choiceCid: null, choiceAt: null }]);
+	});
+
+	it('tells a choice that stopped applying from one taken back, for the chime', async () => {
+		const { SAMPLE_ADARS } = await import('../src/lib/server/sample-routes');
+		const [adar] = SAMPLE_ADARS;
+		const start = new Date(START.getTime() + 60_000).toISOString();
+		const event = { name: 'An invented event', start, end: '2026-12-28T00:00:00Z' };
+		SAMPLE_ADARS.push({ ...adar, id: 'TST-EVENT', source: 'manual', event });
+
+		file(COORDINATED_CDR.route);
+		// No row yet, so nothing to say of its choice.
+		expect((await sees(ground)).flights[0]).not.toHaveProperty('choiceAt');
+		vi.setSystemTime(START);
+		await act('coordinated', ground, {}, COORDINATED_CDR.route);
+		const choiceAt = START.toISOString();
+		expect((await sees(approach)).valid[0]).toMatchObject({ choice: { at: choiceAt }, choiceAt });
+
+		// The event's window opens, and no CDR is accepted in it: nobody acted.
+		vi.setSystemTime(START.getTime() + 60_000);
+		for (const who of [ground, approach]) {
+			const [flight] = (await sees(who)).flights;
+			expect(flight).toMatchObject({ settlement: { issue: 'reroute' }, choiceAt });
+			expect(flight).not.toHaveProperty('choice');
+			expect(JSON.stringify(flight)).not.toContain('1000001');
+		}
+
+		await act('undo', approach, {}, COORDINATED_CDR.route);
+		expect((await sees(ground)).flights[0].choiceAt).toBeNull();
+	});
+
+	it('returns an accepted CDR to the route that applies', async () => {
+		file(CDR.route);
+		expect((await sees(ground)).valid[0].settlement.reason).toBe('accepted');
+		expect(await act('return', ground, {}, CDR.route)).toBeUndefined();
+		const { flights } = await sees(approach);
+		expect(flights[0]).toMatchObject({
+			returned: true,
+			settlement: { issue: 'reroute', route: { text: GIVEN } },
+			choice: { kind: 'returned', position: 'IND_GND' }
+		});
+		// The row gives it, so it isn't among the others.
+		expect(flights[0].others.map(({ text }) => text)).not.toContain(GIVEN);
+	});
+
+	it('lets the last one saved win, and says whose it is', async () => {
+		await act('keep', ground, confirmed);
+		await act('assign', approach, CDR);
+		expect((await sees(ground)).flights[0]).toMatchObject({
+			settlement: { route: { id: CDR.id } },
+			choice: { kind: 'assigned', position: 'IND_APP' }
+		});
+		expect(await rows()).toHaveLength(1);
+	});
+
+	it('keeps one row with the every-minute record, whichever comes first', async () => {
+		const { recordDepartures } = await import('../src/lib/server/record');
+		const record = () =>
+			recordDepartures(env as never, new Date(), { fetcher, feedKey: `run ${Date.now()}` });
+		await act('keep', ground, confirmed);
+		await record();
+		expect(await rows()).toMatchObject([{ choiceKind: 'kept-filed', listedAt: null }]);
+
+		pilots = [{ ...pilots[0], callsign: 'TST2' }];
+		vi.setSystemTime(Date.now() + 20_000);
+		await record();
+		await act('keep', ground, { callsign: 'TST2', ...confirmed });
+		const found = (await rows()).filter(({ callsign }) => callsign === 'TST2');
+		expect(found).toMatchObject([{ choiceKind: 'kept-filed' }]);
+	});
+
+	describe('another route assigned', () => {
+		it('shows for everyone until it is filed, then is valid, and a third route is settled afresh', async () => {
+			expect(await act('assign', ground, { ...ADR, ...confirmed })).toBeUndefined();
+			for (const who of [ground, approach]) {
+				const { flights, valid } = await sees(who);
+				expect(valid).toEqual([]);
+				expect(flights[0]).toMatchObject({
+					settlement: { issue: 'reroute', route: { id: ADR.id, source: 'adr', text: ADR.route } },
+					choice: { kind: 'assigned', position: 'IND_GND' }
+				});
+				// The one the rules give can be given back, and needs no coordination.
+				expect(flights[0].others[0]).toMatchObject({ text: GIVEN, needsCoordination: false });
+			}
+
+			// As settle compares an ADR: the pilot may change what comes after its fix.
+			for (const route of [ADR.route, 'SMPDP7 SMPGA SMPZZ']) {
+				file(route);
+				for (const who of [ground, approach]) {
+					const { flights, valid } = await sees(who);
+					expect(flights).toEqual([]);
+					expect(valid[0]).toMatchObject({
+						settlement: { reason: 'assigned', filed: { id: ADR.id } },
+						choice: { position: 'IND_GND' }
+					});
+				}
+			}
+
+			file('SMPXX');
+			const { flights } = await sees(approach);
+			expect(flights[0]).toMatchObject({ settlement: { route: { text: GIVEN } } });
+			expect(flights[0]).not.toHaveProperty('choice');
+		});
+
+		it('is not asked to be coordinated again once a coordination CDR is filed', async () => {
+			await act('assign', ground, { ...COORDINATED_CDR, ...confirmed });
+			file(COORDINATED_CDR.route);
+			for (const who of [ground, approach]) {
+				const { flights, valid } = await sees(who);
+				expect(flights).toEqual([]);
+				expect(valid).toMatchObject([
+					{
+						settlement: { reason: 'assigned', filed: { id: COORDINATED_CDR.id } },
+						choice: { kind: 'assigned', position: 'IND_GND' }
+					}
+				]);
+			}
+			await act('undo', approach, {}, COORDINATED_CDR.route);
+			expect((await sees(ground)).flights[0].settlement.issue).toBe('coordinate');
+		});
+
+		it('can be an alternative, which needs no coordination', async () => {
+			file(TIED, 'KMEM');
+			const [before] = (await sees(ground)).flights;
+			expect(before.settlement.alternatives).toMatchObject([
+				{ id: ALTERNATIVE.id, needsCoordination: false }
+			]);
+			const to = { arrival: 'KMEM', ...ALTERNATIVE };
+			expect(await act('assign', ground, to, TIED)).toBeUndefined();
+			for (const who of [ground, approach]) {
+				const [flight] = (await sees(who)).flights;
+				expect(flight.settlement.route?.text).toBe(ALTERNATIVE.route);
+			}
+			expect(await rows()).toMatchObject([{ choiceCoordinated: false }]);
+			file(ALTERNATIVE.route, 'KMEM');
+			for (const who of [ground, approach]) {
+				const { flights, valid } = await sees(who);
+				expect(flights).toEqual([]);
+				expect(valid).toMatchObject([
+					{
+						settlement: { reason: 'assigned', filed: { id: ALTERNATIVE.id } },
+						choice: { kind: 'assigned', position: 'IND_GND' }
+					}
+				]);
+			}
+		});
+
+		it.each([
+			['that filed its route', GIVEN, 'as-filed'],
+			['kept as filed', FILED, 'kept-filed']
+		])('moves a valid flight %s, and undo puts it back', async (_, filed, reason) => {
+			file(filed);
+			if (reason === 'kept-filed') await act('keep', ground, confirmed);
+			expect((await sees(approach)).valid[0].settlement.reason).toBe(reason);
+			await act('assign', approach, CDR, filed);
+			for (const who of [ground, approach]) {
+				expect((await sees(who)).flights[0].settlement.route?.id).toBe(CDR.id);
+			}
+			await act('undo', ground, {}, filed);
+			const { flights, valid } = await sees(approach);
+			// Back to what the rules say: the choice before this one is gone.
+			if (reason === 'as-filed') expect(valid[0].settlement.reason).toBe('as-filed');
+			else expect(flights[0].settlement.route?.text).toBe(GIVEN);
+		});
+
+		it('says an altitude to request is still to do', async () => {
+			const turboprop = { aircraft: 'DH8D/M-SDGR/L', aircraft_short: 'DH8D' };
+			pilots[0].flight_plan = { ...plan(FILED), ...turboprop };
+			const low = { source: 'rmt', id: 'SAMPLE-IND-ORD-3', route: 'SMPAE SMPAD' };
+			await act('assign', ground, { ...low, ...confirmed });
+			expect((await sees(ground)).flights[0].settlement).toMatchObject({
+				route: { id: low.id },
+				note: 'Update the requested altitude: 17,000 ft or below.'
+			});
+		});
+	});
+
+	describe('refusals', () => {
+		const NOT_LISTED = { status: 403, data: { message: "That flight isn't on your list." } };
+		const CHANGED = {
+			status: 409,
+			data: { message: "That flight's plan changed. Check the row again." }
+		};
+		const UNCONFIRMED = { status: 400, data: { message: 'Confirm the coordination first.' } };
+		afterEach(async () => expect(await rows()).toEqual([]));
+
+		it.each(['keep', 'coordinated', 'return', 'undo', 'assign'])(
+			'refuses %s from a member whose list has not got the flight',
+			async (name) => {
+				expect(await act(name, elsewhere, { ...ADR, ...confirmed })).toMatchObject(NOT_LISTED);
+			}
+		);
+
+		it.each(['keep', 'coordinated', 'return', 'undo', 'assign'])(
+			'refuses %s from someone signed out',
+			async (name) => {
+				expect(await act(name, null, { ...ADR, ...confirmed })).toMatchObject(NOT_LISTED);
+			}
+		);
+
+		it.each(['keep', 'coordinated', 'return', 'undo', 'assign'])(
+			'refuses %s for a route that is no longer the one filed',
+			async (name) => {
+				const fields = { ...ADR, ...confirmed };
+				expect(await act(name, ground, fields, 'SMPXX')).toMatchObject(CHANGED);
+			}
+		);
+
+		it.each([
+			['coordinated, on a reroute', 'coordinated', {}],
+			['return, on a reroute', 'return', {}],
+			['a route the row does not offer', 'assign', { ...ADR, id: 'SMPADR3' }],
+			['a route whose text has changed', 'assign', { ...ADR, route: 'SMPDP7 SMPGA' }]
+		])('refuses %s, as the flight is not as the row showed it', async (_, name, fields) => {
+			expect(await act(name, ground, { ...fields, ...confirmed })).toMatchObject(CHANGED);
+		});
+
+		it('refuses to keep the filed route without the confirmation', async () => {
+			expect(await act('keep', ground)).toMatchObject(UNCONFIRMED);
+		});
+
+		it.each([
+			['an ADR in place of the ADAR', ADR],
+			['a coordination CDR', COORDINATED_CDR]
+		])('refuses %s without the confirmation', async (_, route) => {
+			expect(await act('assign', ground, route)).toMatchObject(UNCONFIRMED);
+		});
+	});
+
+	describe('universes', () => {
+		it("never applies a sweatbox's choice to a live or other sweatbox's flight", async () => {
+			const kept = {
+				...flight({ ...FLIGHT, firstRoute: FILED, lastRoute: FILED }),
+				choiceKind: 'kept-filed' as const,
+				choiceAgainst: FILED,
+				choicePosition: 'IND_TWR',
+				choiceAt: START
+			};
+			await database(env.DB)
+				.insert(flightRows)
+				.values({ ...kept, universe: 'sweatbox1' });
+			expect((await sees(ground)).flights.map((f) => f.callsign)).toEqual(['TST1']);
+
+			// The one place flights are settled, given each universe's rows for the same flight.
+			const { openFlights } = await import('../src/lib/server/choices');
+			const { readRouting, settleDepartures } = await import('../src/lib/server/watch');
+			const routing = await readRouting(fetcher, undefined);
+			const reasons = async (universe: 'live' | 'sweatbox1' | 'sweatbox2') => {
+				const entry = { callsign: 'TST1', plan: plan(FILED), groundspeed: 0 };
+				const open = await openFlights(database(env.DB), universe);
+				const lists = settleDepartures([entry], new Set(['KIND']), routing, START, new Set(), open);
+				return lists.valid.map((f) => f.settlement.reason);
+			};
+			expect(await reasons('sweatbox1')).toEqual(['kept-filed']);
+			expect(await reasons('live')).toEqual([]);
+			expect(await reasons('sweatbox2')).toEqual([]);
+		});
+	});
+
+	it('still lists the flights, with no choices, when the database fails', async () => {
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		await act('keep', ground, confirmed);
+		env = {
+			DB: {
+				prepare: () => {
+					throw new Error('down');
+				}
+			} as never
+		};
+		expect((await sees(ground)).flights.map((f) => f.callsign)).toEqual(['TST1']);
+		expect(error).toHaveBeenCalled();
+		error.mockRestore();
+	});
+
+	describe('on a list', () => {
+		/** The flight's row, as the every-minute record leaves it. */
+		const recorded = (extra: object = {}) =>
+			database(env.DB)
+				.insert(flightRows)
+				.values(flight({ ...FLIGHT, firstRoute: FILED, lastRoute: FILED, ...extra }));
+		/** Counts the statements that write. */
+		function writes() {
+			const prepare = vi.spyOn(env.DB, 'prepare');
+			return () => prepare.mock.calls.filter(([sql]) => !/^select/i.test(sql)).length;
+		}
+
+		it('is written once, by the first page that lists the flight', async () => {
+			await recorded();
+			const written = writes();
+			await sees(ground);
+			const at = new Date();
+			expect(await rows()).toMatchObject([{ listedAt: at, listedPosition: 'IND_GND' }]);
+			expect(written()).toBe(1);
+
+			await sees(ground);
+			await sees(approach);
+			expect(written()).toBe(1);
+			expect(await rows()).toMatchObject([{ listedAt: at, listedPosition: 'IND_GND' }]);
+		});
+
+		it('counts a valid flight, and traffic management, with no position', async () => {
+			file(GIVEN);
+			await recorded();
+			await sees(member('1000004', 'ZID_TMU'));
+			expect(await rows()).toMatchObject([{ listedAt: new Date(), listedPosition: null }]);
+		});
+
+		it('does not count one staffed below, which the page leaves out, but for an instructor', async () => {
+			online = [controller('1000005', 'IND_TWR')];
+			await recorded();
+			await sees(approach);
+			expect(await rows()).toMatchObject([{ listedAt: null }]);
+			await sees(member('1000002', 'IND_APP', { role: 'Instructor' }));
+			expect(await rows()).toMatchObject([{ listedPosition: 'IND_APP' }]);
+		});
+
+		it('writes nothing for a flight that is not theirs, or by an action', async () => {
+			await recorded();
+			await sees(elsewhere);
+			await act('keep', ground, confirmed);
+			expect(await rows()).toMatchObject([{ choiceKind: 'kept-filed', listedAt: null }]);
+		});
+
+		it('marks more flights than one query has room for', async () => {
+			pilots = Array.from({ length: 95 }, (_, i) => ({ ...pilots[0], callsign: `TST${i}` }));
+			for (const { callsign } of pilots) await recorded({ callsign });
+			await sees(ground);
+			expect((await rows()).filter(({ listedAt }) => listedAt === null)).toEqual([]);
 		});
 	});
 });
