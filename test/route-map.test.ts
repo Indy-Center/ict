@@ -69,7 +69,8 @@ function mapOf(routes: string[]): RouteMapData {
 				name,
 				latitude: 38 + i,
 				longitude: -86 + r + i,
-				inView: true
+				inView: true,
+				dashed: false
 			})),
 			missed: []
 		})),
@@ -457,7 +458,8 @@ describe('route map', () => {
 		name,
 		latitude,
 		longitude,
-		inView
+		inView,
+		dashed: false
 	});
 	/** Answers the next read with these routes' points, and no crossing lines. */
 	const answerWith = (...routes: ReturnType<typeof point>[][]) =>

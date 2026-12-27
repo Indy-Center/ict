@@ -288,8 +288,8 @@ export const SAMPLE_ADARS: Adar[] = [
 ];
 
 /**
- * Invented positions for the route map: places for some of the sample fixes and one procedure.
- * The latitudes and longitudes are made up, like the fixes.
+ * Invented positions for the route map: places for some of the sample fixes, one departure
+ * procedure and one arrival. The latitudes and longitudes are made up, like the fixes.
  */
 const place = (fix: string, latitude: number, longitude: number) => ({
 	fix,
@@ -312,6 +312,12 @@ export const SAMPLE_NAV: NavData = {
 		place('SMPAB', 39.3, -85.3),
 		place('SMPAC', 38.7, -85.2),
 		place('SMPAD', 39.2, -84.7),
+		// The arrival's own, on the way to KORD.
+		place('SMPAG', 39.6, -85),
+		place('SMPAH', 40, -85.4),
+		place('SMPAR', 39.4, -84.7),
+		// What SMPDP7 and the others of that name the data lacks are named for.
+		place('SMPDP', 37.9, -86),
 		place('SMPFA', 39.1, -86.2),
 		place('SMPFB', 39.6, -85.4),
 		place('SMPFC', 38.3, -85.4),
@@ -349,6 +355,18 @@ export const SAMPLE_NAV: NavData = {
 			commonRoute: [ref('SMPDA'), ref('SMPDB')],
 			airports: [],
 			transitions: []
+		}
+	],
+	arrivals: [
+		{
+			id: 'SMPAR1',
+			rnav: true,
+			airports: ['KORD', 'KMDW'],
+			commonRoute: [ref('SMPAG'), ref('SMPAR')],
+			transitions: [
+				{ id: 'SMPAB', fixes: [ref('SMPAB'), ref('SMPAG')] },
+				{ id: 'SMPAH', fixes: [ref('SMPAH'), ref('SMPAG')] }
+			]
 		}
 	]
 };

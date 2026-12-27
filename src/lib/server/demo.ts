@@ -37,7 +37,8 @@ const DEMO_FEED = {
 				remarks: '/V/'
 			})
 		},
-		// Filed the RNAV route, but PBN/ has no RNAV 1 code: the conventional route, with why.
+		// Filed the RNAV route, but PBN/ has no RNAV 1 code: the conventional route, with why. Its
+		// map draws the filed arrival from its fixes, and the other at the fix it is named for.
 		{
 			callsign: 'DEMO6',
 			groundspeed: 0,
@@ -69,7 +70,8 @@ const DEMO_FEED = {
 			groundspeed: 0,
 			flight_plan: plan({ arrival: 'KMCO', route: 'SMPFI SMPFJ' })
 		},
-		// No route for the pair, so the ADRs are tried: a reroute as far as the transition fix.
+		// No route for the pair, so the ADRs are tried: a reroute as far as the transition fix. Its
+		// map shows the departure procedure given at the fix it is named for.
 		{
 			callsign: 'DEMO12',
 			groundspeed: 0,

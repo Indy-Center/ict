@@ -1,6 +1,7 @@
+import type { Handle } from '@sveltejs/kit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { canReturn } from '../src/lib/routing/overrides';
-import { drawRoute, navIndex, type RouteMapData } from '../src/lib/routing/path';
+import { drawRoute, mapRoute, navIndex, type RouteMapData } from '../src/lib/routing/path';
 import { DEFAULT_NAV_CRITERIA, type NavCriteria } from '../src/lib/routing/pbn';
 import type { Adr } from '../src/lib/routing/types';
 import { cached } from '../src/lib/server/cache';
@@ -992,7 +993,7 @@ describe('watch', () => {
 		const drawn = drawRoute('SMPGL SMPGM SMPCD SMPYY', 'KIND', 'KMEM', navIndex(SAMPLE_NAV));
 		expect(drawn.missed).toEqual([]);
 		// Routes to pick on the map, one flight with a route to give and one without, all drawn
-		// differently: only the arrival procedure at the end of one can't be placed.
+		// differently, the arrival at the end of one by the fix it is named for.
 		const toPick = [...flights, ...valid]
 			.filter(({ callsign }) => callsign === 'DEMO1' || callsign === 'DEMO7')
 			.map(({ callsign, others }) => [callsign, others.map(({ label, id }) => label ?? id)]);
@@ -1003,7 +1004,28 @@ describe('watch', () => {
 		const missed = flights
 			.find(({ callsign }) => callsign === 'DEMO1')!
 			.others.map(({ text }) => drawRoute(text, 'KIND', 'KORD', navIndex(SAMPLE_NAV)).missed);
-		expect(missed).toEqual([['SMPAC2'], [], []]);
+		expect(missed).toEqual([[], [], []]);
+		// What the demo's maps show of arrivals: one drawn from its fixes, and a departure procedure
+		// shown at the fix it is named for. A point with a dashed leg into it is marked `~`.
+		const mapped = (text: string, to: string) =>
+			mapRoute(text, 'KIND', to, navIndex(SAMPLE_NAV)).points.map(({ name, dashed }) =>
+				dashed ? `~${name}` : name
+			);
+		const demo = (callsign: string) =>
+			[...flights, ...valid].find((flight) => flight.callsign === callsign)!;
+		expect(mapped(demo('DEMO7').filedRoute, 'KORD')).toEqual([
+			'KIND',
+			'SMPAA',
+			'SMPAB',
+			'SMPAG',
+			'SMPAR',
+			'~KORD'
+		]);
+		expect(mapped(demo('DEMO12').settlement.route!.text, 'KMEM')).toEqual([
+			'KIND',
+			'~SMPDP',
+			'~SMPYY'
+		]);
 		const silent = valid.filter((f) => f.settlement.filed?.source === 'adr');
 		expect(silent.map((f) => [f.callsign, f.settlement.filed?.id])).toEqual([
 			['DEMO14', 'SMPADR6']
@@ -1180,6 +1202,7 @@ describe('watch', () => {
 			'fixes?inArea=true': { fixes: [] },
 			airways: { airways: [] },
 			'departure-procedures': { procedures: [] },
+			'arrival-procedures': { procedures: [] },
 			airports: { airports: [airport] }
 		};
 		const pilots = [{ callsign: 'TST1', flight_plan: plan({ route: 'SMPXX' }), groundspeed: 0 }];
@@ -1567,6 +1590,181 @@ describe('watch', () => {
 				const without = await mapper(down.fetcher);
 				expect(await without('SMPAA SMPFA')).toMatchObject({ available: false });
 				expect(lookups(down.asked)).toEqual([]);
+			});
+
+			describe('arrivals on the map', () => {
+				const ref = (fix: string) => ({ fix, region: 'X1' });
+				const inside = [
+					at('SMPGA', -70, false),
+					at('SMPGB', -69, false),
+					at('SMPGC', -68, false),
+					at('SMPXX', -67, false),
+					at('SMPVB', -66, false)
+				];
+				const more = {
+					'arrival-procedures': {
+						release: { version: null, date: null },
+						procedures: [
+							{
+								id: 'SMPAR1',
+								rnav: true,
+								airports: ['KSMD'],
+								commonRoute: ['SMPGB', 'SMPAB'].map(ref),
+								transitions: [
+									{ id: 'SMPAA', fixes: ['SMPAA', 'SMPGA', 'SMPGB'].map(ref) },
+									{ id: 'SMPGC', fixes: ['SMPGC', 'SMPGB'].map(ref) }
+								]
+							},
+							{ id: 'SMPVB2', rnav: false, airports: [], commonRoute: [], transitions: [] }
+						]
+					},
+					airports: { airports: [airport, { ...airport, code: 'KSMD', longitude: -60 }] }
+				};
+				const all = (wanted: string[]) =>
+					Response.json({
+						fixes: [...near, ...far, ...inside].filter(({ fix }) => wanted.includes(fix))
+					});
+
+				it('gives each route in order, with its dashed legs and what it missed', async () => {
+					const { fetcher } = cms(answering(all, more));
+					const map = await mapper(fetcher);
+					const { available, routes } = await map('SMPAA SMPAR1', 'SMPAA SMPXX1 SMPZZ');
+
+					expect(available).toBe(true);
+					expect(
+						routes.map(({ points, missed }) => [
+							points.map(({ name, dashed, inView }) => [name, dashed, inView]),
+							missed
+						])
+					).toEqual([
+						[
+							[
+								['KSMC', false, true],
+								['SMPAA', false, true],
+								['SMPGA', false, false],
+								['SMPGB', false, false],
+								['SMPAB', false, true],
+								['KSMD', true, false]
+							],
+							[]
+						],
+						[
+							[
+								['KSMC', false, true],
+								['SMPAA', false, true],
+								['SMPXX', true, false],
+								['KSMD', true, false]
+							],
+							['SMPZZ']
+						]
+					]);
+				});
+
+				it("asks for an arrival's fixes and a stand-in with the route's other names", async () => {
+					const { asked, fetcher } = cms(answering(all, more));
+					const map = await mapper(fetcher);
+					await map('SMPAA SMPAR1', 'SMPFA SMPXX1', 'SMPVB2');
+					// Neither the other transition's fixes, nor those held.
+					expect(lookups(asked)).toEqual([
+						['SMPAA', 'SMPFA', 'SMPGA', 'SMPGB', 'SMPVB', 'SMPXX', 'SMPXX1']
+					]);
+				});
+
+				it("asks for no stand-in when a fix of the procedure's name is held", async () => {
+					const { asked, fetcher } = cms(answering(all, more));
+					const map = await mapper(fetcher);
+					await map('SMPAB4');
+					expect(lookups(asked)).toEqual([['SMPAB4']]);
+				});
+
+				it.each([
+					['fails', () => new Response('', { status: 500 })],
+					['has no list', () => Response.json({})]
+				])('holds and draws the rest when only the arrivals read %s', async (_, failure) => {
+					const log = logged();
+					const { fetcher } = cms((name) =>
+						name === 'arrival-procedures' ? failure() : answering(all, more)(name)
+					);
+					const { navigation } = await fresh();
+					const index = await navigation(fetcher, env);
+					expect([index.exact.size, index.airports.size, index.arrivals.size]).toEqual([2, 2, 0]);
+					expect(log()).toContain('Arrival procedures unavailable');
+
+					const map = await mapper(fetcher);
+					const { available, routes } = await map('SMPAA SMPAR1');
+					expect(available).toBe(true);
+					expect(routes[0].points.map(({ name }) => name)).toEqual(['KSMC', 'SMPAA', 'KSMD']);
+					expect(routes[0].missed).toEqual(['SMPAR1']);
+				});
+
+				it('names an arrival as not drawn while the CMS serves none', async () => {
+					const { fetcher } = cms(answering(all));
+					const map = await mapper(fetcher);
+					const { routes } = await map('SMPAA SMPAR1');
+					expect(routes[0]).toMatchObject({
+						points: [{ name: 'KSMC' }, { name: 'SMPAA', dashed: false }],
+						missed: ['SMPAR1']
+					});
+				});
+			});
+		});
+
+		describe('GET /routing/map', () => {
+			/** The endpoint's answer to this query, against this CMS. */
+			async function ask(query: string, fetcher: typeof fetch) {
+				vi.resetModules();
+				const { GET } = await import('../src/routes/routing/map/+server');
+				const url = new URL(`https://tools.flyindycenter.com/routing/map?${query}`);
+				return GET({ url, fetch: fetcher, locals: { session }, platform: { env } } as never);
+			}
+
+			it.each([
+				['no from', 'to=KSMD&route=SMPAA'],
+				['no route', 'from=KSMC&to=KSMD'],
+				['five routes', `from=KSMC&to=KSMD${'&route=SMPAA'.repeat(5)}`]
+			])('refuses %s, and asks the CMS nothing', async (_, query) => {
+				const { asked, fetcher } = cms(served);
+				await expect(ask(query, fetcher)).rejects.toMatchObject({
+					status: 400,
+					body: { message: 'Give from, to and one to four routes' }
+				});
+				expect(asked).toEqual([]);
+			});
+
+			it('says nothing can be drawn when the navigation read gives nothing', async () => {
+				const response = await ask('from=KSMC&to=KSMD&route=SMPAA', cms(served).fetcher);
+				expect(await response.json()).toMatchObject({ available: false });
+			});
+
+			it('sends a signed-out visitor to sign in, as the rest of /routing does', async () => {
+				// SvelteKit's own needs its server round it; this runs the hooks in the same order.
+				vi.doMock('@sveltejs/kit/hooks', () => ({
+					sequence:
+						(...hooks: Handle[]): Handle =>
+						({ event, resolve }) =>
+							hooks.reduceRight<typeof resolve>(
+								(next, hook) => (e) => hook({ event: e, resolve: next }),
+								resolve
+							)(event)
+				}));
+				vi.resetModules();
+				const { handle } = await import('../src/hooks.server');
+				const resolve = vi.fn();
+				const url = new URL('https://tools.flyindycenter.com/routing/map?from=KSMC');
+				const event = {
+					url,
+					request: new Request(url),
+					cookies: { get: () => undefined },
+					locals: {},
+					platform: { env: { PUBLIC_IDENTITY_URL: 'https://auth.example' } }
+				};
+				const visit = async () => handle({ event, resolve } as never);
+				await expect(visit()).rejects.toMatchObject({
+					status: 303,
+					location: signInUrl('https://auth.example', url)
+				});
+				expect(resolve).not.toHaveBeenCalled();
+				vi.doUnmock('@sveltejs/kit/hooks');
 			});
 		});
 	});

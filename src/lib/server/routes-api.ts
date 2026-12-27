@@ -1,5 +1,11 @@
 import type { Facility } from '$lib/routing/coverage';
-import { addFixes, navIndex, type NavData, type NavIndex } from '$lib/routing/path';
+import {
+	addFixes,
+	navIndex,
+	type ArrivalProcedure,
+	type NavData,
+	type NavIndex
+} from '$lib/routing/path';
 import { DEFAULT_NAV_CRITERIA, type NavCriteria } from '$lib/routing/pbn';
 import type { Adar, Adr, AircraftClass, Cdr } from '$lib/routing/types';
 import { cached } from './cache';
@@ -214,11 +220,11 @@ const NO_NAV: NavData = { fixes: [], airports: [], airways: [], procedures: [] }
 const askedFor = new WeakMap<NavIndex, Set<string>>();
 
 /**
- * The fixes, airports, airways and departure procedures the route map draws from, indexed. They
- * change with the NASR cycle, so they're kept an hour. The fixes are those in Indy Center's area:
- * `lookUpFixes` adds others (ict 0027). Sample data unless `ROUTES_SOURCE=cms`; empty when the CMS
- * can't be read, or has none yet. Airports alone failing leaves only them out, until the hour is
- * up.
+ * The fixes, airports, airways, departure procedures and arrivals the route map draws from,
+ * indexed. They change with the NASR cycle, so they're kept an hour. The fixes are those in Indy
+ * Center's area: `lookUpFixes` adds others (ict 0027). Sample data unless `ROUTES_SOURCE=cms`;
+ * empty when the CMS can't be read, or has none yet. Airports or arrivals alone failing leaves
+ * only them out, until the hour is up.
  */
 export function navigation(fetcher: typeof fetch, env: CmsEnv | undefined): Promise<NavIndex> {
 	if (!fromCms(env)) return Promise.resolve(navIndex(SAMPLE_NAV));
@@ -226,7 +232,7 @@ export function navigation(fetcher: typeof fetch, env: CmsEnv | undefined): Prom
 		navCache('all', async () => {
 			const started = Date.now();
 			const read = routingReader(fetcher, env);
-			const [fixes, airports, airways, procedures] = await Promise.all([
+			const [fixes, airports, airways, procedures, arrivals] = await Promise.all([
 				read<{ fixes: NavData['fixes'] }>('fixes?inArea=true'),
 				// The map draws without airports, so their failure doesn't empty the rest.
 				optional<{ airports: NavData['airports'] }>('Airports', { airports: [] }, async () => {
@@ -235,13 +241,20 @@ export function navigation(fetcher: typeof fetch, env: CmsEnv | undefined): Prom
 					return body;
 				}),
 				read<{ airways: NavData['airways'] }>('airways'),
-				read<{ procedures: NavData['procedures'] }>('departure-procedures')
+				read<{ procedures: NavData['procedures'] }>('departure-procedures'),
+				// Nor does the arrivals' failure: a filed one is then named as not drawn.
+				optional<ArrivalProcedure[]>('Arrival procedures', [], async () => {
+					const body = await read<{ procedures: ArrivalProcedure[] }>('arrival-procedures');
+					if (!Array.isArray(body.procedures)) throw new Error('CMS sent no arrival list');
+					return body.procedures;
+				})
 			]);
 			const nav: NavData = {
 				fixes: fixes.fixes,
 				airports: airports.airports,
 				airways: airways.airways,
-				procedures: procedures.procedures
+				procedures: procedures.procedures,
+				arrivals
 			};
 			if (!Object.values(nav).every(Array.isArray)) {
 				throw new Error('CMS sent no navigation lists');
