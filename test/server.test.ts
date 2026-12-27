@@ -915,6 +915,19 @@ describe('watch', () => {
 		// The sample navigation data places all of it, for the demo's map.
 		const drawn = drawRoute('SMPGL SMPGM SMPCD SMPYY', 'KIND', 'KMEM', navIndex(SAMPLE_NAV));
 		expect(drawn.missed).toEqual([]);
+		// Routes to pick on the map, one flight with a route to give and one without, all drawn
+		// differently: only the arrival procedure at the end of one can't be placed.
+		const toPick = [...flights, ...valid]
+			.filter(({ callsign }) => callsign === 'DEMO1' || callsign === 'DEMO7')
+			.map(({ callsign, others }) => [callsign, others.map(({ label, id }) => label ?? id)]);
+		expect(toPick).toEqual([
+			['DEMO1', ['SAMPLE-IND-ORD-2', 'SMPINDO1', 'SMPINDO2']],
+			['DEMO7', ['SAMPLE-IND-ORD-2', 'SMPINDO1', 'SMPINDO2']]
+		]);
+		const missed = flights
+			.find(({ callsign }) => callsign === 'DEMO1')!
+			.others.map(({ text }) => drawRoute(text, 'KIND', 'KORD', navIndex(SAMPLE_NAV)).missed);
+		expect(missed).toEqual([['SMPAC2'], [], []]);
 		const silent = valid.filter((f) => f.settlement.filed?.source === 'adr');
 		expect(silent.map((f) => [f.callsign, f.settlement.filed?.id])).toEqual([
 			['DEMO14', 'SMPADR6']

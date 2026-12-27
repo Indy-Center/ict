@@ -305,6 +305,15 @@ export const SAMPLE_NAV: NavData = {
 	fixes: [
 		place('SMPXX', 38.6, -85.2),
 		place('SMPYY', 37.2, -84.1),
+		// The KIND to KORD routes and CDRs, each its own way, so one picked on the map looks different.
+		place('SMPAA', 38.8, -85.9),
+		place('SMPAB', 39.3, -85.3),
+		place('SMPAC', 38.7, -85.2),
+		place('SMPAD', 39.2, -84.7),
+		place('SMPFA', 39.1, -86.2),
+		place('SMPFB', 39.6, -85.4),
+		place('SMPFC', 38.3, -85.4),
+		place('SMPFD', 38.8, -84.4),
 		place('SMPDA', 38.1, -85.9),
 		place('SMPDB', 37.7, -85.8),
 		place('SMPCE', 36.9, -85.3),
