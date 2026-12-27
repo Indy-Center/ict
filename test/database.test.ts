@@ -1,28 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { database } from '$lib/server/db';
-import { flights, type NewFlight } from '$lib/server/db/schema';
-import { localD1 } from './local-d1';
+import { flights } from '$lib/server/db/schema';
+import { flight, localD1 } from './local-d1';
 
 const FIRST_SEEN = new Date('2026-12-27T14:00:00Z');
-
-const flight = (changes: Partial<NewFlight> = {}): NewFlight => ({
-	universe: 'live',
-	callsign: 'DEMO1',
-	departure: 'KIND',
-	arrival: 'KCVG',
-	origin: 'feed',
-	firstRoute: 'SMPXX1 SMPAA',
-	lastRoute: 'SMPXX1 SMPAA',
-	aircraft: 'B738/M-SDGR/L',
-	aircraftFaa: 'B738/L',
-	aircraftShort: 'B738',
-	altitude: 'FL240',
-	remarks: 'PBN/D1',
-	firstSeenAt: FIRST_SEEN,
-	lastSeenAt: FIRST_SEEN,
-	...changes
-});
 
 describe('the flights table', () => {
 	it('is made by the migrations on an empty database, and keeps a flight', async () => {

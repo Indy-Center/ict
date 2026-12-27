@@ -7,6 +7,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import type { NewFlight } from '$lib/server/db/schema';
 
 const MIGRATIONS = join(process.cwd(), 'drizzle', 'migrations');
 const MAX_PARAMETERS = 100;
@@ -51,6 +52,27 @@ class Statement {
 		return this.execute().results.map((row) => Object.values(row));
 	}
 }
+
+const FIRST_SEEN = new Date('2026-12-27T14:00:00Z');
+
+/** An invented flight, as a row to insert: open, on the live network, with nothing settled. */
+export const flight = (changes: Partial<NewFlight> = {}): NewFlight => ({
+	universe: 'live',
+	callsign: 'DEMO1',
+	departure: 'KIND',
+	arrival: 'KCVG',
+	origin: 'feed',
+	firstRoute: 'SMPXX1 SMPAA',
+	lastRoute: 'SMPXX1 SMPAA',
+	aircraft: 'B738/M-SDGR/L',
+	aircraftFaa: 'B738/L',
+	aircraftShort: 'B738',
+	altitude: 'FL240',
+	remarks: 'PBN/D1',
+	firstSeenAt: FIRST_SEEN,
+	lastSeenAt: FIRST_SEEN,
+	...changes
+});
 
 export function localD1(): D1Database {
 	const sqlite = new DatabaseSync(':memory:');
