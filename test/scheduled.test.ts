@@ -92,6 +92,42 @@ describe('the clean-up', () => {
 	});
 });
 
+describe('the sweatbox clean-up', () => {
+	const NOW = new Date('2026-12-27T14:30:00Z');
+	const hoursAgo = (hours: number) => new Date(NOW.getTime() - hours * 60 * 60 * 1000);
+
+	it('deletes sweatbox flights filed more than 12 hours ago, and logs how many', async () => {
+		const env = environment();
+		const old = { firstSeenAt: hoursAgo(13) };
+		await database(env.DB)
+			.insert(flights)
+			.values([
+				flight({ ...old, callsign: 'OLD1', universe: 'sweatbox1', origin: 'typed' }),
+				flight({ ...old, callsign: 'OLD2', universe: 'sweatbox2', departedAt: hoursAgo(11) }),
+				flight({ callsign: 'NEW1', universe: 'sweatbox1', firstSeenAt: hoursAgo(11) }),
+				flight({ callsign: 'NEW2', universe: 'sweatbox2', firstSeenAt: hoursAgo(12) }),
+				flight({ ...old, callsign: 'LIVE1', departedAt: hoursAgo(12) })
+			]);
+
+		await runScheduled(env, NOW);
+
+		expect((await callsigns(env)).sort()).toEqual(['LIVE1', 'NEW1', 'NEW2']);
+		expect(log).toHaveBeenCalledTimes(1);
+		expect(log.mock.calls[0][0]).toMatch(/\b2 deleted\b/);
+		expect(error).not.toHaveBeenCalled();
+	});
+
+	it('runs once an hour, every hour', async () => {
+		const env = environment();
+		for (let minute = 0; minute < 24 * 60; minute++) {
+			// The day's other clean-up logs too, at 07:00.
+			if (minute === 7 * 60) continue;
+			await runScheduled(env, new Date(Date.UTC(2026, 11, 27, 0, minute)));
+		}
+		expect(log).toHaveBeenCalledTimes(24);
+	}, 30_000);
+});
+
 describe('the scheduled jobs', () => {
 	const failing = (message: string): Job => ({
 		name: 'failing job',
