@@ -117,6 +117,29 @@ export const SAMPLE_ADRS: Adr[] = [
 		routeString: '.SMPDP4.SMPGK..',
 		procedure: 'SMPDP4',
 		navRequirements: [{ criteria: 'rnav-departure', priority: 1 }]
+	}),
+	// Matched by its crossing line: no sample flight files its fix, and one crosses the line.
+	sampleAdr('SMPADR9', 8, 'SMPGM', {
+		routeString: '..SMPGL..SMPGM..',
+		crossingLines: [
+			{
+				id: 'DL901',
+				transitionFix: 'SMPGM',
+				distance: 150,
+				lowerAltitude: 0,
+				upperAltitude: 99900,
+				airports: ['KIND'],
+				aircraftClasses: [],
+				applicability: 'direct-or-adapted',
+				prefersLine: false,
+				routeList: null,
+				// Across the leg from SMPCC to SMPCD in the sample navigation data.
+				points: [
+					{ latitude: 37.5, longitude: -85.4 },
+					{ latitude: 37.2, longitude: -84.5 }
+				]
+			}
+		]
 	})
 ];
 
@@ -288,6 +311,8 @@ export const SAMPLE_NAV: NavData = {
 		place('SMPCF', 36.1, -84.6),
 		place('SMPCC', 37.9, -85.1),
 		place('SMPCD', 36.8, -84.7),
+		place('SMPGL', 37.9, -85.7),
+		place('SMPGM', 37.3, -85.2),
 		place('SMPBF', 40.3, -82.2),
 		place('SMPBG', 40.6, -80.9),
 		place('SMPBC', 40.8, -79.4)

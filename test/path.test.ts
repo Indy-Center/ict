@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { drawRoute, navIndex, type Fix } from '../src/lib/routing/path';
+import { drawLegs, drawRoute, navIndex, type Fix } from '../src/lib/routing/path';
+import { routeTokens } from '../src/lib/routing/route-text';
 
 // Invented fixes, airways, procedures and positions.
 const at = (fix: string, latitude: number, longitude: number, region = 'X1'): Fix => ({
@@ -38,6 +39,45 @@ const index = navIndex({
 			transitions: [{ id: 'SMPDC', fixes: [ref('SMPDB'), ref('SMPDC')] }]
 		}
 	]
+});
+
+/** Each leg as `[from, to, what it is on, the token it ends at]`. */
+const legs = (text: string, departure = 'KSMC', arrival = 'SM1') =>
+	drawLegs(routeTokens(text, departure, arrival), departure, arrival, index).map(
+		({ from, to, on, at }) => [from.name, to.name, on.kind === 'direct' ? 'direct' : on.id, at]
+	);
+
+describe('a route as legs', () => {
+	it('says what each leg is on: a procedure, an airway or neither', () => {
+		expect(legs('SMPDP1 SMPDC SMPAA V999 SMPAC SMPAD')).toEqual([
+			// From the airport on the procedure, whose runway part isn't drawn.
+			['KSMC', 'SMPDA', 'SMPDP1', 0],
+			['SMPDA', 'SMPDB', 'SMPDP1', 0],
+			['SMPDB', 'SMPDC', 'SMPDP1', 0],
+			['SMPDC', 'SMPAA', 'direct', 2],
+			['SMPAA', 'SMPAB', 'V999', 3],
+			// The airway's last leg, to the fix it is left at.
+			['SMPAB', 'SMPAC', 'V999', 4],
+			['SMPAC', 'SMPAD', 'direct', 5],
+			['SMPAD', 'SM1', 'direct', 6]
+		]);
+	});
+
+	it('starts direct when the route starts with a fix', () => {
+		expect(legs('SMPAA SMPAC', 'KSMC', 'KSMB')).toEqual([
+			['KSMC', 'SMPAA', 'direct', 0],
+			['SMPAA', 'SMPAC', 'direct', 1]
+		]);
+	});
+
+	it("stops at the first name it can't place, the arrival's leg with it", () => {
+		expect(legs('SMPAA SMPZZ SMPAC')).toEqual([['KSMC', 'SMPAA', 'direct', 0]]);
+		expect(legs('SMPDA V999 SMPAC')).toEqual([['KSMC', 'SMPDA', 'direct', 0]]);
+	});
+
+	it('gives none without a position for the departure airport', () => {
+		expect(legs('SMPAA SMPAC', 'KSMA')).toEqual([]);
+	});
 });
 
 const names = (text: string) =>

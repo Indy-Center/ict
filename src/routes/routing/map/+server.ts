@@ -1,6 +1,8 @@
 import { dev } from '$app/environment';
 import { error, json } from '@sveltejs/kit';
-import { drawRoute, type RouteMapData } from '$lib/routing/path';
+import { lineCrossing } from '$lib/routing/crossing';
+import { drawLegs, drawRoute, type RouteMapData } from '$lib/routing/path';
+import { routeTokens } from '$lib/routing/route-text';
 import { navigation, routeData } from '$lib/server/routes-api';
 import type { RequestHandler } from './$types';
 
@@ -21,12 +23,19 @@ export const GET: RequestHandler = async ({ url, fetch, platform }) => {
 	const demo = dev && url.searchParams.has('demo');
 	const env = demo ? undefined : platform?.env;
 	const [index, data] = await Promise.all([navigation(fetch, env), routeData(fetch, env)]);
+	// Where the first route, the filed one, crosses each line as ADR matching counts a crossing.
+	const legs = drawLegs(routeTokens(texts[0], from, to), from, to, index);
 	const lines = data.adrs
 		.filter((adr) => adr.airports.includes(from))
 		.flatMap((adr) =>
 			adr.crossingLines
 				.filter((line) => line.points.length > 1)
-				.map((line) => ({ id: line.id, adr: adr.id, points: line.points }))
+				.map((line) => ({
+					id: line.id,
+					adr: adr.id,
+					points: line.points,
+					crossing: lineCrossing(legs, line)?.point ?? null
+				}))
 		);
 	const body: RouteMapData = {
 		available: index.named.size > 0,

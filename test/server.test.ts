@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { canReturn } from '../src/lib/routing/overrides';
+import { drawRoute, navIndex, type RouteMapData } from '../src/lib/routing/path';
 import { DEFAULT_NAV_CRITERIA, type NavCriteria } from '../src/lib/routing/pbn';
 import type { Adr } from '../src/lib/routing/types';
 import { cached } from '../src/lib/server/cache';
 import { demoWatch } from '../src/lib/server/demo';
 import { routeData } from '../src/lib/server/routes-api';
-import { SAMPLE_ADRS } from '../src/lib/server/sample-routes';
+import { SAMPLE_ADRS, SAMPLE_NAV } from '../src/lib/server/sample-routes';
 import { indexFeed } from '../src/lib/server/vatsim';
 import { isLocked, signInUrl } from '../src/lib/server/gate';
 import { watch } from '../src/lib/server/watch';
@@ -468,12 +469,25 @@ describe('watch', () => {
 		others: object[] = [],
 		nav: Record<string, object> = {}
 	) {
+		const cms = adrCms(adrs, plans, others, nav);
+		vi.resetModules();
+		const fresh = await import('../src/lib/server/watch');
+		const session = { activeSession: controller('1', callsign) } as never;
+		return fresh.watch(cms, CMS_ENV, session, now, 'adrs');
+	}
+	/** That CMS, and the feeds beside it. */
+	function adrCms(
+		adrs: Adr[],
+		plans: object[],
+		others: object[] = [],
+		nav: Record<string, object> = {}
+	) {
 		const pilots = plans.map((extra, i) => ({
 			callsign: `TST${i + 1}`,
 			flight_plan: plan({ arrival: 'KMEM', ...extra }),
 			groundspeed: 0
 		}));
-		const cms = (async (url: string) => {
+		return (async (url: string) => {
 			if (url.includes('vnas'))
 				return Response.json({ updatedAt: now.toISOString(), controllers: others });
 			if (url.includes('vatsim')) return Response.json({ pilots, prefiles: [] });
@@ -485,10 +499,6 @@ describe('watch', () => {
 			if (read in nav) return Response.json(nav[read]);
 			return Response.json(url.endsWith('/positions') ? positions : []);
 		}) as typeof fetch;
-		vi.resetModules();
-		const fresh = await import('../src/lib/server/watch');
-		const session = { activeSession: controller('1', callsign) } as never;
-		return fresh.watch(cms, CMS_ENV, session, now, 'adrs');
 	}
 
 	describe('a transition fix inside a filed airway', () => {
@@ -532,6 +542,80 @@ describe('watch', () => {
 				expect(valid[0]).toMatchObject({ adrTried: true, settlement: { reason: 'no-route' } });
 			}
 			vi.restoreAllMocks();
+		});
+	});
+
+	describe('a crossing line the filed route crosses', () => {
+		// Invented positions: the airport, then two fixes a degree apart to its east.
+		const at = (fix: string, latitude: number, longitude: number) => ({
+			fix,
+			region: 'X1',
+			kind: 'WAYPOINT',
+			latitude,
+			longitude,
+			inArea: true
+		});
+		const nav = {
+			fixes: { fixes: [at('SMPHX', 37, -86), at('SMPHZ', 37, -85)] },
+			airports: { airports: [{ code: 'KIND', name: null, latitude: 37, longitude: -87 }] },
+			airways: { airways: [] },
+			'departure-procedures': { procedures: [] }
+		};
+		/** North to south across the route, at this longitude. */
+		const line = (id: string, longitude: number): Adr['crossingLines'][number] => ({
+			id,
+			transitionFix: 'SMPHB',
+			distance: 200,
+			lowerAltitude: 0,
+			upperAltitude: 99900,
+			airports: ['KIND'],
+			aircraftClasses: [],
+			applicability: 'direct-or-adapted',
+			prefersLine: false,
+			routeList: null,
+			points: [
+				{ latitude: 38, longitude },
+				{ latitude: 36, longitude }
+			]
+		});
+		const adrs = [
+			servedAdr('SMPADR40', { crossingLines: [line('DL901', -85.5), line('DL902', -80)] })
+		];
+		const plans = [{ route: 'SMPHX SMPHZ SMPYY' }];
+
+		it('gives the ADR by the line, named with it', async () => {
+			const { flights } = await watchAdrs(adrs, plans, 'IND_TMU', [], nav);
+			expect(flights[0]).toMatchObject({
+				adrTried: true,
+				settlement: {
+					issue: 'reroute',
+					route: {
+						id: 'SMPADR40',
+						label: 'SMPADR40 · line DL901',
+						text: 'SMPHA SMPHB SMPHZ SMPYY'
+					}
+				}
+			});
+		});
+
+		it("answers the map where the filed route crosses each of the departure's lines", async () => {
+			const fetch = adrCms(adrs, plans, [], nav);
+			vi.resetModules();
+			const { GET } = await import('../src/routes/routing/map/+server');
+			const url = new URL('https://tools.flyindycenter.com/routing/map?from=KIND&to=KMEM');
+			url.searchParams.append('route', 'SMPHX SMPHZ SMPYY');
+			url.searchParams.append('route', 'SMPHA SMPHB SMPHZ SMPYY');
+			const response = await GET({ url, fetch, platform: { env: CMS_ENV } } as never);
+			const { lines } = (await response.json()) as RouteMapData;
+
+			expect(lines.map(({ id, adr }) => [id, adr])).toEqual([
+				['DL901', 'SMPADR40'],
+				['DL902', 'SMPADR40']
+			]);
+			// On the leg between the two fixes, which runs a little north of the 37th parallel.
+			expect(lines[0].crossing?.longitude).toBeCloseTo(-85.5, 6);
+			expect(lines[0].crossing?.latitude).toBeCloseTo(37, 2);
+			expect(lines[1].crossing).toBeNull();
 		});
 	});
 
@@ -805,24 +889,32 @@ describe('watch', () => {
 			DEMO10: { route: false, assumed: false, note: false },
 			DEMO12: { route: true, assumed: false, note: false },
 			DEMO13: { route: true, assumed: false, note: false },
+			DEMO17: { route: true, assumed: false, note: false },
 			DEMO9: { route: true, assumed: false, note: false },
 			DEMO2: { route: true, assumed: true, note: false },
 			DEMO3: { route: true, assumed: true, note: false },
 			DEMO4: { route: true, assumed: false, note: false },
 			DEMO6: { route: true, assumed: false, note: true }
 		});
-		// The ADRs: one to give, a pair to pick from, a silent one, and none that matched.
+		// The ADRs: one to give, a pair to pick from, one by its crossing line, a silent one, and
+		// none that matched.
 		const onAdr = flights.filter((f) => f.settlement.route?.source === 'adr');
 		expect(
 			onAdr.map(({ callsign, settlement: { route, alternatives = [] } }) => [
 				callsign,
-				route?.id,
+				route?.label,
 				...alternatives.map(({ id }) => id)
 			])
 		).toEqual([
 			['DEMO12', 'SMPADR1'],
-			['DEMO13', 'SMPADR4', 'SMPADR5']
+			['DEMO13', 'SMPADR4', 'SMPADR5'],
+			['DEMO17', 'SMPADR9 · line DL901']
 		]);
+		const byLine = flights.find((f) => f.callsign === 'DEMO17');
+		expect(byLine?.settlement.route?.text).toBe('SMPGL SMPGM SMPCD SMPYY');
+		// The sample navigation data places all of it, for the demo's map.
+		const drawn = drawRoute('SMPGL SMPGM SMPCD SMPYY', 'KIND', 'KMEM', navIndex(SAMPLE_NAV));
+		expect(drawn.missed).toEqual([]);
 		const silent = valid.filter((f) => f.settlement.filed?.source === 'adr');
 		expect(silent.map((f) => [f.callsign, f.settlement.filed?.id])).toEqual([
 			['DEMO14', 'SMPADR6']

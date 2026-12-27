@@ -538,3 +538,266 @@ describe('a transition fix the filed route passes without naming it', () => {
 		expect(found(record, 'TSTY TSTS3')).toBeNull();
 	});
 });
+
+describe('a crossing line the filed route crosses', () => {
+	// Invented positions: the airport at 0, 0; an airway east along the equator, a degree (about
+	// 60 nmi) between fixes; a procedure north along the meridian.
+	const ref = (name: string) => ({ fix: name, region: 'X1' });
+	const placed: Record<string, [number, number]> = {
+		TSTA: [0, 1],
+		TSTB: [0, 2],
+		TSTC: [0, 3],
+		TSTD: [0, 4],
+		TSTE: [1, 0],
+		TSTF: [2, 0],
+		TSTG: [3, 0]
+	};
+	const airports = [
+		{ code: 'KIND', name: null, latitude: 0, longitude: 0 },
+		{ code: 'KMEM', name: null, latitude: 0, longitude: 6 }
+	];
+	const data = {
+		fixes: Object.entries(placed).map(([name, [latitude, longitude]]) => ({
+			...ref(name),
+			kind: 'WAYPOINT',
+			latitude,
+			longitude,
+			inArea: true
+		})),
+		airports,
+		airways: [{ id: 'T99', fixes: ['TSTA', 'TSTB', 'TSTC', 'TSTD'].map(ref) }],
+		procedures: [
+			{
+				id: 'TSTP1',
+				rnav: false,
+				commonRoute: [ref('TSTE'), ref('TSTF')],
+				airports: [],
+				transitions: [{ id: 'TSTG', fixes: [ref('TSTF'), ref('TSTG')] }]
+			}
+		]
+	};
+	const nav = navIndex(data);
+
+	type Line = Adr['crossingLines'][number];
+	const point = (latitude: number, longitude: number) => ({ latitude, longitude });
+	/** A line for the fix TSTL, north to south across the airway at 1.5 degrees east. */
+	const line = (id: string, extra: Partial<Line> = {}): Line => ({
+		id,
+		transitionFix: 'TSTL',
+		distance: 200,
+		lowerAltitude: 0,
+		upperAltitude: 99900,
+		airports: ['KIND'],
+		aircraftClasses: [],
+		applicability: 'direct-or-adapted',
+		prefersLine: false,
+		routeList: null,
+		points: [point(1, 1.5), point(-1, 1.5)],
+		...extra
+	});
+	/** West to east across the procedure, 1.5 degrees north. */
+	const north = { points: [point(1.5, -1), point(1.5, 1)] };
+	/** Gives `TSTH TSTL`, by the fix TSTL, which no filed route here names. */
+	const record = (lines: Line[], extra: Partial<Adr> = {}) =>
+		adr('TST01', {
+			routeString: '..TSTH..TSTL..',
+			transitionFixes: [fix('TSTL')],
+			crossingLines: lines,
+			...extra
+		});
+
+	// TSTY isn't in the data: the legs stop there, and what is before it still counts.
+	const DIRECT = 'TSTA TSTC TSTY';
+	const AIRWAY = 'TSTA T99 TSTD TSTY';
+	const PROCEDURE = 'TSTP1 TSTG TSTY';
+
+	function found(made: Adr, route: string, options: Parameters<typeof adrCandidates>[3] = { nav }) {
+		const [candidate] = adrCandidates(flight(route), [made], classes, options);
+		if (!candidate) return null;
+		return {
+			label: candidate.label,
+			text: candidate.amendTo(path(route)),
+			filed: candidate.filedBy(path(route))
+		};
+	}
+	const matches = (extra: Partial<Line>, route = DIRECT, plan: Partial<VatsimFlightPlan> = {}) =>
+		adrCandidates(flight(route, plan), [record([line('DL1', extra)])], classes, { nav }).length ===
+		1;
+
+	it("gives the line's fix, then the pilot's route from the fix the crossed leg ends at", () => {
+		expect(found(record([line('DL1')]), DIRECT)).toEqual({
+			label: 'TST01 · line DL1',
+			text: 'TSTH TSTL TSTC TSTY',
+			filed: false
+		});
+	});
+
+	it('gives the airway onward from the fix the crossed leg ends at inside it', () => {
+		expect(found(record([line('DL1')]), AIRWAY)?.text).toBe('TSTH TSTL TSTB T99 TSTD TSTY');
+		// Crossed on the airway's last leg: the fix it is left at is already written.
+		const last = line('DL1', { points: [point(1, 3.5), point(-1, 3.5)], distance: 300 });
+		expect(found(record([last]), AIRWAY)?.text).toBe('TSTH TSTL TSTD TSTY');
+	});
+
+	it('gives what was filed after a procedure, when the crossed leg is on it', () => {
+		expect(found(record([line('DL1', north)]), PROCEDURE)?.text).toBe('TSTH TSTL TSTG TSTY');
+	});
+
+	it('gives nothing after the fix when the leg to the arrival airport is the one crossed', () => {
+		const late = line('DL1', { points: [point(1, 5), point(-1, 5)], distance: 400 });
+		expect(found(record([late]), 'TSTA TSTD')?.text).toBe('TSTH TSTL');
+	});
+
+	it("writes the fix once when it is the line's and on the filed route too", () => {
+		// The line's fix isn't one of the record's transition fixes, and the route names it.
+		const made = record([line('DL1', { transitionFix: 'TSTC' })], {
+			routeString: '..TSTH..TSTC..',
+			transitionFixes: [fix('TSTQ')]
+		});
+		expect(found(made, DIRECT)).toEqual({
+			label: 'TST01 · line DL1',
+			text: 'TSTH TSTC TSTY',
+			filed: false
+		});
+	});
+
+	it("doesn't count a crossing beyond the line's distance along the route", () => {
+		// The crossing is 1.5 degrees out: a little over 90 nmi.
+		expect(matches({ distance: 91 })).toBe(true);
+		expect(matches({ distance: 89 })).toBe(false);
+	});
+
+	it("asks the flight to be in the line's altitudes, airports and classes as well", () => {
+		expect(matches({ lowerAltitude: 25000 })).toBe(false);
+		expect(matches({ upperAltitude: 23000 })).toBe(false);
+		expect(matches({ lowerAltitude: 24000, upperAltitude: 24000 })).toBe(true);
+		expect(matches({ airports: ['KCMH'] })).toBe(false);
+		expect(matches({ aircraftClasses: ['TSTPROP'] })).toBe(false);
+		expect(matches({ aircraftClasses: ['TSTPROP', 'TSTJET'] })).toBe(true);
+	});
+
+	it('keeps a line the altitude is outside of for the list of other routes, with both bands', () => {
+		const made = record([line('DL1', { lowerAltitude: 25000, upperAltitude: 30000 })]);
+		const [other] = adrCandidates(flight(DIRECT), [made], classes, { nav, anyAltitude: true });
+		expect(other).toMatchObject({
+			label: 'TST01 · line DL1',
+			altitudes: { lower: 25000, upper: 30000 }
+		});
+	});
+
+	it('asks for the kind of leg the line allows', () => {
+		const allowed = (applicability: Line['applicability']) => [
+			matches({ applicability }, DIRECT),
+			matches({ applicability }, AIRWAY),
+			matches({ applicability, ...north }, PROCEDURE)
+		];
+		expect(allowed('direct')).toEqual([true, false, false]);
+		expect(allowed('adapted')).toEqual([false, true, true]);
+		expect(allowed('direct-or-adapted')).toEqual([true, true, true]);
+	});
+
+	it("asks for a leg on one of a required list's routes, and not on a prohibited list's", () => {
+		const list = (kind: 'required' | 'prohibited', id: string) => ({
+			routeList: { kind, routes: [{ type: 'airway', id }] }
+		});
+		expect(matches(list('required', 'T99'), AIRWAY)).toBe(true);
+		expect(matches(list('required', 'T88'), AIRWAY)).toBe(false);
+		expect(matches(list('required', 'T99'), DIRECT)).toBe(false);
+		expect(matches({ ...list('required', 'TSTP1'), ...north }, PROCEDURE)).toBe(true);
+		expect(matches(list('prohibited', 'T99'), AIRWAY)).toBe(false);
+		expect(matches(list('prohibited', 'T88'), AIRWAY)).toBe(true);
+		expect(matches(list('prohibited', 'T99'), DIRECT)).toBe(true);
+		expect(matches({ ...list('prohibited', 'T99'), ...north }, PROCEDURE)).toBe(true);
+	});
+
+	it('finds a bent line crossed on its second part, and skips one with a single point', () => {
+		expect(matches({ points: [point(2, 0.5), point(1, 1.5), point(-1, 1.5)] })).toBe(true);
+		expect(matches({ points: [point(0, 1.5)] })).toBe(false);
+	});
+
+	it("still tests a later crossing of a line whose first crossing doesn't count", () => {
+		// Across the direct leg from the airport, then back across the airway.
+		const twice = line('DL1', {
+			applicability: 'adapted',
+			points: [point(-1, 0.5), point(1, 0.5), point(1, 1.5), point(-1, 1.5)]
+		});
+		expect(found(record([twice]), AIRWAY)?.text).toBe('TSTH TSTL TSTB T99 TSTD TSTY');
+	});
+
+	it("takes the line crossed earliest, of a record's lines that match", () => {
+		const made = record(
+			[
+				line('DL1'),
+				line('DL2', { transitionFix: 'TSTM', points: [point(1, 0.5), point(-1, 0.5)] })
+			],
+			{ routeString: '..TSTH..', transitionFixes: [fix('TSTL', 'append'), fix('TSTM', 'append')] }
+		);
+		expect(found(made, DIRECT)).toEqual({
+			label: 'TST01 · line DL2',
+			// Crossed on the leg from the airport: the whole filed route follows the fix.
+			text: 'TSTH TSTM TSTA TSTC TSTY',
+			filed: false
+		});
+	});
+
+	describe('beside a transition fix on the route', () => {
+		const both = (prefersLine: boolean) =>
+			record([line('DL1', { prefersLine, points: [point(1, 0.5), point(-1, 0.5)] })], {
+				routeString: '..TSTH..',
+				transitionFixes: [fix('TSTC', 'append'), fix('TSTL', 'append')]
+			});
+
+		it('takes the transition fix first', () => {
+			expect(found(both(false), DIRECT)).toEqual({
+				label: 'TST01',
+				text: 'TSTH TSTC TSTY',
+				filed: false
+			});
+		});
+
+		it('takes a line that comes before the transition fixes', () => {
+			expect(found(both(true), DIRECT)).toEqual({
+				label: 'TST01 · line DL1',
+				text: 'TSTH TSTL TSTA TSTC TSTY',
+				filed: false
+			});
+		});
+
+		it("is filed when the route already reads as the ADR does to the line's fix", () => {
+			const own = record([line('DL1', { prefersLine: true, transitionFix: 'TSTC' })], {
+				routeString: '..TSTA..TSTC..',
+				transitionFixes: [fix('TSTC')]
+			});
+			expect(found(own, DIRECT)).toEqual({
+				label: 'TST01 · line DL1',
+				text: 'TSTA TSTC TSTY',
+				filed: true
+			});
+		});
+	});
+
+	it('ranks a record the same however it matched', () => {
+		const byLine = adrCandidates(flight(DIRECT), [record([line('DL1')])], classes, { nav });
+		const byFix = adrCandidates(flight('TSTA TSTL TSTY'), [record([])], classes, { nav });
+		expect(byLine[0].rank).toEqual(byFix[0].rank);
+	});
+
+	it('treats a silent record matched by a line as any silent one: accepted, never given', () => {
+		const quiet = silent('TST00', '..TSTL010020..TSTL..', {
+			transitionFixes: [fix('TSTL')],
+			crossingLines: [line('DL1')]
+		});
+		const [made] = adrCandidates(flight(DIRECT), [quiet], classes, { nav });
+		expect(made).toMatchObject({ assignable: false, hidesRest: true });
+		expect(made.filedBy(path(DIRECT))).toBe(true);
+	});
+
+	it('matches no line without navigation data, or a position for the departure airport', () => {
+		const made = record([line('DL1')]);
+		const unplaced = navIndex({ ...data, airports: airports.slice(1) });
+		expect(found(made, DIRECT, {})).toBeNull();
+		expect(found(made, DIRECT, { nav: unplaced })).toBeNull();
+		// A transition fix on the route is found as it was.
+		expect(found(made, 'TSTA TSTL TSTY', { nav: unplaced })?.text).toBe('TSTH TSTL TSTY');
+	});
+});

@@ -123,6 +123,22 @@
 						stroke-linecap="round"
 					/>
 				{/each}
+				{#each lines as line (line.adr + line.id)}
+					{#if line.crossing}
+						{@const { x, y } = place(line.crossing)}
+						<circle
+							cx={x}
+							cy={y}
+							r="6"
+							fill="none"
+							stroke="var(--color-warning)"
+							stroke-width="2"
+							data-crossing={line.id}
+						>
+							<title>The filed route crosses line {line.id} of ADR {line.adr}</title>
+						</circle>
+					{/if}
+				{/each}
 				{#each names as point (point.name)}
 					{@const { x, y } = place(point)}
 					<circle cx={x} cy={y} r="3" fill="var(--color-foreground)" />

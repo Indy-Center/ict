@@ -2,7 +2,8 @@
  * Where a route goes, for the route map (ict 0020): its text turned into points, from the CMS's
  * fixes, airways and departure procedures. Those cover Indy Center's area and a little past, so a
  * route is drawn as far as they go and the rest is named as not drawn. The same data says what
- * a filed airway or procedure passes without naming it (`routeLegs`), for matching ADRs.
+ * a filed airway or procedure passes without naming it (`routeLegs`), and what legs a filed route
+ * flies (`drawLegs`), for matching ADRs.
  */
 import { routeTokens } from './route-text';
 
@@ -64,7 +65,16 @@ export type RouteMapData = {
 	available: boolean;
 	/** One for each `route` asked for, in order. */
 	routes: DrawnRoute[];
-	lines: { id: string; adr: string; points: { latitude: number; longitude: number }[] }[];
+	lines: {
+		id: string;
+		adr: string;
+		points: { latitude: number; longitude: number }[];
+		/**
+		 * Where the first route asked for crosses the line, within the line's distance and on a leg
+		 * it allows, as ADR matching counts it; null when it doesn't.
+		 */
+		crossing: { latitude: number; longitude: number } | null;
+	}[];
 };
 
 export type NavIndex = {
@@ -136,6 +146,97 @@ function apart(a: { latitude: number; longitude: number }, b: Point): number {
 	return (a.latitude - b.latitude) ** 2 + east ** 2;
 }
 
+/** What a leg of a drawn route is on: an airway or a departure procedure it names, or neither. */
+export type LegOn = { kind: 'direct' } | { kind: 'airway' | 'procedure'; id: string };
+
+/** One leg of a drawn route, between two of its points. */
+export type DrawnLeg = {
+	from: Point;
+	to: Point;
+	on: LegOn;
+	/**
+	 * Where in the route's tokens the leg's end comes from: the fix it names, or the airway or
+	 * procedure that passes it. One past the last token for the leg to the arrival airport.
+	 */
+	at: number;
+};
+
+/** A point of a drawn route, with what the leg into it is on and the token it comes from. */
+type Placed = Point & { on: LegOn; at: number };
+
+const DIRECT: LegOn = { kind: 'direct' };
+
+/**
+ * A route's tokens as points, in order, and what couldn't be placed. `stopped` is how many
+ * points were placed before the first thing that couldn't be: past it the path is a guess.
+ */
+function trace(
+	tokens: string[],
+	departure: string,
+	arrival: string,
+	index: NavIndex
+): { points: Placed[]; missed: string[]; stopped: number | null } {
+	const points: Placed[] = [];
+	const missed: string[] = [];
+	let stopped: number | null = null;
+	const miss = (token: string) => {
+		stopped ??= points.length;
+		missed.push(token);
+	};
+	const add = (fix: Fix | undefined, on: LegOn, at: number) => {
+		if (fix && points.at(-1)?.name !== fix.fix) {
+			points.push({ name: fix.fix, latitude: fix.latitude, longitude: fix.longitude, on, at });
+		}
+	};
+	const addAirport = (code: string, at: number) => {
+		const airport = index.airports.get(code);
+		if (airport) {
+			const { latitude, longitude } = airport;
+			points.push({ name: code, latitude, longitude, on: DIRECT, at });
+		}
+	};
+	const nearest = (name: string): Fix | undefined => {
+		const found = index.named.get(name) ?? [];
+		const last = points.at(-1);
+		if (!last) return found.find((fix) => fix.inArea) ?? found[0];
+		return [...found].sort((a, b) => apart(a, last) - apart(b, last))[0];
+	};
+
+	addAirport(departure, -1);
+	// The airway just flown, until the fix it is left at is placed: that leg is the airway's too.
+	let leaving: LegOn | null = null;
+	tokens.forEach((token, i) => {
+		const next = tokens[i + 1];
+		const exit = leaving;
+		leaving = null;
+		const procedure = index.procedures.get(token);
+		if (procedure) {
+			const on: LegOn = { kind: 'procedure', id: token };
+			for (const ref of procedureFixes(procedure, next)) add(index.exact.get(key(ref)), on, i);
+			return;
+		}
+		const airway = index.airways.get(token);
+		if (airway) {
+			const names = airway.fixes.map(({ fix }) => fix);
+			const from = names.indexOf(points.at(-1)?.name ?? '');
+			const to = names.indexOf(next ?? '');
+			if (from === -1 || to === -1) return void miss(token);
+			const on: LegOn = { kind: 'airway', id: token };
+			const step = from < to ? 1 : -1;
+			for (let at = from + step; at !== to; at += step) {
+				add(index.exact.get(key(airway.fixes[at])), on, i);
+			}
+			leaving = on;
+			return;
+		}
+		const fix = nearest(token);
+		if (fix) add(fix, exit ?? DIRECT, i);
+		else miss(token);
+	});
+	addAirport(arrival, tokens.length);
+	return { points, missed, stopped };
+}
+
 /**
  * The route as points. A departure procedure gives its common route, then the transition the
  * route names next; the runway's own part isn't drawn, since the plan doesn't say the runway. An
@@ -150,48 +251,40 @@ export function drawRoute(
 	index: NavIndex
 ): DrawnRoute {
 	const tokens = routeTokens(text, departure, arrival);
-	const points: Point[] = [];
-	const missed: string[] = [];
-	const add = (fix: Fix | undefined) => {
-		if (fix && points.at(-1)?.name !== fix.fix) {
-			points.push({ name: fix.fix, latitude: fix.latitude, longitude: fix.longitude });
-		}
+	const { points, missed } = trace(tokens, departure, arrival, index);
+	return {
+		points: points.map(({ name, latitude, longitude }) => ({ name, latitude, longitude })),
+		missed
 	};
-	const addAirport = (code: string) => {
-		const airport = index.airports.get(code);
-		if (airport) {
-			points.push({ name: code, latitude: airport.latitude, longitude: airport.longitude });
-		}
-	};
-	const nearest = (name: string): Fix | undefined => {
-		const found = index.named.get(name) ?? [];
-		const last = points.at(-1);
-		if (!last) return found.find((fix) => fix.inArea) ?? found[0];
-		return [...found].sort((a, b) => apart(a, last) - apart(b, last))[0];
-	};
+}
 
-	addAirport(departure);
-	tokens.forEach((token, i) => {
-		const next = tokens[i + 1];
-		const procedure = index.procedures.get(token);
-		if (procedure) {
-			for (const ref of procedureFixes(procedure, next)) add(index.exact.get(key(ref)));
-			return;
-		}
-		const airway = index.airways.get(token);
-		if (airway) {
-			const names = airway.fixes.map(({ fix }) => fix);
-			const from = names.indexOf(points.at(-1)?.name ?? '');
-			const to = names.indexOf(next ?? '');
-			if (from === -1 || to === -1) return void missed.push(token);
-			const step = from < to ? 1 : -1;
-			for (let at = from + step; at !== to; at += step) add(index.exact.get(key(airway.fixes[at])));
-			return;
-		}
-		const fix = nearest(token);
-		if (fix) add(fix);
-		else missed.push(token);
+/**
+ * A route's tokens, from `routeTokens()`, as the legs it flies from the departure airport, in
+ * order, each with what it is on:
+ * - a leg an airway gives is on that airway, the one to the fix it is left at included;
+ * - a leg a departure procedure gives is on that procedure, the one into its first fix included:
+ *   the runway's part isn't drawn, so from the airport that leg stands for it;
+ * - any other leg is direct.
+ * They stop at the first thing the route names that can't be placed, since past it the path is
+ * a guess; otherwise the last is the leg to the arrival airport, when the index holds it. None
+ * without a position for the departure airport: nothing says where the route starts.
+ */
+export function drawLegs(
+	tokens: string[],
+	departure: string,
+	arrival: string,
+	index: NavIndex
+): DrawnLeg[] {
+	if (!index.airports.has(departure)) return [];
+	const { points, stopped } = trace(tokens, departure, arrival, index);
+	const placed = stopped === null ? points : points.slice(0, stopped);
+	return placed.slice(1).map((to, i) => {
+		const { name, latitude, longitude } = placed[i];
+		return {
+			from: { name, latitude, longitude },
+			to: { name: to.name, latitude: to.latitude, longitude: to.longitude },
+			on: to.on,
+			at: to.at
+		};
 	});
-	addAirport(arrival);
-	return { points, missed };
 }

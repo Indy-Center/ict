@@ -98,6 +98,12 @@ const DEMO_FEED = {
 			groundspeed: 0,
 			flight_plan: plan({ arrival: 'KMEM', route: 'SMPXX SMPGK SMPYY', remarks: 'NAV/RNVD0 /V/' })
 		},
+		// Names none of an ADR's fixes, and crosses its line: a reroute by the line's fix.
+		{
+			callsign: 'DEMO17',
+			groundspeed: 0,
+			flight_plan: plan({ arrival: 'KMEM', route: 'SMPCC SMPCD SMPYY' })
+		},
 		// A DC-6, no RNAV equipment: never offered RNAV.
 		{
 			callsign: 'DEMO4',

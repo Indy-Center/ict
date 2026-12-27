@@ -512,6 +512,20 @@ describe('route page', () => {
 				filedRoute: 'SMPXX SMPKB SMPYY'
 			});
 
+			it('names the crossing line an ADR matched by, on the chip and among the other routes', () => {
+				const byLine = { ...adr('SMPADR7', 'SMPKA SMPKB SMPYY'), label: 'SMPADR7 · line DL901' };
+				const other = { ...adr('SMPADR6', 'SMPKC SMPKB SMPYY'), label: 'SMPADR6 · line DL902' };
+				show({
+					scope: all,
+					flights: [{ ...settledAs({ route: byLine }), others: [{ ...other, notes: [] }] }]
+				});
+				const row = screen.getByText('TST9').closest('details')!;
+				expect(
+					within(row.querySelector('summary')!).getByText('ADR SMPADR7 · line DL901')
+				).toBeInTheDocument();
+				expect(within(row).getByText('ADR SMPADR6 · line DL902')).toBeInTheDocument();
+			});
+
 			it('names a silent ADR, and opens to its route with no amendment asked for', async () => {
 				show({ scope: all, flights: [], valid: [silent] });
 				expect(within(row('TST5')).getByText('ADR SMPADR9')).toBeInTheDocument();
