@@ -9,12 +9,12 @@ import { routeCandidates, type Candidate } from '../src/lib/routing/candidate';
 import { DEFAULT_NAV_CRITERIA } from '../src/lib/routing/pbn';
 import { formatRoute } from '../src/lib/routing/route-text';
 import { settle } from '../src/lib/routing/settle';
-import type { AircraftClass, Route } from '../src/lib/routing/types';
+import type { Adar, AircraftClass } from '../src/lib/routing/types';
 
 // All invented: fixes start SMP, ids are made up.
 const now = new Date('2026-06-01T12:00:00Z');
 
-function route(id: string, extra: Partial<Route> = {}): Route {
+function route(id: string, extra: Partial<Adar> = {}): Adar {
 	return {
 		id,
 		source: 'adar',
@@ -83,10 +83,10 @@ const over = { name: 'Over', start: '2026-05-01T10:00:00Z', end: '2026-05-01T14:
 const rnavArrival = { navRequirements: [{ criteria: 'rnav-arrival', priority: 1 }] };
 
 describe('routeCandidates', () => {
-	const candidates = (routes: Route[], f = flight()) => routeCandidates(f, routes, classes, now);
-	const ids = (routes: Route[], f = flight()) => candidates(routes, f).map((c) => c.id);
+	const candidates = (routes: Adar[], f = flight()) => routeCandidates(f, routes, classes, now);
+	const ids = (routes: Adar[], f = flight()) => candidates(routes, f).map((c) => c.id);
 	/** Best first, as `settle` orders them: rank numbers compared left to right. */
-	const ranked = (routes: Route[]) =>
+	const ranked = (routes: Adar[]) =>
 		candidates(routes)
 			.sort((a, b) => {
 				const at = a.rank.findIndex((n, i) => n !== b.rank[i]);

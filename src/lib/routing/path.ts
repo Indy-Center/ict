@@ -8,7 +8,7 @@ import { routeTokens } from './route-text';
 /** A fix as a route names it: fixes in different regions share names. */
 type FixRef = { fix: string; region: string };
 
-/** `GET /api/public/v1/fixes`. */
+/** `GET /api/routing/v1/fixes`. */
 export type Fix = FixRef & {
 	/** `WAYPOINT`, or a navaid: `VOR`, `TACAN`, `DME` or `NDB`. */
 	kind: string;
@@ -19,10 +19,21 @@ export type Fix = FixRef & {
 	inArea: boolean;
 };
 
-/** `GET /api/public/v1/airways`. */
+/** `GET /api/routing/v1/airports`: every airport the CMS has a position for. */
+export type Airport = {
+	/** ICAO, or the FAA's where it has none. */
+	code: string;
+	name: string | null;
+	/** Decimal degrees, north positive. */
+	latitude: number;
+	/** East positive. */
+	longitude: number;
+};
+
+/** `GET /api/routing/v1/airways`. */
 export type Airway = { id: string; fixes: FixRef[] };
 
-/** `GET /api/public/v1/departure-procedures`. */
+/** `GET /api/routing/v1/departure-procedures`. */
 export type DepartureProcedure = {
 	id: string;
 	rnav: boolean;
@@ -31,7 +42,12 @@ export type DepartureProcedure = {
 	transitions: { id: string; fixes: FixRef[] }[];
 };
 
-export type NavData = { fixes: Fix[]; airways: Airway[]; procedures: DepartureProcedure[] };
+export type NavData = {
+	fixes: Fix[];
+	airports: Airport[];
+	airways: Airway[];
+	procedures: DepartureProcedure[];
+};
 
 export type Point = { name: string; latitude: number; longitude: number };
 
@@ -53,6 +69,7 @@ export type RouteMapData = {
 export type NavIndex = {
 	named: Map<string, Fix[]>;
 	exact: Map<string, Fix>;
+	airports: Map<string, Airport>;
 	airways: Map<string, Airway>;
 	procedures: Map<string, DepartureProcedure>;
 };
@@ -65,6 +82,7 @@ export function navIndex(nav: NavData): NavIndex {
 	return {
 		named,
 		exact: new Map(nav.fixes.map((fix) => [key(fix), fix])),
+		airports: new Map(nav.airports.map((airport) => [airport.code, airport])),
 		airways: new Map(nav.airways.map((airway) => [airway.id, airway])),
 		procedures: new Map(nav.procedures.map((procedure) => [procedure.id, procedure]))
 	};
@@ -80,7 +98,8 @@ function apart(a: { latitude: number; longitude: number }, b: Point): number {
  * The route as points. A departure procedure gives its common route, then the transition the
  * route names next; the runway's own part isn't drawn, since the plan doesn't say the runway. An
  * airway gives the fixes between the ones named either side of it. A name several fixes share
- * goes to the nearest to the point before it.
+ * goes to the nearest to the point before it. The route starts at the departure airport and ends
+ * at the arrival; one the index doesn't hold is left out, and isn't counted as missed.
  */
 export function drawRoute(
 	text: string,
@@ -96,6 +115,12 @@ export function drawRoute(
 			points.push({ name: fix.fix, latitude: fix.latitude, longitude: fix.longitude });
 		}
 	};
+	const addAirport = (code: string) => {
+		const airport = index.airports.get(code);
+		if (airport) {
+			points.push({ name: code, latitude: airport.latitude, longitude: airport.longitude });
+		}
+	};
 	const nearest = (name: string): Fix | undefined => {
 		const found = index.named.get(name) ?? [];
 		const last = points.at(-1);
@@ -103,6 +128,7 @@ export function drawRoute(
 		return [...found].sort((a, b) => apart(a, last) - apart(b, last))[0];
 	};
 
+	addAirport(departure);
 	tokens.forEach((token, i) => {
 		const next = tokens[i + 1];
 		const procedure = index.procedures.get(token);
@@ -129,5 +155,6 @@ export function drawRoute(
 		if (fix) add(fix);
 		else missed.push(token);
 	});
+	addAirport(arrival);
 	return { points, missed };
 }

@@ -1,10 +1,11 @@
 import type { NavRequirement } from './pbn';
 
 /**
- * A route as the CMS route API serves it (`GET /api/public/v1/routes`). The API isn't live
- * yet; this is its announced v1 shape. Fields it adds later are ignored.
+ * A route as the CMS serves it (`GET /api/routing/v1/adars`). The read is named for ERAM's ADAR
+ * routes; RMT, manual and event routes are served in it too, told apart by `source` and `event`.
+ * Fields it adds later are ignored.
  */
-export type Route = {
+export type Adar = {
 	/** Stable: the ADAR id for ADAR routes, a UUID otherwise. */
 	id: string;
 	source: 'adar' | 'rmt' | 'manual';
@@ -27,10 +28,7 @@ export type Route = {
 	event: { name: string; start: string; end: string } | null;
 };
 
-/**
- * A coded departure route as `GET /api/public/v1/cdrs` serves it. The CMS doesn't serve it
- * yet; this is its announced shape.
- */
+/** A coded departure route as `GET /api/routing/v1/cdrs` serves it. */
 export type Cdr = {
 	/** The FAA's eight-character code. */
 	code: string;
@@ -47,9 +45,8 @@ export type Cdr = {
 };
 
 /**
- * One of ERAM's adapted departure routes as `GET /api/public/v1/adrs` serves it: the start of a
- * route, as far as a transition fix, whatever the destination. The CMS doesn't serve it yet;
- * this is its announced shape.
+ * One of ERAM's adapted departure routes as `GET /api/routing/v1/adrs` serves it: the start of a
+ * route, as far as a transition fix, whatever the destination.
  */
 export type Adr = {
 	id: string;
@@ -102,7 +99,7 @@ export type Adr = {
 	}[];
 };
 
-/** What a class code covers (`GET /api/public/v1/aircraft-classes`). */
+/** What a class code covers (`GET /api/routing/v1/aircraft-classes`). */
 export type AircraftClass = {
 	code: string;
 	/** Plain name; empty when there's none. */

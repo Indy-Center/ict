@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { canReturn } from '../src/lib/routing/overrides';
 import { DEFAULT_NAV_CRITERIA, type NavCriteria } from '../src/lib/routing/pbn';
 import type { Adr } from '../src/lib/routing/types';
@@ -9,6 +9,9 @@ import { SAMPLE_ADRS } from '../src/lib/server/sample-routes';
 import { indexFeed } from '../src/lib/server/vatsim';
 import { isLocked, signInUrl } from '../src/lib/server/gate';
 import { watch } from '../src/lib/server/watch';
+
+/** What the Worker's environment says when it reads the CMS, with an invented token. */
+const CMS_ENV = { ROUTES_SOURCE: 'cms', CMS_API_TOKEN: 'smp-invented-token' };
 
 describe('cached', () => {
 	it('keeps a value for its time, then refreshes', async () => {
@@ -62,22 +65,22 @@ describe('routeData', () => {
 		const fetcher = vi.fn();
 		const data = await routeData(fetcher, undefined, 'KIND', 'KORD');
 		expect(data.sample).toBe(true);
-		expect(data.routes.length).toBeGreaterThan(0);
-		expect(data.routes.every((r) => r.departures.includes('KIND'))).toBe(true);
+		expect(data.adars.length).toBeGreaterThan(0);
+		expect(data.adars.every((r) => r.departures.includes('KIND'))).toBe(true);
 		expect(fetcher).not.toHaveBeenCalled();
 	});
 
 	it('asks the CMS for the pair when switched on', async () => {
 		const fetcher = vi.fn(async (url: string) => {
-			if (url.includes('/routes')) return Response.json({ release: {}, routes: [] });
+			if (url.includes('/adars')) return Response.json({ release: {}, adars: [] });
 			if (url.includes('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [] });
 			if (url.includes('/nav-criteria')) return Response.json({ release: {}, criteria: [] });
 			if (url.includes('/adrs')) return Response.json({ release: {}, adrs: [] });
 			return Response.json([]);
 		});
-		const data = await routeData(fetcher as never, 'cms', 'KAAA', 'KBBB');
+		const data = await routeData(fetcher as never, CMS_ENV, 'KAAA', 'KBBB');
 		expect(data).toEqual({
-			routes: [],
+			adars: [],
 			classes: [],
 			cdrs: [],
 			cdrFile: { uploadedAt: null },
@@ -86,7 +89,8 @@ describe('routeData', () => {
 			sample: false
 		});
 		expect(fetcher).toHaveBeenCalledWith(
-			'https://cms.flyindycenter.com/api/public/v1/routes?departure=KAAA&arrival=KBBB'
+			'https://cms.flyindycenter.com/api/routing/v1/adars?departure=KAAA&arrival=KBBB',
+			{ headers: { Authorization: 'Bearer smp-invented-token' } }
 		);
 	});
 
@@ -106,7 +110,7 @@ describe('routeData', () => {
 				if (url.endsWith('/nav-criteria')) return criteriaAnswer(url);
 				return url.endsWith('/adrs') ? adrAnswer() : answer(url);
 			}) as typeof fetch,
-			'cms'
+			CMS_ENV
 		);
 	}
 	/** What `freshRead`'s CMS says for the criteria: none uploaded, unless a test sets it. */
@@ -124,7 +128,7 @@ describe('routeData', () => {
 	it("reads the CDRs and their file's date from the CMS", async () => {
 		const file = { uploadedAt: '2026-06-01T00:00:00Z' };
 		const data = await freshRead((url) => {
-			if (url.endsWith('/routes')) return Response.json({ routes: [served] });
+			if (url.endsWith('/adars')) return Response.json({ adars: [served] });
 			if (url.endsWith('/cdrs')) return Response.json({ file, cdrs: [invented] });
 			return Response.json([]);
 		});
@@ -138,11 +142,11 @@ describe('routeData', () => {
 		criteriaAnswer = () => Response.json({ release: {}, criteria: [other] });
 		adrAnswer = () => Response.json({ release: {}, adrs: [record] });
 		const data = await freshRead((url) => {
-			if (url.endsWith('/routes')) return Response.json({ routes: [served] });
+			if (url.endsWith('/adars')) return Response.json({ adars: [served] });
 			if (url.endsWith('/cdrs')) return new Response('down', { status: 500 });
 			return Response.json([]);
 		});
-		expect(data.routes).toEqual([served]);
+		expect(data.adars).toEqual([served]);
 		expect(data.navCriteria).toEqual([other, ...DEFAULT_NAV_CRITERIA]);
 		expect(data.adrs).toEqual([record]);
 		expect(data.cdrs).toEqual([]);
@@ -154,9 +158,9 @@ describe('routeData', () => {
 	it("carries on with no CDRs when the answer isn't a CDR list", async () => {
 		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
 		const data = await freshRead((url) =>
-			Response.json(url.endsWith('/routes') ? { routes: [served] } : [])
+			Response.json(url.endsWith('/adars') ? { adars: [served] } : [])
 		);
-		expect(data.routes).toEqual([served]);
+		expect(data.adars).toEqual([served]);
 		expect(data.cdrs).toEqual([]);
 		error.mockRestore();
 	});
@@ -165,7 +169,9 @@ describe('routeData', () => {
 		const departure = criteriaNamed('rnav-departure', { equipmentAnyOf: ['Z'] });
 		const other = criteriaNamed('smp-rule', { surveillanceAnyOf: ['SMPSMP'] });
 		criteriaAnswer = () => Response.json({ release: {}, criteria: [departure, other] });
-		const data = await freshRead((url) => Response.json(url.endsWith('/routes') ? {} : []));
+		const data = await freshRead((url) =>
+			Response.json(url.endsWith('/adars') ? { adars: [] } : [])
+		);
 		expect(data.navCriteria).toEqual([
 			departure,
 			other,
@@ -181,13 +187,13 @@ describe('routeData', () => {
 		criteriaAnswer = answer;
 		adrAnswer = () => Response.json({ release: {}, adrs: [record] });
 		const data = await freshRead((url) => {
-			if (url.endsWith('/routes')) return Response.json({ routes: [served] });
+			if (url.endsWith('/adars')) return Response.json({ adars: [served] });
 			if (url.endsWith('/cdrs'))
 				return Response.json({ file: { uploadedAt: null }, cdrs: [invented] });
 			return Response.json([]);
 		});
 		expect(data.navCriteria).toEqual(DEFAULT_NAV_CRITERIA);
-		expect(data.routes).toEqual([served]);
+		expect(data.adars).toEqual([served]);
 		expect(data.cdrs).toEqual([invented]);
 		expect(data.adrs).toEqual([record]);
 		expect(error).toHaveBeenCalledOnce();
@@ -195,7 +201,7 @@ describe('routeData', () => {
 	});
 
 	it('serves invented ADRs with the sample routes, for a pair no route serves', async () => {
-		const { adrs, routes } = await routeData(vi.fn(), undefined);
+		const { adrs, adars: routes } = await routeData(vi.fn(), undefined);
 		expect(adrs.length).toBeGreaterThan(0);
 		expect(adrs.every((adr) => adr.airports.includes('KIND'))).toBe(true);
 		expect(routes.some((r) => r.departures.includes('KIND') && r.arrivals.includes('KMEM'))).toBe(
@@ -205,7 +211,9 @@ describe('routeData', () => {
 
 	it('reads the ADRs from the CMS', async () => {
 		adrAnswer = () => Response.json({ release: {}, adrs: [{ id: 'SMPADR9' }] });
-		const data = await freshRead((url) => Response.json(url.endsWith('/routes') ? {} : []));
+		const data = await freshRead((url) =>
+			Response.json(url.endsWith('/adars') ? { adars: [] } : [])
+		);
 		expect(data.adrs).toEqual([{ id: 'SMPADR9' }]);
 	});
 
@@ -218,13 +226,13 @@ describe('routeData', () => {
 		const other = criteriaNamed('smp-rule');
 		criteriaAnswer = () => Response.json({ release: {}, criteria: [other] });
 		const data = await freshRead((url) => {
-			if (url.endsWith('/routes')) return Response.json({ routes: [served] });
+			if (url.endsWith('/adars')) return Response.json({ adars: [served] });
 			if (url.endsWith('/cdrs'))
 				return Response.json({ file: { uploadedAt: null }, cdrs: [invented] });
 			return Response.json([]);
 		});
 		expect(data.adrs).toEqual([]);
-		expect(data.routes).toEqual([served]);
+		expect(data.adars).toEqual([served]);
 		expect(data.cdrs).toEqual([invented]);
 		expect(data.navCriteria).toEqual([other, ...DEFAULT_NAV_CRITERIA]);
 		expect(error).toHaveBeenCalledOnce();
@@ -462,14 +470,14 @@ describe('watch', () => {
 			if (url.includes('vatsim')) return Response.json({ pilots, prefiles: [] });
 			if (url.endsWith('/nav-criteria')) return Response.json({ release: {}, criteria: [] });
 			if (url.endsWith('/adrs')) return Response.json({ release: {}, adrs });
-			if (url.endsWith('/routes')) return Response.json({ routes: [] });
+			if (url.endsWith('/adars')) return Response.json({ adars: [] });
 			if (url.endsWith('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [] });
 			return Response.json(url.endsWith('/positions') ? positions : []);
 		}) as typeof fetch;
 		vi.resetModules();
 		const fresh = await import('../src/lib/server/watch');
 		const session = { activeSession: controller('1', callsign) } as never;
-		return fresh.watch(cms, 'cms', session, now, 'adrs');
+		return fresh.watch(cms, CMS_ENV, session, now, 'adrs');
 	}
 
 	it('tells ADRs the plan rules out, every one, from none that matched', async () => {
@@ -570,14 +578,14 @@ describe('watch', () => {
 			if (url.includes('vatsim')) return Response.json({ pilots, prefiles: [] });
 			if (url.endsWith('/nav-criteria')) return Response.json({ release: {}, criteria: [] });
 			if (url.endsWith('/adrs')) return Response.json({ release: {}, adrs: SAMPLE_ADRS });
-			if (url.endsWith('/routes')) return Response.json({ routes: [] });
+			if (url.endsWith('/adars')) return Response.json({ adars: [] });
 			if (url.endsWith('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [cdr] });
 			return Response.json(url.endsWith('/positions') ? positions : []);
 		}) as typeof fetch;
 		vi.resetModules();
 		const fresh = await import('../src/lib/server/watch');
 		const session = { activeSession: controller('1', 'IND_TMU') } as never;
-		const { flights, valid } = await fresh.watch(cms, 'cms', session, now, 'adr-cdr');
+		const { flights, valid } = await fresh.watch(cms, CMS_ENV, session, now, 'adr-cdr');
 		expect(flights).toEqual([]);
 		expect(valid[0]).toMatchObject({
 			adrTried: true,
@@ -635,14 +643,14 @@ describe('watch', () => {
 			if (url.includes('vatsim')) return Response.json({ pilots, prefiles: [] });
 			if (url.endsWith('/nav-criteria')) return Response.json({ release: {}, criteria: [] });
 			if (url.endsWith('/adrs')) return Response.json({ release: {}, adrs: [] });
-			if (url.endsWith('/routes')) return Response.json({ routes: [served] });
+			if (url.endsWith('/adars')) return Response.json({ adars: [served] });
 			if (url.endsWith('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [cdr] });
 			return Response.json(url.endsWith('/positions') ? positions : []);
 		}) as typeof fetch;
 		vi.resetModules();
 		const fresh = await import('../src/lib/server/watch');
 		const session = { activeSession: controller('1', 'IND_TMU') } as never;
-		const { flights } = await fresh.watch(cms, 'cms', session, now, 'event');
+		const { flights } = await fresh.watch(cms, CMS_ENV, session, now, 'event');
 		expect(flights[0]?.settlement).toMatchObject({
 			issue: 'reroute',
 			filed: null,
@@ -674,14 +682,14 @@ describe('watch', () => {
 			if (url.includes('vatsim')) return Response.json({ pilots, prefiles: [] });
 			if (url.endsWith('/nav-criteria')) return criteria();
 			if (url.endsWith('/adrs')) return Response.json({ release: {}, adrs: [] });
-			if (url.endsWith('/routes')) return Response.json({ routes });
+			if (url.endsWith('/adars')) return Response.json({ adars: routes });
 			if (url.endsWith('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [] });
 			return Response.json(url.endsWith('/positions') ? positions : []);
 		}) as typeof fetch;
 		vi.resetModules();
 		const fresh = await import('../src/lib/server/watch');
 		const session = { activeSession: controller('1', 'IND_TMU') } as never;
-		return (await fresh.watch(cms, 'cms', session, now, 'criteria')).flights[0] ?? null;
+		return (await fresh.watch(cms, CMS_ENV, session, now, 'criteria')).flights[0] ?? null;
 	}
 
 	/** Level 2 and another letter, where the default asks for level 1 and `R`. */
@@ -906,6 +914,180 @@ describe('watch', () => {
 		expect(callsigns(await watchedBy('IND_APP', 'down', down))).toEqual(['TST2']);
 		expect(callsigns(await watchedBy('IND_APP', 'old', old))).toEqual(['TST2']);
 		vi.restoreAllMocks();
+	});
+
+	describe('reading the CMS', () => {
+		// An invented token and invented data, in the shapes the CMS serves.
+		const env = CMS_ENV;
+		const TOKEN = env.CMS_API_TOKEN;
+		const ROUTING = 'https://cms.flyindycenter.com/api/routing/v1/';
+		const adar = {
+			id: 'SMP-1',
+			source: 'manual',
+			routeString: '..SMPCA..',
+			departures: ['KIND'],
+			arrivals: ['KORD'],
+			lowerAltitude: 0,
+			upperAltitude: 99900,
+			aircraftClasses: [],
+			navRequirements: [],
+			order: 1,
+			event: null
+		};
+		const airport = { code: 'KSMC', name: 'Sample City', latitude: 37, longitude: -87 };
+		const bodies: Record<string, unknown> = {
+			adars: { release: {}, adars: [adar] },
+			'aircraft-classes': [],
+			'nav-criteria': { release: {}, criteria: [] },
+			adrs: { release: {}, adrs: [] },
+			cdrs: { file: { uploadedAt: null }, cdrs: [] },
+			fixes: { fixes: [] },
+			airways: { airways: [] },
+			'departure-procedures': { procedures: [] },
+			airports: { airports: [airport] }
+		};
+		const pilots = [{ callsign: 'TST1', flight_plan: plan({ route: 'SMPXX' }), groundspeed: 0 }];
+		const session = { activeSession: controller('1', 'IND_TMU') } as never;
+
+		/** A CMS that notes what it was asked, and answers the routing reads with `routing`. */
+		function cms(routing: (name: string) => Response) {
+			const asked: { url: string; authorization: string | null }[] = [];
+			const fetcher = (async (url: string, init?: RequestInit) => {
+				if (url.includes('vatsim')) return Response.json({ pilots, prefiles: [] });
+				if (url.includes('vnas'))
+					return Response.json({ updatedAt: now.toISOString(), controllers: [] });
+				asked.push({ url, authorization: new Headers(init?.headers).get('authorization') });
+				if (url.endsWith('/api/public/v1/positions')) return Response.json(positions);
+				return url.startsWith(ROUTING)
+					? routing(url.slice(ROUTING.length))
+					: new Response('', { status: 404 });
+			}) as typeof fetch;
+			return { asked, fetcher };
+		}
+		const served = (name: string) => Response.json(bodies[name]);
+		const refused = () => new Response('', { status: 401 });
+
+		/** The watch list and the page's loader, with nothing cached yet. */
+		async function fresh() {
+			vi.resetModules();
+			const { watch } = await import('../src/lib/server/watch');
+			const { navigation } = await import('../src/lib/server/routes-api');
+			const { load } = await import('../src/routes/routing/+page.server');
+			const page = (fetcher: typeof fetch, env: object) =>
+				load({
+					fetch: fetcher,
+					platform: { env },
+					locals: { session },
+					depends: () => {},
+					url: new URL('https://tools.flyindycenter.com/routing')
+				} as never) as Promise<{ signedIn: boolean; sample: boolean; watch: unknown }>;
+			return { watch, navigation, page };
+		}
+		/** Everything logged as an error, as text. */
+		function logged() {
+			const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+			return () =>
+				error.mock.calls
+					.flat()
+					.map((part) => (part instanceof Error ? `${part.message} ${part.stack}` : String(part)))
+					.join('\n');
+		}
+		afterEach(() => {
+			vi.useRealTimers();
+			vi.restoreAllMocks();
+		});
+
+		it('asks every routing read at the guarded path with the token, and positions without', async () => {
+			const { asked, fetcher } = cms(served);
+			const { watch, navigation } = await fresh();
+			const { flights } = await watch(fetcher, env, session, now, 'reads');
+			const index = await navigation(fetcher, env);
+
+			expect(flights[0]?.settlement).toMatchObject({ issue: 'reroute', route: { id: 'SMP-1' } });
+			expect(index.airports.get('KSMC')).toEqual(airport);
+			const byUrl = (a: { url: string }, b: { url: string }) => (a.url < b.url ? -1 : 1);
+			expect(asked.sort(byUrl)).toEqual(
+				[
+					{ url: 'https://cms.flyindycenter.com/api/public/v1/positions', authorization: null },
+					...Object.keys(bodies).map((name) => ({
+						url: ROUTING + name,
+						authorization: `Bearer ${TOKEN}`
+					}))
+				].sort(byUrl)
+			);
+		});
+
+		it('fails the load when the token is missing, with no sample routes, and says so in the log', async () => {
+			const log = logged();
+			const { asked, fetcher } = cms(served);
+			const { watch, page } = await fresh();
+			const noToken = { ROUTES_SOURCE: 'cms' };
+
+			await expect(watch(fetcher, noToken, session, now, 'no-token')).rejects.toThrow(
+				'CMS_API_TOKEN'
+			);
+			// What the page shows "We couldn't load the flights to watch" for.
+			expect(await page(fetcher, noToken)).toEqual({
+				signedIn: true,
+				openAll: false,
+				sample: false,
+				watch: null
+			});
+			expect(log()).toContain('CMS_API_TOKEN is not set');
+			expect(asked.filter(({ url }) => url.startsWith(ROUTING))).toEqual([]);
+		});
+
+		it('fails the load when the token is refused and no copy is held, without logging the token', async () => {
+			const log = logged();
+			const { fetcher } = cms(refused);
+			const { watch, page } = await fresh();
+
+			await expect(watch(fetcher, env, session, now, 'refused')).rejects.toThrow('401');
+			expect(await page(fetcher, env)).toMatchObject({ sample: false, watch: null });
+			expect(log()).toContain('CMS refused CMS_API_TOKEN (401)');
+			expect(log()).not.toContain(TOKEN);
+		});
+
+		it('draws without airports when only that read fails', async () => {
+			const log = logged();
+			const fix = {
+				fix: 'SMPAA',
+				region: 'X1',
+				kind: 'WAYPOINT',
+				latitude: 38,
+				longitude: -86,
+				inArea: true
+			};
+			const { fetcher } = cms((name) => {
+				if (name === 'airports') return new Response('', { status: 500 });
+				return name === 'fixes' ? Response.json({ fixes: [fix] }) : served(name);
+			});
+			const { navigation } = await fresh();
+			const index = await navigation(fetcher, env);
+
+			expect(index.named.get('SMPAA')).toEqual([fix]);
+			expect(index.airports.size).toBe(0);
+			expect(log()).toContain('Airports unavailable');
+		});
+
+		it('keeps the last good copy when the token is refused later, and logs the refusal', async () => {
+			const log = logged();
+			vi.useFakeTimers({ toFake: ['Date'] });
+			vi.setSystemTime(now);
+			let answer = served;
+			const { fetcher } = cms((name) => answer(name));
+			const { watch } = await fresh();
+			const first = await watch(fetcher, env, session, now, 'copy');
+
+			answer = refused;
+			vi.setSystemTime(now.getTime() + 6 * 60 * 1000);
+			const later = await watch(fetcher, env, session, new Date(), 'copy');
+
+			expect(first.flights[0]?.settlement).toMatchObject({ route: { id: 'SMP-1' } });
+			expect(later.flights).toEqual(first.flights);
+			expect(log()).toContain('CMS refused CMS_API_TOKEN (401)');
+			expect(log()).not.toContain(TOKEN);
+		});
 	});
 });
 

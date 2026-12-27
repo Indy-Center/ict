@@ -1,6 +1,6 @@
 import type { Flight } from './flight';
 import { follows, formatRoute, routeTokens } from './route-text';
-import type { AircraftClass, Route } from './types';
+import type { Adar, AircraftClass } from './types';
 
 /**
  * A route a flight might fly, in the one shape every source builds (ict 0018). A source says
@@ -59,7 +59,7 @@ export function fitsClasses(
 }
 
 /** False only for an event route outside its window. */
-function inEvent(route: Route, now: Date): boolean {
+function inEvent(route: Adar, now: Date): boolean {
 	if (!route.event) return true;
 	const start = Date.parse(route.event.start);
 	const end = Date.parse(route.event.end);
@@ -67,7 +67,7 @@ function inEvent(route: Route, now: Date): boolean {
 }
 
 /** Event routes first, then ADAR and manual, then RMT. */
-function tier(route: Route): number {
+function tier(route: Adar): number {
 	if (route.event) return 0;
 	return route.source === 'rmt' ? 2 : 1;
 }
@@ -79,13 +79,13 @@ function tier(route: Route): number {
  */
 export function routeCandidates(
 	flight: Flight,
-	routes: Route[],
+	adars: Adar[],
 	classes: AircraftClass[],
 	now: Date,
 	{ anyAltitude = false }: CandidateOptions = {}
 ): Candidate[] {
 	const byCode = new Map(classes.map((found) => [found.code, found]));
-	const fitting = routes.filter(
+	const fitting = adars.filter(
 		(route) =>
 			route.departures.includes(flight.departure) &&
 			route.arrivals.includes(flight.arrival) &&

@@ -5,7 +5,7 @@ import { toFlight, type VatsimFlightPlan } from '../src/lib/routing/flight';
 import { DEFAULT_NAV_CRITERIA } from '../src/lib/routing/pbn';
 import { routeTokens } from '../src/lib/routing/route-text';
 import { settle } from '../src/lib/routing/settle';
-import type { Cdr, Route } from '../src/lib/routing/types';
+import type { Adar, Cdr } from '../src/lib/routing/types';
 
 // All invented: fixes start SMP, CDR codes and route ids are made up.
 function cdr(code: string, extra: Partial<Cdr> = {}): Cdr {
@@ -98,7 +98,7 @@ describe('cdrCandidates', () => {
 });
 
 describe('settling a flight with CDRs', () => {
-	const route = (id: string, extra: Partial<Route> = {}): Route => ({
+	const route = (id: string, extra: Partial<Adar> = {}): Adar => ({
 		id,
 		source: 'adar',
 		routeString: `..SMP${id}..`,

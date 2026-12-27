@@ -12,14 +12,14 @@ import { formatAltitude, type Flight } from './flight';
 import type { NavCriteria } from './pbn';
 import { routeTokens } from './route-text';
 import { compareRanks, judgeCandidate, type SettledRoute } from './settle';
-import type { Adr, AircraftClass, Cdr, Route } from './types';
+import type { Adar, Adr, AircraftClass, Cdr } from './types';
 
 export type OtherRoute = SettledRoute & {
 	/** What has to happen before the route is given; none when it can be given as it is. */
 	notes: string[];
 };
 
-type Known = { routes: Route[]; cdrs: Cdr[]; adrs: Adr[]; classes: AircraftClass[] };
+type Known = { adars: Adar[]; cdrs: Cdr[]; adrs: Adr[]; classes: AircraftClass[] };
 
 /**
  * Best first, as `settle` ranks them. Left out: a route the plan rules out (a conventional route
@@ -37,7 +37,7 @@ export function otherRoutes(
 	const skip = new Set([path.join(' '), ...shown]);
 	const anyAltitude = { anyAltitude: true };
 	const candidates = [
-		...routeCandidates(flight, known.routes, known.classes, now, anyAltitude),
+		...routeCandidates(flight, known.adars, known.classes, now, anyAltitude),
 		...cdrCandidates(flight, known.cdrs),
 		...adrCandidates(flight, known.adrs, known.classes, anyAltitude).filter(
 			(candidate) => candidate.assignable

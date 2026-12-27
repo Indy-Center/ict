@@ -15,7 +15,7 @@ import { toFlight } from '$lib/routing/flight';
 import { otherRoutes, type OtherRoute } from '$lib/routing/others';
 import { judge, type NavCriteria, type NavFlightPlan, type NavState } from '$lib/routing/pbn';
 import { settle, type Settlement } from '$lib/routing/settle';
-import { facilities, routeData, type RouteData } from './routes-api';
+import { facilities, routeData, type CmsEnv, type RouteData } from './routes-api';
 import { readFeed } from './vatsim';
 import { readControllers } from './vnas';
 
@@ -145,11 +145,11 @@ function navBasis(plan: NavFlightPlan, criteria: NavCriteria[]): NavBasis {
 
 /**
  * IFR departures on the ground at the member's airports: those that need a reroute or a CDR
- * coordinated, and those that need nothing.
+ * coordinated, and those that need nothing. Throws when the feed or the routes can't be read.
  */
 export async function watch(
 	fetcher: typeof fetch,
-	source: string | undefined,
+	env: CmsEnv | undefined,
 	session: SessionContext | null,
 	now: Date,
 	feedKey?: string
@@ -165,12 +165,12 @@ export async function watch(
 	}
 	const [feed, data, tree, online] = await Promise.all([
 		readFeed(fetcher, feedKey),
-		routeData(fetcher, source),
+		routeData(fetcher, env),
 		facilities(fetcher),
 		othersOnline(fetcher, self, now, feedKey)
 	]);
 	const coverage = buildCoverage(tree, [
-		...data.routes.map((route) => route.departures),
+		...data.adars.map((adar) => adar.departures),
 		...data.adrs.map((adr) => adr.airports)
 	]);
 	const { level, positions } = worked;
@@ -203,7 +203,7 @@ export async function watch(
 		if ('problem' in made) continue;
 
 		const { flight } = made;
-		const routes = routeCandidates(flight, data.routes, data.classes, now);
+		const routes = routeCandidates(flight, data.adars, data.classes, now);
 		// An event route that applies wins over everything, so no CDR is recognised (ict 0006).
 		const event = routes.some((candidate) => candidate.source === 'event');
 		// The last resort, only when no route fits: an ADR never competes with one (ict 0010).

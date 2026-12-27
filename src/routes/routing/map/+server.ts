@@ -19,8 +19,8 @@ export const GET: RequestHandler = async ({ url, fetch, platform }) => {
 	}
 	// The dev demo page draws its invented flights against the sample data, as its list does.
 	const demo = dev && url.searchParams.has('demo');
-	const source = demo ? undefined : platform?.env.ROUTES_SOURCE;
-	const [index, data] = await Promise.all([navigation(fetch, source), routeData(fetch, source)]);
+	const env = demo ? undefined : platform?.env;
+	const [index, data] = await Promise.all([navigation(fetch, env), routeData(fetch, env)]);
 	const lines = data.adrs
 		.filter((adr) => adr.airports.includes(from))
 		.flatMap((adr) =>

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Flight } from '../src/lib/routing/flight';
 import { otherRoutes } from '../src/lib/routing/others';
 import { DEFAULT_NAV_CRITERIA } from '../src/lib/routing/pbn';
-import type { Adr, AircraftClass, Cdr, Route } from '../src/lib/routing/types';
+import type { Adar, Adr, AircraftClass, Cdr } from '../src/lib/routing/types';
 
 // Invented airports, fixes, routes and classes.
 const now = new Date('2026-01-01T00:00:00Z');
@@ -25,7 +25,7 @@ function flight(extra: Partial<Flight> & { aircraft?: string; remarks?: string }
 	};
 }
 
-function route(id: string, routeString: string, extra: Partial<Route> = {}): Route {
+function route(id: string, routeString: string, extra: Partial<Adar> = {}): Adar {
 	return {
 		id,
 		source: 'adar',
@@ -82,17 +82,17 @@ const props: AircraftClass = { code: 'PROP', label: 'Props', types: ['C172'], ca
 
 function others(
 	of: Flight,
-	known: { routes?: Route[]; cdrs?: Cdr[]; adrs?: Adr[] },
+	known: { adars?: Adar[]; cdrs?: Cdr[]; adrs?: Adr[] },
 	shown: string[] = []
 ) {
-	const all = { routes: [], cdrs: [], adrs: [], classes: [jets, props], ...known };
+	const all = { adars: [], cdrs: [], adrs: [], classes: [jets, props], ...known };
 	return otherRoutes(of, all, DEFAULT_NAV_CRITERIA, now, shown);
 }
 
 describe('the other routes for a flight', () => {
 	it('lists every route and CDR for the airports and every ADR that fits, best first', () => {
 		const found = others(flight(), {
-			routes: [route('A1', '..SMPAA..SMPAB.'), route('A2', '..SMPBA.', { arrivals: ['KSMC'] })],
+			adars: [route('A1', '..SMPAA..SMPAB.'), route('A2', '..SMPBA.', { arrivals: ['KSMC'] })],
 			cdrs: [cdr('SMPSMAB1', 'SMPCA SMPCB'), cdr('SMPSMAC1', 'SMPCC', { arrival: 'KSMC' })],
 			adrs: [adr('ADR1'), adr('ADR2', { airports: ['KSMC'] })]
 		});
@@ -109,17 +109,17 @@ describe('the other routes for a flight', () => {
 			route('A2', '..SMPAA.'),
 			route('A3', '..SMPBB.')
 		];
-		expect(others(flight(), { routes }, ['SMPAA']).map(({ id }) => id)).toEqual(['A3']);
+		expect(others(flight(), { adars: routes }, ['SMPAA']).map(({ id }) => id)).toEqual(['A3']);
 	});
 
 	it('keeps a route for another altitude, saying which to request', () => {
 		const routes = [route('LOW', '..SMPAA.', { lowerAltitude: 0, upperAltitude: 23000 })];
-		expect(others(flight(), { routes })[0].notes).toEqual([
+		expect(others(flight(), { adars: routes })[0].notes).toEqual([
 			'Update the requested altitude: FL230 or below.'
 		]);
-		expect(others(flight({ altitude: 23000 }), { routes })[0].notes).toEqual([]);
+		expect(others(flight({ altitude: 23000 }), { adars: routes })[0].notes).toEqual([]);
 		const high = [route('HIGH', '..SMPAA.', { lowerAltitude: 36000 })];
-		expect(others(flight(), { routes: high })[0].notes).toEqual([
+		expect(others(flight(), { adars: high })[0].notes).toEqual([
 			'Update the requested altitude: FL360 or above.'
 		]);
 	});
@@ -131,7 +131,7 @@ describe('the other routes for a flight', () => {
 
 	it('leaves out a route for another aircraft class', () => {
 		const routes = [route('P', '..SMPAA.', { aircraftClasses: ['PROP'] })];
-		expect(others(flight(), { routes })).toEqual([]);
+		expect(others(flight(), { adars: routes })).toEqual([]);
 	});
 
 	describe('by what the plan shows', () => {
@@ -141,7 +141,7 @@ describe('the other routes for a flight', () => {
 		];
 
 		it('offers an RNAV aircraft the conventional routes too', () => {
-			expect(others(flight(), { routes }).map(({ id, notes }) => [id, notes])).toEqual([
+			expect(others(flight(), { adars: routes }).map(({ id, notes }) => [id, notes])).toEqual([
 				['RNAV', []],
 				['CONV', []]
 			]);
@@ -149,12 +149,12 @@ describe('the other routes for a flight', () => {
 
 		it('leaves out an RNAV route the plan rules out', () => {
 			const conventional = flight({ aircraft: NO_RNAV, remarks: '', aircraftType: 'C172' });
-			expect(others(conventional, { routes }).map(({ id }) => id)).toEqual(['CONV']);
+			expect(others(conventional, { adars: routes }).map(({ id }) => id)).toEqual(['CONV']);
 		});
 
 		it('keeps an RNAV route the plan leaves unsure, marked as assumed', () => {
 			const unsure = flight({ aircraft: GPS_ONLY, remarks: '' });
-			expect(others(unsure, { routes }).map(({ id, assumed }) => [id, assumed])).toEqual([
+			expect(others(unsure, { adars: routes }).map(({ id, assumed }) => [id, assumed])).toEqual([
 				['RNAV', true],
 				['CONV', undefined]
 			]);

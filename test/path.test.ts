@@ -24,6 +24,10 @@ const index = navIndex({
 		// The same name far away, in another region.
 		at('SMPAD', 10, -40, 'X9')
 	],
+	airports: [
+		{ code: 'KSMC', name: 'Sample City', latitude: 37, longitude: -87 },
+		{ code: 'SM1', name: null, latitude: 41, longitude: -82 }
+	],
 	airways: [{ id: 'V999', fixes: [ref('SMPAA'), ref('SMPAB'), ref('SMPAC'), ref('SMPAD')] }],
 	procedures: [
 		{
@@ -76,6 +80,43 @@ describe('a route as points', () => {
 		expect(drawRoute('SMPAA SMPZZ SMPST4', 'KSMA', 'KSMB', index)).toMatchObject({
 			points: [{ name: 'SMPAA' }],
 			missed: ['SMPZZ', 'SMPST4']
+		});
+	});
+
+	it('starts at the departure airport and ends at the arrival, when it holds them', () => {
+		expect(drawRoute('KSMC SMPAA DCT SMPAC SM1', 'KSMC', 'SM1', index)).toEqual({
+			points: [
+				{ name: 'KSMC', latitude: 37, longitude: -87 },
+				{ name: 'SMPAA', latitude: 38, longitude: -86 },
+				{ name: 'SMPAC', latitude: 38, longitude: -84 },
+				{ name: 'SM1', latitude: 41, longitude: -82 }
+			],
+			missed: []
+		});
+	});
+
+	it('takes the first fix nearest the departure airport, of those that share a name', () => {
+		const shared = navIndex({
+			fixes: [at('SMPAD', 38, -83), at('SMPAD', 10, -40, 'X9')],
+			airports: [{ code: 'KSMD', name: null, latitude: 11, longitude: -41 }],
+			airways: [],
+			procedures: []
+		});
+		expect(drawRoute('SMPAD', 'KSMD', 'KSMB', shared).points.at(-1)).toEqual({
+			name: 'SMPAD',
+			latitude: 10,
+			longitude: -40
+		});
+	});
+
+	it("leaves out an airport it doesn't hold, without naming it as not drawn", () => {
+		expect(drawRoute('SMPAA SMPAC', 'KSMC', 'KSMB', index)).toEqual({
+			points: [
+				{ name: 'KSMC', latitude: 37, longitude: -87 },
+				{ name: 'SMPAA', latitude: 38, longitude: -86 },
+				{ name: 'SMPAC', latitude: 38, longitude: -84 }
+			],
+			missed: []
 		});
 	});
 });

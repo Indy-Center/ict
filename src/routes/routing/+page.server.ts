@@ -25,14 +25,14 @@ export const load: PageServerLoad = async ({ fetch, platform, locals, depends, u
 			openAll: url.searchParams.has('open')
 		};
 	}
-	const source = platform?.env.ROUTES_SOURCE;
+	const env = platform?.env;
 	// The hook sends members who are signed out away; this is identity failing to answer.
 	if (!locals.session) return { signedIn: false, openAll: false, sample: false, watch: null };
 	return {
 		signedIn: true,
 		openAll: false,
 		// Without the CMS, the routes are invented and the page says so.
-		sample: source !== 'cms',
-		watch: await watchOrNull(fetch, source, locals.session, new Date())
+		sample: env?.ROUTES_SOURCE !== 'cms',
+		watch: await watchOrNull(fetch, env, locals.session, new Date())
 	};
 };

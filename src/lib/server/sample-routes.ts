@@ -1,5 +1,5 @@
 import type { NavData } from '$lib/routing/path';
-import type { Adr, AircraftClass, Cdr, Route } from '$lib/routing/types';
+import type { Adar, Adr, AircraftClass, Cdr } from '$lib/routing/types';
 
 /*
  * Invented routes, CDRs and ADRs, served when the app isn't reading the CMS. Every fix,
@@ -133,7 +133,7 @@ export const SAMPLE_CLASSES: AircraftClass[] = [
 
 const always = { lowerAltitude: 0, upperAltitude: 99900 };
 
-export const SAMPLE_ROUTES: Route[] = [
+export const SAMPLE_ADARS: Adar[] = [
 	{
 		id: 'SAMPLE-IND-ORD-1',
 		source: 'adar',
@@ -291,6 +291,19 @@ export const SAMPLE_NAV: NavData = {
 		place('SMPBF', 40.3, -82.2),
 		place('SMPBG', 40.6, -80.9),
 		place('SMPBC', 40.8, -79.4)
+	],
+	// Real codes, as the sample routes use, at made-up positions and under made-up names.
+	airports: [
+		{ code: 'KIND', name: 'Sample Field A', latitude: 38.4, longitude: -86.3 },
+		{ code: 'KORD', name: 'Sample Field B', latitude: 39.6, longitude: -84.4 },
+		{ code: 'KMDW', name: 'Sample Field C', latitude: 39.4, longitude: -84.2 },
+		{ code: 'KMCO', name: 'Sample Field D', latitude: 35.4, longitude: -84.1 },
+		{ code: 'KCMH', name: 'Sample Field E', latitude: 40.1, longitude: -83.4 },
+		{ code: 'KLCK', name: 'Sample Field F', latitude: 39.9, longitude: -83.3 },
+		{ code: 'KJFK', name: 'Sample Field G', latitude: 40.9, longitude: -78.2 },
+		{ code: 'KSDF', name: 'Sample Field H', latitude: 38.3, longitude: -85.6 },
+		{ code: 'KATL', name: 'Sample Field I', latitude: 35.9, longitude: -84.9 },
+		{ code: 'KMIA', name: 'Sample Field J', latitude: 35.2, longitude: -84.3 }
 	],
 	airways: [],
 	procedures: [
