@@ -68,7 +68,8 @@ function mapOf(routes: string[]): RouteMapData {
 			points: text.split(' ').map((name, i) => ({
 				name,
 				latitude: 38 + i,
-				longitude: -86 + r + i
+				longitude: -86 + r + i,
+				inView: true
 			})),
 			missed: []
 		})),
@@ -441,6 +442,83 @@ describe('route map', () => {
 		await tick();
 		expect(pressed()).toEqual(['ADAR LOW']);
 		expect(asked).toHaveLength(2);
+	});
+
+	/** Each line of the drawing as its points. */
+	const linesOf = (svg: HTMLElement) =>
+		[...svg.querySelectorAll('polyline')].map((line) =>
+			line
+				.getAttribute('points')!
+				.split(' ')
+				.map((pair) => pair.split(',').map(Number))
+		);
+	const inBox = ([x, y]: number[]) => x >= 0 && x <= 640 && y >= 0 && y <= 400;
+	const point = (name: string, latitude: number, longitude: number, inView = true) => ({
+		name,
+		latitude,
+		longitude,
+		inView
+	});
+	/** Answers the next read with these routes' points, and no crossing lines. */
+	const answerWith = (...routes: ReturnType<typeof point>[][]) =>
+		Promise.resolve(
+			Response.json({
+				available: true,
+				routes: routes.map((points) => ({ points, missed: [] })),
+				lines: []
+			})
+		);
+	const near = [point('SMPNA', 38, -86), point('SMPNB', 39, -85)];
+
+	it('fits the view to the points in view, and names no other', async () => {
+		const { answer } = stubMap();
+		answer.next = answerWith([...near, point('SMPFA', 45, -120, false)]);
+		await open({ ...flight, others: [] });
+		const svg = await drawing();
+		const [[first, second, far]] = linesOf(svg);
+		// The two in view span the drawing's height, less its edge.
+		expect(Math.abs(first[1] - second[1])).toBeCloseTo(328, 0);
+		expect([first, second].every(inBox)).toBe(true);
+		// The line goes on to the far point, past the edge, which cuts it.
+		expect(inBox(far)).toBe(false);
+		expect(drawn(svg)).toEqual(['SMPNA', 'SMPNB']);
+		expect(svg.querySelectorAll('circle')).toHaveLength(2);
+	});
+
+	it('fits a picked route by its points in view as well', async () => {
+		const { answer } = stubMap();
+		await open();
+		await drawing();
+		answer.next = answerWith(near, [point('SMPNC', 36, -86), point('SMPFB', 10, -40, false)]);
+		await fireEvent.click(chip('ADAR LOW'));
+		await waitFor(() => expect(key()).toEqual(['Filed', `ADAR LOW ${LOW}`]));
+		const svg = await drawing();
+		const [filed, pick] = linesOf(svg);
+		expect([...filed, pick[0]].every(inBox)).toBe(true);
+		expect(inBox(pick[1])).toBe(false);
+		// From SMPNC in the south to SMPNB in the north: both routes' points, and no far one.
+		expect(pick[0][1] - filed[1][1]).toBeCloseTo(328, 0);
+		expect(drawn(svg)).toEqual(['SMPNA', 'SMPNB', 'SMPNC']);
+	});
+
+	it('is 100 nmi across around the only point in view', async () => {
+		const { answer } = stubMap();
+		// A degree of latitude, 60 nmi, due north of the point in view.
+		answer.next = answerWith([point('SMPNA', 38, -86), point('SMPFA', 39, -86, false)]);
+		await open({ ...flight, others: [] });
+		const [[only, north]] = linesOf(await drawing());
+		expect(only).toEqual([320, 200]);
+		// 640 across for 100 nmi.
+		expect(north[1]).toBeCloseTo(200 - 384, 0);
+	});
+
+	it('fits every point when none is in view', async () => {
+		const { answer } = stubMap();
+		answer.next = answerWith([point('SMPFA', 45, -120, false), point('SMPFB', 46, -119, false)]);
+		await open({ ...flight, others: [] });
+		const svg = await drawing();
+		expect(linesOf(svg)[0].every(inBox)).toBe(true);
+		expect(drawn(svg)).toEqual([]);
 	});
 
 	it('keeps the box of the drawing when nothing can be placed until a route is picked', async () => {

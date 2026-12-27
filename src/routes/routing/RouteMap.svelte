@@ -8,8 +8,9 @@
 	/*
 	 * The routes of one flight, drawn (ict 0020): ICT's own SVG, with no base map and no outline
 	 * (the user, 2026-12-26), so only fixes, routes and ADR crossing lines. Neither Centerline nor
-	 * the tech docs covers maps. Drawn as far as the CMS's navigation data goes; the row's routes
-	 * link to SkyVector for the rest.
+	 * the tech docs covers maps. Drawn as far as the CMS's navigation data goes, with the view
+	 * fitted to the part near Indy Center's area (ict 0027); the row's routes link to SkyVector for
+	 * the whole of one.
 	 *
 	 * One of the flight's other routes can be picked, to see it in place of the route to give. The
 	 * pick is this map's alone: nothing outside it changes, and it goes when the map or its row is
@@ -40,6 +41,8 @@
 	const WIDTH = 640;
 	const HEIGHT = 400;
 	const EDGE = 36;
+	/** How wide the view is around a single point, in nautical miles: 60 to a degree of latitude. */
+	const ALONE_ACROSS = 100;
 	/** The drawing's box, the same whether or not anything is in it. */
 	const FRAME = 'border-border bg-background w-full rounded-md border';
 	/** A route's colour, by its place: the filed one is quiet, the one to give stands out. */
@@ -145,7 +148,10 @@
 
 	type Position = { latitude: number; longitude: number };
 
-	/** Fits every point in the frame, east-west shortened for the latitude. */
+	/**
+	 * Fits these points in the frame, east-west shortened for the latitude. What lies past them is
+	 * drawn past the frame, which cuts it.
+	 */
 	function projection(points: Position[]) {
 		const latitudes = points.map(({ latitude }) => latitude);
 		const south = Math.min(...latitudes);
@@ -154,10 +160,13 @@
 		const easts = points.map(({ longitude }) => longitude * squeeze);
 		const west = Math.min(...easts);
 		const east = Math.max(...easts);
-		const scale = Math.min(
-			(WIDTH - 2 * EDGE) / Math.max(east - west, 0.01),
-			(HEIGHT - 2 * EDGE) / Math.max(north - south, 0.01)
-		);
+		const alone = east === west && north === south;
+		const scale = alone
+			? WIDTH / (ALONE_ACROSS / 60)
+			: Math.min(
+					(WIDTH - 2 * EDGE) / Math.max(east - west, 0.01),
+					(HEIGHT - 2 * EDGE) / Math.max(north - south, 0.01)
+				);
 		const left = (WIDTH - (east - west) * scale) / 2;
 		const top = (HEIGHT - (north - south) * scale) / 2;
 		return ({ latitude, longitude }: Position) => ({
@@ -206,12 +215,11 @@
 			<EmptyState size="inline">None of these routes is in the navigation data.</EmptyState>
 		{/if}
 	{:else}
-		{@const place = projection(all)}
-		{@const names = [
-			...new Map(
-				map.routes.flatMap(({ points }) => points).map((point) => [point.name, point])
-			).values()
-		]}
+		{@const seen = map.routes.flatMap(({ points }) => points).filter(({ inView }) => inView)}
+		{@const fitted = [...seen, ...lines.flatMap(({ points }) => points)]}
+		<!-- With nothing in view and no lines, there is nothing to hold to: every point. -->
+		{@const place = projection(fitted.length > 0 ? fitted : all)}
+		{@const names = [...new Map(seen.map((point) => [point.name, point])).values()]}
 		<svg
 			viewBox="0 0 {WIDTH} {HEIGHT}"
 			class={FRAME}

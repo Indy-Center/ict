@@ -619,6 +619,80 @@ describe('watch', () => {
 		});
 	});
 
+	describe('which points of a mapped route are in view', () => {
+		// Invented positions on one parallel, where a degree of longitude is about 48 nmi.
+		const at = (fix: string, longitude: number, inArea: boolean) => ({
+			fix,
+			region: 'X1',
+			kind: 'WAYPOINT',
+			latitude: 37,
+			longitude,
+			inArea
+		});
+		const airport = (code: string, latitude: number, longitude: number) => ({
+			code,
+			name: null,
+			latitude,
+			longitude
+		});
+		const nav = {
+			fixes: {
+				fixes: [
+					at('SMPHX', -86, true),
+					// Not on either route: it only puts KSDF near the area.
+					at('SMPHZ', -82, true),
+					at('SMPOA', -84.6, false),
+					at('SMPOB', -83, false)
+				]
+			},
+			airports: {
+				airports: [
+					// About 48 nmi from the nearest fix in the area: in view as the departure only.
+					airport('KIND', 37, -87),
+					// About 12 nmi from SMPHZ.
+					airport('KSDF', 37.2, -82),
+					airport('KMEM', 37, -70)
+				]
+			},
+			airways: { airways: [] },
+			'departure-procedures': { procedures: [] }
+		};
+
+		async function inView(to: string) {
+			const fetch = adrCms([], [], [], nav);
+			vi.resetModules();
+			const { GET } = await import('../src/routes/routing/map/+server');
+			const url = new URL(`https://tools.flyindycenter.com/routing/map?from=KIND&to=${to}`);
+			url.searchParams.append('route', 'SMPHX SMPOA SMPOB');
+			const locals = { session: { activeSession: controller('1', 'IND_TMU') } };
+			const response = await GET({ url, fetch, locals, platform: { env: CMS_ENV } } as never);
+			const { routes } = (await response.json()) as RouteMapData;
+			return routes[0].points.map((point) => [point.name, point.inView]);
+		}
+
+		it('has the departure, the fixes in the area and one point within 100 nmi past', async () => {
+			expect(await inView('KMEM')).toEqual([
+				['KIND', true],
+				['SMPHX', true],
+				// A far fix, about 67 nmi past the last point in view.
+				['SMPOA', true],
+				// Within 100 nmi of SMPOA, but only one point past counts.
+				['SMPOB', false],
+				['KMEM', false]
+			]);
+		});
+
+		it('has an arrival airport near the area, and none past it', async () => {
+			expect(await inView('KSDF')).toEqual([
+				['KIND', true],
+				['SMPHX', true],
+				['SMPOA', false],
+				['SMPOB', false],
+				['KSDF', true]
+			]);
+		});
+	});
+
 	it('tells ADRs the plan rules out, every one, from none that matched', async () => {
 		const rnav = { navRequirements: [{ criteria: 'rnav-departure', priority: 1 }] };
 		const silent = { routeString: null, silentRouteString: '..SMPHA..SMPHB..' };

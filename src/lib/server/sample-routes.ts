@@ -305,6 +305,8 @@ export const SAMPLE_NAV: NavData = {
 	fixes: [
 		place('SMPXX', 38.6, -85.2),
 		place('SMPYY', 37.2, -84.1),
+		// Far outside the area, so a route through it leaves the map's view.
+		{ ...place('SMPWW', 44, -97), inArea: false },
 		// The KIND to KORD routes and CDRs, each its own way, so one picked on the map looks different.
 		place('SMPAA', 38.8, -85.9),
 		place('SMPAB', 39.3, -85.3),

@@ -1,10 +1,11 @@
 /*
  * Where a route goes, for the route map (ict 0020): its text turned into points, from the CMS's
- * fixes, airways and departure procedures. Those cover Indy Center's area and a little past, so a
- * route is drawn as far as they go and the rest is named as not drawn. The same data says what
- * a filed airway or procedure passes without naming it (`routeLegs`), and what legs a filed route
- * flies (`drawLegs`), for matching ADRs.
+ * fixes, airways and departure procedures. What they don't hold is named as not drawn. The map's
+ * view is fitted to the part near Indy Center's area (`mapRoute`, ict 0027). The same data says
+ * what a filed airway or procedure passes without naming it (`routeLegs`), and what legs a filed
+ * route flies (`drawLegs`), for matching ADRs.
  */
+import { nauticalMiles } from './crossing';
 import { routeTokens } from './route-text';
 
 /** A fix as a route names it: fixes in different regions share names. */
@@ -59,12 +60,16 @@ export type DrawnRoute = {
 	missed: string[];
 };
 
+/** A drawn route's point as the map is given it: the view is fitted to those in view (ict 0027). */
+export type MapPoint = Point & { inView: boolean };
+export type MapRoute = { points: MapPoint[]; missed: string[] };
+
 /** What `GET /routing/map` answers: each route asked for, and the departure's ADR crossing lines. */
 export type RouteMapData = {
 	/** False while the CMS has no fixes: nothing can be drawn. */
 	available: boolean;
 	/** One for each `route` asked for, in order. */
-	routes: DrawnRoute[];
+	routes: MapRoute[];
 	lines: {
 		id: string;
 		adr: string;
@@ -162,7 +167,12 @@ export type DrawnLeg = {
 };
 
 /** A point of a drawn route, with what the leg into it is on and the token it comes from. */
-type Placed = Point & { on: LegOn; at: number };
+type Placed = Point & {
+	on: LegOn;
+	at: number;
+	/** The fix's own `inArea`; null for an airport, which has none. */
+	inArea: boolean | null;
+};
 
 const DIRECT: LegOn = { kind: 'direct' };
 
@@ -185,14 +195,15 @@ function trace(
 	};
 	const add = (fix: Fix | undefined, on: LegOn, at: number) => {
 		if (fix && points.at(-1)?.name !== fix.fix) {
-			points.push({ name: fix.fix, latitude: fix.latitude, longitude: fix.longitude, on, at });
+			const { fix: name, latitude, longitude, inArea } = fix;
+			points.push({ name, latitude, longitude, on, at, inArea });
 		}
 	};
 	const addAirport = (code: string, at: number) => {
 		const airport = index.airports.get(code);
 		if (airport) {
 			const { latitude, longitude } = airport;
-			points.push({ name: code, latitude, longitude, on: DIRECT, at });
+			points.push({ name: code, latitude, longitude, on: DIRECT, at, inArea: null });
 		}
 	};
 	const nearest = (name: string): Fix | undefined => {
@@ -254,6 +265,51 @@ export function drawRoute(
 	const { points, missed } = trace(tokens, departure, arrival, index);
 	return {
 		points: points.map(({ name, latitude, longitude }) => ({ name, latitude, longitude })),
+		missed
+	};
+}
+
+/** How near a fix in the area puts an airport in view, in nautical miles. */
+const AIRPORT_NEAR_FIX = 20;
+/** How far past a route's last point in view the next one is still in view, in nautical miles. */
+const ONE_POINT_PAST = 100;
+
+/**
+ * Which of a route's points the map's view is fitted to (ict 0027): the departure airport, a fix
+ * in the area, an airport near such a fix, and one point past the last of those.
+ */
+function inView(points: Placed[], index: NavIndex): boolean[] {
+	const nearArea = (airport: Point) =>
+		[...index.exact.values()].some(
+			(fix) => fix.inArea && nauticalMiles(airport, fix) <= AIRPORT_NEAR_FIX
+		);
+	// The departure airport is the point from before the first token.
+	const seen = points.map((point) => point.at === -1 || (point.inArea ?? nearArea(point)));
+	const last = seen.lastIndexOf(true);
+	const next = points[last + 1];
+	if (last !== -1 && next && nauticalMiles(points[last], next) <= ONE_POINT_PAST) {
+		seen[last + 1] = true;
+	}
+	return seen;
+}
+
+/** The route as `drawRoute` gives it, each point marked for whether the map's view holds it. */
+export function mapRoute(
+	text: string,
+	departure: string,
+	arrival: string,
+	index: NavIndex
+): MapRoute {
+	const tokens = routeTokens(text, departure, arrival);
+	const { points, missed } = trace(tokens, departure, arrival, index);
+	const seen = inView(points, index);
+	return {
+		points: points.map(({ name, latitude, longitude }, i) => ({
+			name,
+			latitude,
+			longitude,
+			inView: seen[i]
+		})),
 		missed
 	};
 }

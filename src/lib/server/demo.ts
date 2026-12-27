@@ -22,8 +22,9 @@ const plan = (extra: object) => ({
 
 const DEMO_FEED = {
 	pilots: [
-		// PBN/ shows RNAV 1: the RNAV route, outright.
-		{ callsign: 'DEMO1', groundspeed: 0, flight_plan: plan({}) },
+		// PBN/ shows RNAV 1: the RNAV route, outright. What it filed goes by a fix far outside the
+		// area, so its map shows a route leaving the view.
+		{ callsign: 'DEMO1', groundspeed: 0, flight_plan: plan({ route: 'SMPXX SMPWW SMPYY' }) },
 		// G but no R, and the only route needs RNAV 1: given, marked as assumed.
 		{
 			callsign: 'DEMO3',

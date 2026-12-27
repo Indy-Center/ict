@@ -1,7 +1,7 @@
 import { dev } from '$app/environment';
 import { error, json } from '@sveltejs/kit';
 import { lineCrossing } from '$lib/routing/crossing';
-import { drawLegs, drawRoute, type RouteMapData } from '$lib/routing/path';
+import { drawLegs, mapRoute, type RouteMapData } from '$lib/routing/path';
 import { routeTokens } from '$lib/routing/route-text';
 import { navigation, routeData } from '$lib/server/routes-api';
 import type { RequestHandler } from './$types';
@@ -39,7 +39,7 @@ export const GET: RequestHandler = async ({ url, fetch, platform }) => {
 		);
 	const body: RouteMapData = {
 		available: index.named.size > 0,
-		routes: texts.map((text) => drawRoute(text, from, to, index)),
+		routes: texts.map((text) => mapRoute(text, from, to, index)),
 		lines
 	};
 	// A member's page: never kept by a shared cache.
