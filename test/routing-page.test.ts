@@ -103,7 +103,7 @@ describe('route page', () => {
 		expect(terms('TST1')).toEqual(['Filed', 'Flight', 'Navigation']);
 	});
 
-	it('marks a route that needs RNAV 1 the plan only lets us assume, and asks nothing', () => {
+	it('gives a route that needs RNAV 1 the plan only lets us assume, unmarked on the line, and asks nothing', () => {
 		const assumed = { id: 'R', source: 'adar', text: 'SMPRA SMPRR1', label: null, assumed: true };
 		const other = { ...flagged, callsign: 'TST8' };
 		show({
@@ -112,9 +112,9 @@ describe('route page', () => {
 		});
 		const line = (callsign: string) =>
 			within(screen.getByText(callsign).closest('details')!.querySelector('summary')!);
-		expect(line('TST9').getByText('RNAV 1 assumed')).toBeInTheDocument();
+		// The open row's Navigation says it's assumed; the line doesn't.
+		expect(line('TST9').queryByText('RNAV 1 assumed')).not.toBeInTheDocument();
 		expect(screen.getByText('Amend route to SMPRA SMPRR1')).toBeInTheDocument();
-		// Not on a route that doesn't need it, whatever the plan shows.
 		expect(line('TST8').queryByText('RNAV 1 assumed')).not.toBeInTheDocument();
 		expect(screen.queryByRole('button', { name: /Pilot confirms/ })).not.toBeInTheDocument();
 		expect(screen.queryByText(/if the pilot confirms|if RNAV 1/)).not.toBeInTheDocument();
@@ -475,7 +475,8 @@ describe('route page', () => {
 			expect(within(row('TST1')).getByText('ADAR T')).toBeInTheDocument();
 			expect(row('TST1')).not.toHaveTextContent('As filed');
 			expect(within(row('TST2')).getByText('CDR SMPINDO1')).toBeInTheDocument();
-			expect(within(row('TST3')).getByText('No adapted route')).toBeInTheDocument();
+			// One nothing applies to has no chip or badge.
+			expect(row('TST3')).not.toHaveTextContent('No adapted route');
 			expect(within(panel()).queryByText('TST9')).not.toBeInTheDocument();
 		});
 
@@ -550,18 +551,13 @@ describe('route page', () => {
 				expect(within(row('TST2')).queryByRole('button', { name: /Copy/ })).toBeNull();
 			});
 
-			it('says the same when nothing applies, whether or not the airport has ADRs', () => {
+			it('puts no badge on a flight nothing applies to, ADRs ruled out or not', () => {
 				const tried = fine('TST6', 'no-route', null, { adrTried: true });
-				show({ scope: all, flights: [], valid: [tried, noRoute] });
-				expect(within(row('TST6')).getByText('No adapted route')).toBeInTheDocument();
-				expect(within(row('TST3')).getByText('No adapted route')).toBeInTheDocument();
-			});
-
-			it('says when every ADR that matched is ruled out', () => {
 				const out = fine('TST8', 'no-route', null, { adrTried: true, adrsRuledOut: true });
-				show({ scope: all, flights: [], valid: [out] });
-				expect(within(row('TST8')).getByText('ADR ruled out')).toBeInTheDocument();
-				expect(within(row('TST8')).queryByText('No adapted route')).not.toBeInTheDocument();
+				show({ scope: all, flights: [], valid: [tried, noRoute, out] });
+				for (const callsign of ['TST6', 'TST3', 'TST8']) {
+					expect(row(callsign)).not.toHaveTextContent(/No adapted route|ADR ruled out/);
+				}
 			});
 
 			it("names the ADR a flight filed, like any other route it's on", () => {

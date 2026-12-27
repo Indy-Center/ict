@@ -24,13 +24,13 @@
 	 * What the row says beside the route's chip. The chip names the route the flight is on; these
 	 * are the words that aren't a route. The only place a reason becomes words.
 	 */
-	function tags({ settlement: { reason, filed }, adrsRuledOut }: ValidRow): string[] {
+	function tags({ settlement: { reason, filed } }: ValidRow): string[] {
 		switch (reason) {
 			case 'as-filed':
-				return [];
-			// Everything was looked at (routes, CDRs, ADRs) and nothing applies.
+			// Nothing applies, or the plan rules out every ADR that matched: a row with no chip says
+			// so (the user, 2026-12-27).
 			case 'no-route':
-				return [adrsRuledOut ? 'ADR ruled out' : 'No adapted route'];
+				return [];
 			// Taken when filed and never given: a CDR, or a silent ADR (ict 0020).
 			case 'accepted':
 				return filed?.source === 'adr' ? ['Silent'] : [];

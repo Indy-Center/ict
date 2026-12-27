@@ -52,7 +52,7 @@
 		named?: SettledRoute | null;
 		/** The route to give: the only one the rows show, with its strip remark. */
 		amend?: SettledRoute | null;
-		/** Words about the flight that aren't a route, each a badge: "No adapted route". */
+		/** Words about the flight that aren't a route, each a badge: "Kept as filed". */
 		tags?: string[];
 		/** What the closed row says after its chips. */
 		line?: string;
@@ -113,8 +113,6 @@
 	const navigationAssumed = $derived(
 		flight.navBasis.departure === 'unsure' || flight.navBasis.arrival === 'unsure'
 	);
-	/** The route on the line needs RNAV 1 the plan only lets us assume. */
-	const routeAssumed = $derived((amend ?? named)?.assumed === true);
 </script>
 
 <!-- A route's text, opening the whole route in SkyVector (the user, 2026-12-26). -->
@@ -131,7 +129,7 @@
 	</Link>
 {/snippet}
 
-<li class="flex items-start gap-2 px-4">
+<li class="flex items-center gap-2 px-4">
 	<Disclosure class="min-w-0 flex-1" bind:open>
 		{#snippet summary()}
 			<!--
@@ -147,11 +145,10 @@
 					<Badge variant={STATUS[status].variant} size="sm">{STATUS[status].text}</Badge>
 				{/if}
 				{#if chip}<Chip>{SOURCE[chip.source]} {chip.label ?? chip.id}</Chip>{/if}
-				{#if routeAssumed}<Badge variant="gray" size="sm" pill>RNAV 1 assumed</Badge>{/if}
 				{#each tags as tag (tag)}
 					<Badge variant="gray" size="sm" pill>{tag}</Badge>
 				{/each}
-				{#if line}<span class="min-w-0 truncate text-sm">{line}</span>{/if}
+				{#if line && !open}<span class="min-w-0 truncate text-sm">{line}</span>{/if}
 			</span>
 		{/snippet}
 
