@@ -23,7 +23,7 @@
 		/** The airports turned off. */
 		hidden?: string[];
 		onhidden?: (codes: string[]) => void;
-		/** Whether airports staffed below show too; left out when nothing is below the member. */
+		/** Whether airports staffed below show too; left out when it isn't theirs to choose. */
 		below?: boolean;
 		onbelow?: (on: boolean) => void;
 	} = $props();

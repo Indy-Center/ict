@@ -36,9 +36,12 @@
 	const scope = $derived(data.watch?.scope);
 	/** The airports to pick from, for a position that's no cab, TRACON or center. */
 	const pickable = $derived(scope?.kind === 'pick' ? scope.airports : undefined);
-	/** A TRACON or center, which has levels below it. */
-	const hasBelow = $derived(
-		scope?.kind === 'all' || (scope?.kind === 'session' && scope.level === 'tracon')
+	/** An instructor always sees the positions below them, whatever their saved setting. */
+	const instructor = $derived(!!scope && 'instructor' in scope && scope.instructor);
+	/** A TRACON or center, which has levels below it, and the choice whether to see them. */
+	const choosesBelow = $derived(
+		!instructor &&
+			(scope?.kind === 'all' || (scope?.kind === 'session' && scope.level === 'tracon'))
 	);
 
 	/** The airports the member turned off. */
@@ -48,7 +51,9 @@
 	/** The airports whose flights aren't listed. */
 	const hidden = $derived.by(() => {
 		if (scope?.kind === 'pick') return turnedOff;
-		if (scope?.kind === 'session' || scope?.kind === 'all') return showBelow ? [] : scope.staffed;
+		if (scope?.kind === 'session' || scope?.kind === 'all') {
+			return showBelow || instructor ? [] : scope.staffed;
+		}
 		return [];
 	});
 	/** The controller's choices about flights, kept for the browser session. */
@@ -214,7 +219,7 @@
 					turnedOff = codes;
 					saveHidden(codes);
 				}}
-				below={hasBelow ? showBelow : undefined}
+				below={choosesBelow ? showBelow : undefined}
 				onbelow={(on) => {
 					markAllSeen();
 					showBelow = on;

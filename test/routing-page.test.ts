@@ -327,6 +327,25 @@ describe('route page', () => {
 		).toEqual(['KIND', 'KMQJ']);
 	});
 
+	it('names the sweatbox the member is on, whatever their position, and not the live network', () => {
+		for (const position of [
+			session(['KIND']),
+			session(['KIND'], ['KIND']),
+			{ kind: 'all', staffed: [] },
+			{ kind: 'pick', airports: ['KIND'] }
+		]) {
+			for (const [universe, name] of [
+				['sweatbox1', 'Sweatbox 1'],
+				['sweatbox2', 'Sweatbox 2'],
+				['live', null]
+			]) {
+				const page = show({ scope: { ...position, universe }, flights: [] });
+				expect(screen.queryByText(/sweatbox/i)?.textContent?.trim() ?? null).toBe(name);
+				page.unmount();
+			}
+		}
+	});
+
 	it('says so when every airport is staffed below, with no empty list of chips', () => {
 		show({ scope: session(['KIND'], ['KIND']), flights: [flagged] });
 		expect(screen.queryByText('TST9')).not.toBeInTheDocument();
@@ -419,6 +438,27 @@ describe('route page', () => {
 				expect(setting() !== null).toBe(offered);
 				page.unmount();
 			}
+		});
+
+		it('always lists them for an instructor, with no switch, leaving the saved setting', async () => {
+			for (const saved of [null, 'off']) {
+				if (saved) localStorage.setItem('ict:route:below', saved);
+				for (const position of [
+					{ kind: 'all', staffed: ['KIND'] },
+					session(['KIND', 'KMQJ'], ['KIND'])
+				]) {
+					const page = show({ scope: { ...position, instructor: true }, flights: [flagged] });
+					await tick();
+					expect(screen.getByText('TST9')).toBeInTheDocument();
+					expect(setting()).not.toBeInTheDocument();
+					expect(localStorage.getItem('ict:route:below')).toBe(saved);
+					page.unmount();
+				}
+			}
+			// The same member, no longer instructing.
+			show({ scope: { kind: 'all', staffed: ['KIND'], instructor: false }, flights: [flagged] });
+			expect(screen.queryByText('TST9')).not.toBeInTheDocument();
+			expect(setting()).not.toBeChecked();
 		});
 
 		it('chimes when a position below signs off, not when the member turns it on', async () => {
