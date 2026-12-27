@@ -3,7 +3,7 @@ import { error, json } from '@sveltejs/kit';
 import { lineCrossing } from '$lib/routing/crossing';
 import { drawLegs, mapRoute, namesToLookUp, type RouteMapData } from '$lib/routing/path';
 import { routeTokens } from '$lib/routing/route-text';
-import { lookUpFixes, navigation, routeData } from '$lib/server/routes-api';
+import { lookUpFixes, mapNavigation, routeData } from '$lib/server/routes-api';
 import type { RequestHandler } from './$types';
 
 const AIRPORT = /^[A-Z0-9]{3,4}$/;
@@ -22,7 +22,7 @@ export const GET: RequestHandler = async ({ url, fetch, platform }) => {
 	// The dev demo page draws its invented flights against the sample data, as its list does.
 	const demo = dev && url.searchParams.has('demo');
 	const env = demo ? undefined : platform?.env;
-	const [index, data] = await Promise.all([navigation(fetch, env), routeData(fetch, env)]);
+	const [index, data] = await Promise.all([mapNavigation(fetch, env), routeData(fetch, env)]);
 	const routes = texts.map((text) => routeTokens(text, from, to));
 	const names = routes.flatMap((tokens) => namesToLookUp(tokens, index));
 	await lookUpFixes(fetch, env, index, names);

@@ -12,6 +12,7 @@ import {
 	controlling,
 	readRouting,
 	settleDepartures,
+	settleWithFarFixes,
 	TAXI_SPEED,
 	type Routing,
 	type ValidFlight,
@@ -46,7 +47,7 @@ export async function recordDepartures(
 	const [feed, routing] = await Promise.all([readFeedNow(fetcher), readRouting(fetcher, env)]);
 	const airports = routing.coverage.all;
 	const leftover = await leftoverPrefiles(env.DB, feed.values(), airports, now);
-	const settled = settleDepartures(feed.values(), airports, routing, now, leftover);
+	const settled = await settleWithFarFixes(feed.values(), airports, routing, now, leftover);
 	const listed = new Map([...settled.flights, ...settled.valid].map((f) => [f.callsign, f]));
 
 	const db = database(env.DB);
