@@ -1670,6 +1670,53 @@ describe('watch', () => {
 					]);
 				});
 
+				const passing = {
+					...more,
+					airways: {
+						airways: [
+							{ id: 'SMPV1', fixes: ['SMPAB', 'SMPAA', 'SMPNO'].map(ref) },
+							{ id: 'SMPV2', fixes: ['SMPAB', 'SMPFA'].map(ref) }
+						]
+					},
+					'departure-procedures': {
+						procedures: [
+							{
+								id: 'SMPDP2',
+								rnav: true,
+								airports: [],
+								commonRoute: ['SMPAA', 'SMPNO'].map(ref),
+								transitions: []
+							}
+						]
+					}
+				};
+				it.each([
+					['a name nobody holds', 'SMPAA SMPZZ SMPAR1'],
+					["an airway that can't be joined", 'SMPAA SMPV2 SMPAR1'],
+					['an airway left at a fix nobody holds', 'SMPAB SMPV1 SMPNO SMPAR1'],
+					['a departure procedure whose last fix nobody holds', 'SMPDP2 SMPAR1'],
+					['a procedure drawn at the fix it is named for', 'SMPAA1 SMPAR1']
+				])('asks for the whole of the transition drawn after %s', async (_, text) => {
+					const { asked, fetcher } = cms(answering(all, passing));
+					const map = await mapper(fetcher);
+					const [drawn] = names(await map(text));
+					// The transition starts at SMPAA, the last point placed before the arrival.
+					expect(drawn.slice(drawn.indexOf('SMPAA'))).toEqual(
+						text.startsWith('SMPAB')
+							? ['SMPAA', 'SMPGA', 'SMPGB', 'KSMD']
+							: ['SMPAA', 'SMPGA', 'SMPGB', 'SMPAB', 'KSMD']
+					);
+					expect(lookups(asked)).toHaveLength(1);
+					expect(lookups(asked)[0]).not.toContain('SMPGC');
+				});
+
+				it('asks for no transition from before the last point that is held', async () => {
+					const { asked, fetcher } = cms(answering(all, more));
+					const map = await mapper(fetcher);
+					await map('SMPAA SMPAB SMPAR1');
+					expect(lookups(asked)).toEqual([['SMPAA', 'SMPAB', 'SMPGB']]);
+				});
+
 				it("asks for no stand-in when a fix of the procedure's name is held", async () => {
 					const { asked, fetcher } = cms(answering(all, more));
 					const map = await mapper(fetcher);
@@ -1682,18 +1729,44 @@ describe('watch', () => {
 					['has no list', () => Response.json({})]
 				])('holds and draws the rest when only the arrivals read %s', async (_, failure) => {
 					const log = logged();
+					const rest = {
+						...more,
+						airways: { airways: [{ id: 'SMPV3', fixes: ['SMPAA', 'SMPGA', 'SMPAB'].map(ref) }] },
+						'departure-procedures': {
+							procedures: [
+								{
+									id: 'SMPDP3',
+									rnav: true,
+									airports: [],
+									commonRoute: [ref('SMPGC')],
+									transitions: []
+								}
+							]
+						}
+					};
 					const { fetcher } = cms((name) =>
-						name === 'arrival-procedures' ? failure() : answering(all, more)(name)
+						name === 'arrival-procedures' ? failure() : answering(all, rest)(name)
 					);
 					const { navigation } = await fresh();
 					const index = await navigation(fetcher, env);
-					expect([index.exact.size, index.airports.size, index.arrivals.size]).toEqual([2, 2, 0]);
+					expect([...index.named.keys()]).toEqual(['SMPAA', 'SMPAB']);
+					expect([...index.airports.keys()]).toEqual(['KSMC', 'KSMD']);
+					expect([...index.airways.keys()]).toEqual(['SMPV3']);
+					expect([...index.procedures.keys()]).toEqual(['SMPDP3']);
+					expect(index.arrivals.size).toBe(0);
 					expect(log()).toContain('Arrival procedures unavailable');
 
 					const map = await mapper(fetcher);
-					const { available, routes } = await map('SMPAA SMPAR1');
+					const { available, routes } = await map('SMPDP3 SMPAA SMPV3 SMPAB SMPAR1');
 					expect(available).toBe(true);
-					expect(routes[0].points.map(({ name }) => name)).toEqual(['KSMC', 'SMPAA', 'KSMD']);
+					expect(routes[0].points.map(({ name }) => name)).toEqual([
+						'KSMC',
+						'SMPGC',
+						'SMPAA',
+						'SMPGA',
+						'SMPAB',
+						'KSMD'
+					]);
 					expect(routes[0].missed).toEqual(['SMPAR1']);
 				});
 

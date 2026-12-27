@@ -190,20 +190,50 @@ export function namesToLookUp(tokens: string[], index: NavIndex): string[] {
 		if (!procedure && airway) return lacking(airwayBetween(airway, tokens[i - 1], tokens[i + 1]));
 		const arrival = index.arrivals.get(token);
 		if (!procedure && !arrival) return [token, ...(index.named.has(token) ? [] : standIn(token))];
-		const passed = procedure
-			? procedureFixes(procedure, tokens[i + 1])
-			: arrivalFixes(arrival!, tokens[i - 1], pointBefore(tokens, i, index));
-		return [...lacking(passed), ...(passed.some(isHeld) ? [] : standIn(token))];
+		// Which transition an arrival is drawn by can depend on what this very lookup finds.
+		const ways = procedure
+			? [procedureFixes(procedure, tokens[i + 1])]
+			: pointsBefore(tokens, i, index).map((name) => arrivalFixes(arrival!, tokens[i - 1], name));
+		const held = ways.every((passed) => passed.some(isHeld));
+		return [...lacking(ways.flat()), ...(held ? [] : standIn(token))];
 	});
 	return [...new Set(names)];
 }
 
-/** The point a route is at before this token, by its text: a departure procedure's last fix. */
-function pointBefore(tokens: string[], at: number, index: NavIndex): string | undefined {
-	const before = tokens[at - 1];
-	const procedure = index.procedures.get(before);
-	if (!procedure) return before;
-	return procedureFixes(procedure, tokens[at]).at(-1)?.fix ?? namedFor(before);
+/**
+ * The points a route could be at before this token, by name, the latest first. What the index
+ * doesn't hold yet may not be placed, so they go back to the first that is sure to be; undefined
+ * comes last when none is.
+ */
+function pointsBefore(tokens: string[], at: number, index: NavIndex): (string | undefined)[] {
+	const found: string[] = [];
+	for (let i = at - 1; i >= 0; i--) {
+		const token = tokens[i];
+		const procedure = index.procedures.get(token);
+		const airway = index.airways.get(token);
+		const arrival = index.arrivals.get(token);
+		if (!procedure && (airway || arrival)) {
+			// An airway may not be joined, and an arrival's fixes may be drawn already: none is sure.
+			const passes = airway?.fixes ?? [
+				...arrival!.transitions.flatMap(({ fixes }) => fixes),
+				...arrival!.commonRoute
+			];
+			found.push(...passes.map(({ fix }) => fix));
+			if (airway) continue;
+		}
+		if (procedure) {
+			for (const ref of procedureFixes(procedure, tokens[i + 1]).reverse()) {
+				found.push(ref.fix);
+				if (index.exact.has(key(ref))) return found;
+			}
+		}
+		for (const name of [procedure ? undefined : token, namedFor(token)]) {
+			if (name === undefined) continue;
+			found.push(name);
+			if (!arrival && index.named.has(name)) return found;
+		}
+	}
+	return [...found, undefined];
 }
 
 /** Adds fixes to the index, but for those it holds already. */
