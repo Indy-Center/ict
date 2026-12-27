@@ -9,6 +9,8 @@ declare global {
 		}
 		interface Platform {
 			env: {
+				/** The shared record (ict 0015); `database()` in `$lib/server/db` reads it. */
+				DB: Cloudflare.Env['DB'];
 				IDENTITY?: IdentityBinding;
 				PUBLIC_IDENTITY_URL?: string;
 				/** `cms` reads routes from the CMS; unset serves invented samples. */

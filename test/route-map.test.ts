@@ -139,9 +139,14 @@ async function open(shown: object = flight, list: 'flights' | 'valid' = 'flights
 }
 
 const drawing = () => within(mapBox()).findByRole('img');
-/** The picker of the route to draw. */
+/**
+ * The picker of the route to draw. By way of `unknown`: the Workers runtime types add an `Element`
+ * of their own to the browser's, and the two disagree.
+ */
 const picker = () =>
-	within(mapBox()).getByRole('combobox', { name: 'Route to draw' }) as HTMLSelectElement;
+	within(mapBox()).getByRole('combobox', {
+		name: 'Route to draw'
+	}) as unknown as HTMLSelectElement;
 const options = () => [...picker().options];
 /** One of the flight's other routes in the picker, by its label. */
 const option = (name: string) =>
