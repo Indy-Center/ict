@@ -3,6 +3,7 @@ import { adrCandidates } from '../src/lib/routing/adr';
 import type { Candidate } from '../src/lib/routing/candidate';
 import { cdrCandidates } from '../src/lib/routing/cdr';
 import { toFlight, type VatsimFlightPlan } from '../src/lib/routing/flight';
+import { navIndex } from '../src/lib/routing/path';
 import { DEFAULT_NAV_CRITERIA } from '../src/lib/routing/pbn';
 import { routeTokens } from '../src/lib/routing/route-text';
 import { settle } from '../src/lib/routing/settle';
@@ -428,5 +429,112 @@ describe('settling a flight with ADRs', () => {
 			issue: 'reroute',
 			route: { id: 'TST02' }
 		});
+	});
+});
+
+describe('a transition fix the filed route passes without naming it', () => {
+	// An invented airway and procedure: only their order matters here, so every fix is at 0, 0.
+	const ref = (name: string) => ({ fix: name, region: 'X1' });
+	const nav = navIndex({
+		fixes: ['TSTA', 'TSTB', 'TSTC', 'TSTD', 'TSTE', 'TSTF', 'TSTG'].map((name) => ({
+			...ref(name),
+			kind: 'WAYPOINT',
+			latitude: 0,
+			longitude: 0,
+			inArea: true
+		})),
+		airports: [],
+		airways: [{ id: 'T99', fixes: ['TSTA', 'TSTB', 'TSTC', 'TSTD'].map(ref) }],
+		procedures: [
+			{
+				id: 'TSTP1',
+				rnav: false,
+				commonRoute: [ref('TSTE'), ref('TSTF')],
+				airports: [],
+				transitions: [{ id: 'TSTG', fixes: [ref('TSTF'), ref('TSTB'), ref('TSTG')] }]
+			},
+			// Vectored: the CMS holds it by name, with no fixes.
+			{ id: 'TSTV2', rnav: false, commonRoute: [], airports: [], transitions: [] }
+		]
+	});
+	/** The one candidate's answers for a filed route, with the navigation data; null with none. */
+	function found(record: Adr, route: string) {
+		const [made] = adrCandidates(flight(route), [record], classes, { nav });
+		return made ? { text: made.amendTo(path(route)), filed: made.filedBy(path(route)) } : null;
+	}
+	/** Gives `TSTX TSTB`, by the transition fix TSTB. */
+	const record = adr('TST01', { routeString: '..TSTX..TSTB..' });
+
+	it('finds a fix inside a filed airway, and gives the airway onward from it', () => {
+		expect(found(record, 'TSTA T99 TSTD TSTY')).toEqual({
+			text: 'TSTX TSTB T99 TSTD TSTY',
+			filed: false
+		});
+	});
+
+	it('finds it whichever way the airway is flown', () => {
+		expect(found(record, 'TSTD T99 TSTA TSTY')?.text).toBe('TSTX TSTB T99 TSTA TSTY');
+	});
+
+	it('is filed when the route reads as the ADR does up to the airway that passes the fix', () => {
+		const onAirway = adr('TST01', { routeString: '..TSTA.T99.TSTB..' });
+		expect(found(onAirway, 'TSTA T99 TSTD TSTY')).toEqual({
+			// Filed, so its text is the pilot's own: the fix isn't written in.
+			text: 'TSTA T99 TSTD TSTY',
+			filed: true
+		});
+		expect(found(onAirway, 'TSTX TSTA T99 TSTD TSTY')?.filed).toBe(false);
+	});
+
+	it('takes the earliest of its fixes along the route, named or not', () => {
+		const several = adr('TST01', {
+			routeString: '..TSTX..',
+			transitionFixes: [fix('TSTY', 'append'), fix('TSTC', 'append')]
+		});
+		expect(found(several, 'TSTA T99 TSTD TSTY')?.text).toBe('TSTX TSTC T99 TSTD TSTY');
+		expect(found(several, 'TSTY TSTA T99 TSTD')?.text).toBe('TSTX TSTY TSTA T99 TSTD');
+	});
+
+	it("doesn't look inside an airway it doesn't hold, or one the route doesn't join", () => {
+		expect(found(record, 'TSTA T88 TSTD TSTY')).toBeNull();
+		expect(found(record, 'TSTQ T99 TSTD TSTY')).toBeNull();
+		expect(found(record, 'TSTA T99 TSTQ TSTY')).toBeNull();
+		expect(found(record, 'TSTC T99 TSTD TSTY')).toBeNull();
+	});
+
+	it('still finds a named fix as it did, beside an airway', () => {
+		expect(found(record, 'TSTA T99 TSTB TSTY')).toEqual({ text: 'TSTX TSTB TSTY', filed: false });
+		expect(found(adr('TST01'), 'TSTA TSTB T99 TSTD')).toEqual({
+			text: 'TSTA TSTB T99 TSTD',
+			filed: true
+		});
+	});
+
+	it("finds a fix inside a filed departure procedure's common route or filed transition", () => {
+		// In the transition to TSTG, filed by name or joined with a dot.
+		expect(found(record, 'TSTP1 TSTG TSTY')).toEqual({ text: 'TSTX TSTB TSTG TSTY', filed: false });
+		expect(found(record, 'TSTP1.TSTG TSTY')?.text).toBe('TSTX TSTB TSTG TSTY');
+		// In the common route.
+		const common = adr('TST01', { routeString: '..TSTX..TSTE..', transitionFixes: [fix('TSTE')] });
+		expect(found(common, 'TSTP1 TSTY')?.text).toBe('TSTX TSTE TSTY');
+		// Not in a transition the pilot didn't file.
+		expect(found(record, 'TSTP1 TSTY')).toBeNull();
+	});
+
+	it('is filed on a procedure the ADR gives, when the fix is inside it', () => {
+		const implicit = adr('TST01', {
+			routeString: '.TSTP1.',
+			transitionFixes: [fix('TSTF', 'implicit')]
+		});
+		expect(found(implicit, 'TSTP1 TSTG TSTY')).toEqual({
+			text: 'TSTP1 TSTG TSTY',
+			filed: true
+		});
+	});
+
+	it('finds nothing inside a vectored procedure, or a filed arrival', () => {
+		expect(found(record, 'TSTV2 TSTY')).toBeNull();
+		// The CMS holds arrivals by name only.
+		expect(found(record, 'TSTY TSTS3')).toBeNull();
 	});
 });

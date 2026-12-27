@@ -9,6 +9,7 @@ import { adrCandidates } from './adr';
 import { routeCandidates } from './candidate';
 import { cdrCandidates } from './cdr';
 import { formatAltitude, type Flight } from './flight';
+import type { NavIndex } from './path';
 import type { NavCriteria } from './pbn';
 import { routeTokens } from './route-text';
 import { compareRanks, judgeCandidate, type SettledRoute } from './settle';
@@ -19,7 +20,14 @@ export type OtherRoute = SettledRoute & {
 	notes: string[];
 };
 
-type Known = { adars: Adar[]; cdrs: Cdr[]; adrs: Adr[]; classes: AircraftClass[] };
+type Known = {
+	adars: Adar[];
+	cdrs: Cdr[];
+	adrs: Adr[];
+	classes: AircraftClass[];
+	/** To find an ADR by a fix inside a filed airway or procedure, as the watch list does. */
+	nav?: NavIndex;
+};
 
 /**
  * Best first, as `settle` ranks them. Left out: a route the plan rules out (a conventional route
@@ -39,7 +47,7 @@ export function otherRoutes(
 	const candidates = [
 		...routeCandidates(flight, known.adars, known.classes, now, anyAltitude),
 		...cdrCandidates(flight, known.cdrs),
-		...adrCandidates(flight, known.adrs, known.classes, anyAltitude).filter(
+		...adrCandidates(flight, known.adrs, known.classes, { ...anyAltitude, nav: known.nav }).filter(
 			(candidate) => candidate.assignable
 		)
 	];

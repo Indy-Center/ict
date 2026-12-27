@@ -26,6 +26,12 @@ describe('the strip remark', () => {
 		expect(remark(flight('SMPAA SMPST4'), 'SMPX1 SMPBB SMPST4')).toBe('FRC/SMPST4');
 	});
 
+	it('names the fix the amended route joins an airway at, not the airway', () => {
+		expect(remark(flight('SMPAA J99 SMPZZ'), 'SMPX1 SMPBB J99 SMPZZ')).toBe('FRC/SMPBB');
+		// With no fix before the airway, there's nothing better to name.
+		expect(remark(flight('SMPAA J99 SMPZZ'), 'J99 SMPZZ')).toBe('FRC/J99');
+	});
+
 	it('reads the filed route as the rest of the app does', () => {
 		// The airports at the ends, DCT and a speed and level group aren't points.
 		expect(

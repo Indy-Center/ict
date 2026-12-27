@@ -457,8 +457,17 @@ describe('watch', () => {
 		crossingLines: [],
 		...extra
 	});
-	/** The watch from one position, against a CMS that serves these ADRs and no routes or CDRs. */
-	async function watchAdrs(adrs: Adr[], plans: object[], callsign: string, others: object[] = []) {
+	/**
+	 * The watch from one position, against a CMS that serves these ADRs and no routes or CDRs.
+	 * `nav` is what it answers for the navigation reads, by name; without it they answer no lists.
+	 */
+	async function watchAdrs(
+		adrs: Adr[],
+		plans: object[],
+		callsign: string,
+		others: object[] = [],
+		nav: Record<string, object> = {}
+	) {
 		const pilots = plans.map((extra, i) => ({
 			callsign: `TST${i + 1}`,
 			flight_plan: plan({ arrival: 'KMEM', ...extra }),
@@ -472,6 +481,8 @@ describe('watch', () => {
 			if (url.endsWith('/adrs')) return Response.json({ release: {}, adrs });
 			if (url.endsWith('/adars')) return Response.json({ adars: [] });
 			if (url.endsWith('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [] });
+			const read = url.split('/').pop() ?? '';
+			if (read in nav) return Response.json(nav[read]);
 			return Response.json(url.endsWith('/positions') ? positions : []);
 		}) as typeof fetch;
 		vi.resetModules();
@@ -479,6 +490,50 @@ describe('watch', () => {
 		const session = { activeSession: controller('1', callsign) } as never;
 		return fresh.watch(cms, CMS_ENV, session, now, 'adrs');
 	}
+
+	describe('a transition fix inside a filed airway', () => {
+		const ref = (fix: string) => ({ fix, region: 'X1' });
+		const nav = {
+			fixes: { fixes: [] },
+			airports: { airports: [] },
+			airways: { airways: [{ id: 'T99', fixes: ['SMPHX', 'SMPHB', 'SMPHZ'].map(ref) }] },
+			'departure-procedures': { procedures: [] }
+		};
+		// The second is for a higher altitude than the flight's, so it's only among the other routes.
+		const adrs = [
+			servedAdr('SMPADR30'),
+			servedAdr('SMPADR31', { routeString: '..SMPHC..SMPHB..', lowerAltitude: 30000 })
+		];
+		const plans = [{ route: 'SMPHX T99 SMPHZ SMPYY' }];
+
+		it('is found, for the route to give and for the other routes', async () => {
+			const { flights } = await watchAdrs(adrs, plans, 'IND_TMU', [], nav);
+			expect(flights[0]).toMatchObject({
+				adrTried: true,
+				settlement: {
+					issue: 'reroute',
+					route: { id: 'SMPADR30', text: 'SMPHA SMPHB T99 SMPHZ SMPYY' }
+				},
+				others: [{ id: 'SMPADR31', text: 'SMPHC SMPHB T99 SMPHZ SMPYY' }]
+			});
+		});
+
+		it("isn't found while the navigation reads fail or are empty: ADRs match as before", async () => {
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			const empty = {
+				fixes: { fixes: [] },
+				airports: { airports: [] },
+				airways: { airways: [] },
+				'departure-procedures': { procedures: [] }
+			};
+			for (const answers of [{}, empty]) {
+				const { flights, valid } = await watchAdrs(adrs, plans, 'IND_TMU', [], answers);
+				expect(flights).toEqual([]);
+				expect(valid[0]).toMatchObject({ adrTried: true, settlement: { reason: 'no-route' } });
+			}
+			vi.restoreAllMocks();
+		});
+	});
 
 	it('tells ADRs the plan rules out, every one, from none that matched', async () => {
 		const rnav = { navRequirements: [{ criteria: 'rnav-departure', priority: 1 }] };

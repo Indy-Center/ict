@@ -1,7 +1,8 @@
 /*
  * Where a route goes, for the route map (ict 0020): its text turned into points, from the CMS's
  * fixes, airways and departure procedures. Those cover Indy Center's area and a little past, so a
- * route is drawn as far as they go and the rest is named as not drawn.
+ * route is drawn as far as they go and the rest is named as not drawn. The same data says what
+ * a filed airway or procedure passes without naming it (`routeLegs`), for matching ADRs.
  */
 import { routeTokens } from './route-text';
 
@@ -88,6 +89,47 @@ export function navIndex(nav: NavData): NavIndex {
 	};
 }
 
+/**
+ * A departure procedure's fixes as a route flies them: its common route, then the transition the
+ * route names next, by its id or its last fix. The runway's own part is left out, since the plan
+ * doesn't say the runway. None for a vectored procedure.
+ */
+function procedureFixes(procedure: DepartureProcedure, next: string | undefined): FixRef[] {
+	const transition = procedure.transitions.find(
+		({ id, fixes }) => id === next || fixes.at(-1)?.fix === next
+	);
+	return [...procedure.commonRoute, ...(transition?.fixes ?? [])];
+}
+
+/**
+ * One part of a filed route, and the fixes it passes without naming them, in order:
+ * - an airway: its fixes between the points filed either side of it, either way round. None for
+ *   an airway the index doesn't hold, or whose entry or exit isn't on it.
+ * - a departure procedure the index holds: its fixes, but for the one filed after it.
+ * - anything else, a fix or an arrival: none.
+ */
+export type Leg = { token: string; kind: 'named' | 'airway' | 'procedure'; inside: string[] };
+
+/** The filed route's tokens, from `routeTokens()`, each with what it stands for. */
+export function routeLegs(tokens: string[], index: NavIndex): Leg[] {
+	return tokens.map((token, i) => {
+		const procedure = index.procedures.get(token);
+		if (procedure) {
+			const names = procedureFixes(procedure, tokens[i + 1]).map(({ fix }) => fix);
+			const inside = [...new Set(names)].filter((name) => name !== tokens[i + 1]);
+			return { token, kind: 'procedure', inside };
+		}
+		const airway = index.airways.get(token);
+		if (!airway) return { token, kind: 'named', inside: [] };
+		const names = airway.fixes.map(({ fix }) => fix);
+		const from = names.indexOf(tokens[i - 1] ?? '');
+		const to = names.indexOf(tokens[i + 1] ?? '');
+		if (from === -1 || to === -1) return { token, kind: 'airway', inside: [] };
+		const between = from < to ? names.slice(from + 1, to) : names.slice(to + 1, from).reverse();
+		return { token, kind: 'airway', inside: between };
+	});
+}
+
 /** Squared distance in degrees, east-west shortened for the latitude: only for comparing. */
 function apart(a: { latitude: number; longitude: number }, b: Point): number {
 	const east = (a.longitude - b.longitude) * Math.cos((a.latitude * Math.PI) / 180);
@@ -133,12 +175,7 @@ export function drawRoute(
 		const next = tokens[i + 1];
 		const procedure = index.procedures.get(token);
 		if (procedure) {
-			const transition = procedure.transitions.find(
-				({ id, fixes }) => id === next || fixes.at(-1)?.fix === next
-			);
-			for (const ref of [...procedure.commonRoute, ...(transition?.fixes ?? [])]) {
-				add(index.exact.get(key(ref)));
-			}
+			for (const ref of procedureFixes(procedure, next)) add(index.exact.get(key(ref)));
 			return;
 		}
 		const airway = index.airways.get(token);

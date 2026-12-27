@@ -15,7 +15,7 @@ import { toFlight } from '$lib/routing/flight';
 import { otherRoutes, type OtherRoute } from '$lib/routing/others';
 import { judge, type NavCriteria, type NavFlightPlan, type NavState } from '$lib/routing/pbn';
 import { settle, type Settlement } from '$lib/routing/settle';
-import { facilities, routeData, type CmsEnv, type RouteData } from './routes-api';
+import { facilities, navigation, routeData, type CmsEnv, type RouteData } from './routes-api';
 import { readFeed } from './vatsim';
 import { readControllers } from './vnas';
 
@@ -163,11 +163,14 @@ export async function watch(
 		const reason = outside ? 'outside' : 'ramp';
 		return { scope: { kind: 'unused', reason, callsign }, ...NOTHING };
 	}
-	const [feed, data, tree, online] = await Promise.all([
+	const [feed, data, tree, online, nav] = await Promise.all([
 		readFeed(fetcher, feedKey),
 		routeData(fetcher, env),
 		facilities(fetcher),
-		othersOnline(fetcher, self, now, feedKey)
+		othersOnline(fetcher, self, now, feedKey),
+		// For an ADR's transition fix inside a filed airway or procedure. Empty when it can't be
+		// read: ADRs then match only by a fix the route names.
+		navigation(fetcher, env)
 	]);
 	const coverage = buildCoverage(tree, [
 		...data.adars.map((adar) => adar.departures),
@@ -208,7 +211,7 @@ export async function watch(
 		const event = routes.some((candidate) => candidate.source === 'event');
 		// The last resort, only when no route fits: an ADR never competes with one (ict 0010).
 		const tryAdrs = routes.length === 0;
-		const adrs = tryAdrs ? adrCandidates(flight, data.adrs, data.classes) : [];
+		const adrs = tryAdrs ? adrCandidates(flight, data.adrs, data.classes, { nav }) : [];
 		const candidates = [...routes, ...(event ? [] : cdrCandidates(flight, data.cdrs)), ...adrs];
 		const settlement = settle(flight, candidates, data.navCriteria);
 		// What the row gives already: the routes to give, on a flight that needs one.
@@ -219,7 +222,7 @@ export async function watch(
 			...base,
 			aircraftType: flight.aircraftType,
 			altitude: flight.altitude,
-			others: otherRoutes(flight, data, data.navCriteria, now, shown),
+			others: otherRoutes(flight, { ...data, nav }, data.navCriteria, now, shown),
 			adrTried: tryAdrs && data.adrs.some((adr) => adr.airports.includes(departure))
 		};
 		if (settlement.kind === 'valid') {
