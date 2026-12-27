@@ -61,13 +61,20 @@ A flight is settled in three parts, in `src/lib/routing/`:
 
 Every minute, `src/lib/server/record.ts` records the departures `/routing` would list for all of Indy Center on the live network, prefiles included, whether or not anyone has the page open (ict 0015). They are settled by the same function as the page's (`settleDepartures` in `watch.ts`). Sweatbox flights aren't recorded.
 
+A **leftover prefile**, still in VATSIM's feed after the pilot has connected and logged off, whether or not they departed, is on neither list for anyone and makes no row (`src/lib/server/leftover.ts`). A prefile is one when a live row with the same callsign, departure, arrival and route (the row's first or last) was seen connected, and the feed's `last_updated` for the prefile is before that row's "last seen connected". The limits:
+
+- Only a prefile is ever held back: a connected pilot is always listed, one flying the same flight again included.
+- A prefile filed or changed after the flight was last seen connected is a new plan, and is listed.
+- Nothing is held back once that is more than 24 hours ago, when the feed doesn't say when the prefile was updated, or, on the page, when the database can't be read.
+- A pilot who files again without connecting and without changing anything stays held back until they connect.
+
 - **A flight** is a callsign, departure and arrival. It gets a row in `flights` when it is first listed: its plan, what the rules assigned before any controller's choice, and whether it needed a reroute. One first seen in the air gets none. A flight listed again after its row has closed gets a new one.
 - **The route assigned** is the one its chip on `/routing` names: the route to give on a reroute, otherwise the filed route. It is empty when no route fits, even if the pilot filed one the plan rules out.
 - **Written on change only:** a new filed route, plan or assignment updates the row. "Needed a reroute" stays set once it is. When it was last seen is brought up to date with any of those, and otherwise every five minutes.
 - **Departed:** connected at over 50 knots. The row closes with when, the route then, who covered the airport, and the result: `as-filed` for the route first filed, `amended` for the route assigned, compared as settling compares them, and `other` for anything else. A flight that filed the route it was assigned is `as-filed`.
 - **Who covered the airport** is the lowest level staffed for it, top-down: a cab there, else the TRACON whose airports include it, else a center, else `none`, with that controller's callsign. So a center with no cab or TRACON below it covers the airport. Someone holding several positions counts for each one's airports at that position's level or the one they signed on to, whichever is higher: a tower also holding its approach is a cab at its own airport and the TRACON at the approach's others, and a center holding a tower is a center there. Observers and inactive controllers don't count. It is `unknown` when vNAS can't say.
 - **Left:** gone from the feed for ten minutes without departing. The row closes with when it was last seen.
-- **A minute is skipped,** with nothing written and the failure logged, when the feed can't be read, or when the routes, aircraft classes or facilities can't be and no earlier copy is held.
+- **A minute is skipped,** with nothing written and the failure logged, when the feed or the database can't be read, or when the routes, aircraft classes or facilities can't be and no earlier copy is held.
 
 ### The audit's groups
 
@@ -111,6 +118,7 @@ The routing audit groups a flight by how it departed (`src/lib/server/audit.ts`)
   - `vatsim.ts`, `routes-api.ts`, `cache.ts`: the VATSIM feed and the CMS, with caching.
   - `vnas.ts`: the controllers online in each universe.
   - `watch.ts`: finds the member's universe and position, and builds the two lists.
+  - `leftover.ts`: which prefiles are left over from a flight already flown, from the shared record.
   - `audit.ts`: the routing audit's list, counts and CSV, from the shared record.
   - `auditor.ts`: who may open the audit.
   - `identity.ts`, `member.ts`: the session.

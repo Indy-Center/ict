@@ -17,6 +17,7 @@ import { otherRoutes, type OtherRoute } from '$lib/routing/others';
 import type { NavIndex } from '$lib/routing/path';
 import { judge, type NavCriteria, type NavFlightPlan, type NavState } from '$lib/routing/pbn';
 import { settle, type Settlement } from '$lib/routing/settle';
+import { leftoverPrefiles } from './leftover';
 import { facilities, navigation, routeData, type CmsEnv, type RouteData } from './routes-api';
 import { readFeed, type FeedFlight, type FeedIndex } from './vatsim';
 import { readControllers, type Universe } from './vnas';
@@ -211,17 +212,19 @@ export async function readRouting(
 /**
  * The IFR departures on the ground at these airports, each settled into one of the two lists, by
  * callsign. The only place flights are settled: whoever is asking, and whichever universe the
- * flights are from.
+ * flights are from. A prefile in `leftover` (`leftoverPrefiles`) is in neither.
  */
 export function settleDepartures(
 	entries: Iterable<FeedFlight>,
 	airports: Set<string>,
 	{ data, nav }: Routing,
-	now: Date
+	now: Date,
+	leftover: ReadonlySet<string>
 ): Pick<Watch, 'flights' | 'valid'> {
 	const flights: WatchedFlight[] = [];
 	const valid: ValidFlight[] = [];
 	for (const entry of entries) {
+		if (entry.groundspeed === null && leftover.has(entry.callsign)) continue;
 		const plan = entry.plan;
 		if (!plan || plan.flight_rules.toUpperCase() !== 'I') continue;
 		const departure = plan.departure.trim().toUpperCase();
@@ -274,13 +277,29 @@ export function settleDepartures(
 	return { flights: flights.sort(byCallsign), valid: valid.sort(byCallsign) };
 }
 
+/** `leftoverPrefiles` for the page: none when the record can't be read, so every prefile is listed. */
+async function leftoverOrNone(
+	d1: D1Database | undefined,
+	feed: FeedIndex,
+	airports: Set<string>,
+	now: Date
+): Promise<ReadonlySet<string>> {
+	if (!d1) return new Set();
+	try {
+		return await leftoverPrefiles(d1, feed.values(), airports, now);
+	} catch (error) {
+		console.error('Shared record unavailable: no prefile is held back', error);
+		return new Set();
+	}
+}
+
 /**
  * IFR departures on the ground at the member's airports: those that need a reroute or a CDR
  * coordinated, and those that need nothing. Throws when the feed or the routes can't be read.
  */
 export async function watch(
 	fetcher: typeof fetch,
-	env: CmsEnv | undefined,
+	env: (CmsEnv & { DB?: D1Database }) | undefined,
 	session: SessionContext | null,
 	now: Date,
 	feedKey?: string
@@ -308,10 +327,11 @@ export async function watch(
 	const below = staffedBelow(level, online, coverage);
 	const watched = level && covered ? covered : coverage.all;
 	const staffed = [...below].filter((airport) => watched.has(airport)).sort();
+	const leftover = await leftoverOrNone(env?.DB, feed, watched, now);
 
 	return {
 		scope: scopeOf(),
-		...settleDepartures(feed.values(), watched, routing, now),
+		...settleDepartures(feed.values(), watched, routing, now, leftover),
 		cdrFile: routing.data.cdrFile
 	};
 
