@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { getTableColumns } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { readAudit } from '$lib/server/audit';
 import { database } from '$lib/server/db';
@@ -318,7 +319,7 @@ describe('the CSV', () => {
 		const [header, ...lines] = (await response.text()).trimEnd().split('\r\n');
 		expect(lines).toHaveLength(1);
 		const names = header.split(',');
-		expect(names).toHaveLength(46);
+		expect(names).toEqual(Object.values(getTableColumns(flights)).map((column) => column.name));
 		const row = Object.fromEntries(lines[0].split(',').map((cell, i) => [names[i], cell]));
 		expect(row).toMatchObject({
 			universe: 'live',
