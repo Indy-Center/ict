@@ -139,12 +139,19 @@ async function open(shown: object = flight, list: 'flights' | 'valid' = 'flights
 }
 
 const drawing = () => within(mapBox()).findByRole('img');
-const chip = (name: string) => within(mapBox()).getByRole('button', { name });
-const pressed = () =>
-	within(mapBox())
-		.getAllByRole('button')
-		.filter((button) => button.getAttribute('aria-pressed') === 'true')
-		.map((button) => button.textContent?.trim());
+/** The picker of the route to draw. */
+const picker = () =>
+	within(mapBox()).getByRole('combobox', { name: 'Route to draw' }) as HTMLSelectElement;
+const options = () => [...picker().options];
+/** One of the flight's other routes in the picker, by its label. */
+const option = (name: string) =>
+	options().findLast((item) => item.value !== '' && item.text.trim() === name)!;
+/** The first option: what the map draws with nothing picked. */
+const standing = () => options()[0];
+const choose = (item: HTMLOptionElement) =>
+	fireEvent.change(picker(), { target: { value: item.value } });
+/** The other route picked, by its label; none when the first option is chosen. */
+const picked = () => (picker().value === '' ? [] : [picker().selectedOptions[0].text.trim()]);
 const key = () =>
 	within(mapBox())
 		.getAllByRole('listitem')
@@ -155,29 +162,33 @@ const drawn = (svg: HTMLElement) =>
 const spinner = () => within(mapBox()).queryByText('Loading the map');
 
 describe('route map', () => {
-	it('has no chips for a flight with no other routes', async () => {
+	it('has no picker for a flight with no other routes', async () => {
 		const { asked } = stubMap();
 		await open({ ...flight, others: [] });
 		await drawing();
-		expect(within(mapBox()).queryByRole('group')).not.toBeInTheDocument();
-		expect(within(mapBox()).queryAllByRole('button')).toEqual([]);
+		expect(within(mapBox()).queryByRole('combobox')).not.toBeInTheDocument();
 		expect(asked).toEqual([[FILED, GIVEN]]);
 	});
 
-	it('has one chip per other route, by its label, from the start and none picked', async () => {
+	it('lists the route to give, then each other route by its label, with none picked', async () => {
 		stubMap();
 		await open();
-		const chips = () =>
-			within(within(mapBox()).getByRole('group'))
-				.getAllByRole('button')
-				.map((button) => button.textContent?.trim());
-		const labels = ['ADAR LOW', 'CDR SMPCODE1', 'ADR SMPADRX · line DL950'];
-		// Before the first answer too, so the drawing arrives under them.
-		expect(chips()).toEqual(labels);
+		const labels = () => options().map((item) => item.text.trim());
+		const all = ['ADAR T', 'ADAR LOW', 'CDR SMPCODE1', 'ADR SMPADRX · line DL950'];
+		// Before the first answer too, so the drawing arrives under it.
+		expect(labels()).toEqual(all);
 		await drawing();
-		expect(chips()).toEqual(labels);
-		expect(pressed()).toEqual([]);
+		expect(labels()).toEqual(all);
+		expect(picked()).toEqual([]);
 		expect(key()).toEqual(['Filed', 'ADAR T']);
+	});
+
+	it('starts with "Filed only" for a flight with no route to give', async () => {
+		stubMap();
+		await open(valid, 'valid');
+		await drawing();
+		expect(standing().text.trim()).toBe('Filed only');
+		expect(picked()).toEqual([]);
 	});
 
 	it('draws the picked route in place of the route to give, and names it in the key', async () => {
@@ -186,13 +197,13 @@ describe('route map', () => {
 		const colorOf = (svg: HTMLElement) =>
 			svg.querySelectorAll('polyline')[1].getAttribute('stroke');
 		const given = colorOf(await drawing());
-		await fireEvent.click(chip('CDR SMPCODE1'));
+		await choose(option('CDR SMPCODE1'));
 		await waitFor(() => expect(key()).toEqual(['Filed', `CDR SMPCODE1 ${CODED}`]));
 		expect(asked).toEqual([
 			[FILED, GIVEN],
 			[FILED, CODED]
 		]);
-		expect(pressed()).toEqual(['CDR SMPCODE1']);
+		expect(picked()).toEqual(['CDR SMPCODE1']);
 		expect(drawn(await drawing())).toEqual(['SMPQA', 'SMPQB', 'SMPTA', 'SMPTB']);
 		expect(colorOf(await drawing())).toBe(given);
 		expect(within(mapBox()).getByRole('link', { name: CODED })).toHaveAttribute(
@@ -209,7 +220,7 @@ describe('route map', () => {
 		stubMap();
 		await open();
 		await drawing();
-		await fireEvent.click(chip('ADAR LOW'));
+		await choose(option('ADAR LOW'));
 		await waitFor(() => expect(key()).toEqual(['Filed', `ADAR LOW ${LOW}`]));
 		await vi.advanceTimersByTimeAsync(CHIME_DELAY_MS + 1000);
 		expect(chime).not.toHaveBeenCalled();
@@ -220,17 +231,17 @@ describe('route map', () => {
 		const same = { id: 'T', source: 'adar', label: null, text: GIVEN, notes: [] };
 		await open({ ...flight, others: [same, ...others] });
 		await drawing();
-		await fireEvent.click(chip('ADAR T'));
+		await choose(option('ADAR T'));
 		await waitFor(() => expect(key()).toEqual(['Filed', `ADAR T ${GIVEN}`]));
 		expect(within(mapBox()).getByRole('link', { name: GIVEN })).toBeInTheDocument();
 		expect(asked).toHaveLength(1);
 		// A pick that fails after it goes back to it.
 		answer.next = Promise.reject(new Error('offline'));
-		await fireEvent.click(chip('ADAR LOW'));
+		await choose(option('ADAR LOW'));
 		await within(mapBox()).findByText(FAILED);
-		expect(pressed()).toEqual(['ADAR T']);
+		expect(picked()).toEqual(['ADAR T']);
 		expect(key()).toEqual(['Filed', `ADAR T ${GIVEN}`]);
-		await fireEvent.click(chip('ADAR T'));
+		await choose(standing());
 		await waitFor(() => expect(key()).toEqual(['Filed', 'ADAR T']));
 		expect(within(mapBox()).queryByText(FAILED)).not.toBeInTheDocument();
 	});
@@ -247,28 +258,28 @@ describe('route map', () => {
 		expect(asked).toHaveLength(1);
 	});
 
-	it('goes back to the route to give when the chip is pressed again', async () => {
+	it('goes back to the route to give when the first option is chosen', async () => {
 		const { asked } = stubMap();
 		await open();
 		await drawing();
-		await fireEvent.click(chip('ADAR LOW'));
+		await choose(option('ADAR LOW'));
 		await waitFor(() => expect(key()).toEqual(['Filed', `ADAR LOW ${LOW}`]));
-		await fireEvent.click(chip('ADAR LOW'));
+		await choose(standing());
 		await waitFor(() => expect(key()).toEqual(['Filed', 'ADAR T']));
 		expect(asked.at(-1)).toEqual([FILED, GIVEN]);
-		expect(pressed()).toEqual([]);
+		expect(picked()).toEqual([]);
 	});
 
-	it('replaces the picked route when a second chip is pressed', async () => {
+	it('replaces the picked route when a second one is picked', async () => {
 		const { asked } = stubMap();
 		await open();
 		await drawing();
-		await fireEvent.click(chip('ADAR LOW'));
+		await choose(option('ADAR LOW'));
 		await waitFor(() => expect(key()).toEqual(['Filed', `ADAR LOW ${LOW}`]));
-		await fireEvent.click(chip('CDR SMPCODE1'));
+		await choose(option('CDR SMPCODE1'));
 		await waitFor(() => expect(key()).toEqual(['Filed', `CDR SMPCODE1 ${CODED}`]));
 		expect(asked.at(-1)).toEqual([FILED, CODED]);
-		expect(pressed()).toEqual(['CDR SMPCODE1']);
+		expect(picked()).toEqual(['CDR SMPCODE1']);
 	});
 
 	it('keeps the earlier drawing, and shows no spinner, while a picked route is read', async () => {
@@ -280,8 +291,8 @@ describe('route map', () => {
 
 		const late = Promise.withResolvers<Response>();
 		answer.next = late.promise;
-		await fireEvent.click(chip('ADAR LOW'));
-		expect(pressed()).toEqual(['ADAR LOW']);
+		await choose(option('ADAR LOW'));
+		expect(picked()).toEqual(['ADAR LOW']);
 		expect(await drawing()).toBe(before);
 		expect(drawn(before)).toEqual(['SMPQA', 'SMPQB', 'SMPRA', 'SMPRB']);
 		expect(key()).toEqual(['Filed', 'ADAR T']);
@@ -293,14 +304,14 @@ describe('route map', () => {
 		expect(await drawing()).toBe(before);
 	});
 
-	it('draws the last chip pressed, whichever read answers last', async () => {
+	it('draws the last route picked, whichever read answers last', async () => {
 		const { answer } = stubMap();
 		await open();
 		await drawing();
 		const slow = Promise.withResolvers<Response>();
 		answer.next = slow.promise;
-		await fireEvent.click(chip('ADAR LOW'));
-		await fireEvent.click(chip('CDR SMPCODE1'));
+		await choose(option('ADAR LOW'));
+		await choose(option('CDR SMPCODE1'));
 		await waitFor(() => expect(key()).toEqual(['Filed', `CDR SMPCODE1 ${CODED}`]));
 		slow.resolve(Response.json(mapOf([FILED, LOW])));
 		await new Promise((done) => setTimeout(done));
@@ -308,22 +319,22 @@ describe('route map', () => {
 		expect(drawn(await drawing())).toContain('SMPTA');
 	});
 
-	it('leaves the earlier drawing and no chip picked when the read fails', async () => {
+	it('leaves the earlier drawing and nothing picked when the read fails', async () => {
 		const { asked, answer } = stubMap();
 		await open();
 		const before = await drawing();
 		answer.next = Promise.resolve(new Response(null, { status: 500 }));
-		await fireEvent.click(chip('ADAR LOW'));
+		await choose(option('ADAR LOW'));
 		const words = await within(mapBox()).findByText("The map couldn't be loaded.");
 		expect(await drawing()).toBe(before);
 		expect(before.compareDocumentPosition(words)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 		expect(drawn(before)).toEqual(['SMPQA', 'SMPQB', 'SMPRA', 'SMPRB']);
 		expect(key()).toEqual(['Filed', 'ADAR T']);
-		expect(pressed()).toEqual([]);
+		expect(picked()).toEqual([]);
 		// What is drawn is not read again.
 		expect(asked).toHaveLength(2);
 
-		await fireEvent.click(chip('ADAR LOW'));
+		await choose(option('ADAR LOW'));
 		await waitFor(() => expect(key()).toEqual(['Filed', `ADAR LOW ${LOW}`]));
 		expect(within(mapBox()).queryByText("The map couldn't be loaded.")).not.toBeInTheDocument();
 	});
@@ -334,7 +345,7 @@ describe('route map', () => {
 		await open();
 		const late = Promise.withResolvers<Response>();
 		answer.next = late.promise;
-		await fireEvent.click(chip('ADAR LOW'));
+		await choose(option('ADAR LOW'));
 		late.reject(new Error('offline'));
 		await drawing();
 		expect(asked).toEqual([
@@ -343,25 +354,25 @@ describe('route map', () => {
 			[FILED, GIVEN]
 		]);
 		expect(key()).toEqual(['Filed', 'ADAR T']);
-		expect(pressed()).toEqual([]);
+		expect(picked()).toEqual([]);
 		expect(within(mapBox()).getByText(FAILED)).toBeInTheDocument();
 		// The next pick that works takes the words away.
-		await fireEvent.click(chip('ADAR LOW'));
+		await choose(option('ADAR LOW'));
 		await waitFor(() => expect(key()).toEqual(['Filed', `ADAR LOW ${LOW}`]));
 		expect(within(mapBox()).queryByText(FAILED)).not.toBeInTheDocument();
 	});
 
-	it('goes back to the chip whose route is still drawn when a second read fails', async () => {
+	it('goes back to the pick whose route is still drawn when a second read fails', async () => {
 		const { answer } = stubMap();
 		await open();
 		await drawing();
-		await fireEvent.click(chip('ADAR LOW'));
+		await choose(option('ADAR LOW'));
 		await waitFor(() => expect(key()).toEqual(['Filed', `ADAR LOW ${LOW}`]));
 		answer.next = Promise.reject(new Error('offline'));
-		await fireEvent.click(chip('CDR SMPCODE1'));
+		await choose(option('CDR SMPCODE1'));
 		await within(mapBox()).findByText("The map couldn't be loaded.");
 		expect(key()).toEqual(['Filed', `ADAR LOW ${LOW}`]);
-		expect(pressed()).toEqual(['ADAR LOW']);
+		expect(picked()).toEqual(['ADAR LOW']);
 	});
 
 	it('draws the picked route as the second line of a flight with no route to give', async () => {
@@ -369,7 +380,7 @@ describe('route map', () => {
 		await open(valid, 'valid');
 		expect((await drawing()).querySelectorAll('polyline')).toHaveLength(1);
 		expect(key()).toEqual(['Filed']);
-		await fireEvent.click(chip('ADAR LOW'));
+		await choose(option('ADAR LOW'));
 		await waitFor(() => expect(key()).toEqual(['Filed', `ADAR LOW ${LOW}`]));
 		expect((await drawing()).querySelectorAll('polyline')).toHaveLength(2);
 		expect(asked).toEqual([[FILED], [FILED, LOW]]);
@@ -383,7 +394,7 @@ describe('route map', () => {
 			within(mapBox()).getByRole('switch', { name: 'Show ADR crossing lines' })
 		);
 		expect((await drawing()).querySelector('[data-crossing="DL950"]')).toBeInTheDocument();
-		await fireEvent.click(chip('ADAR LOW'));
+		await choose(option('ADAR LOW'));
 		await waitFor(() => expect(key()).toEqual(['Filed', `ADAR LOW ${LOW}`]));
 		expect((await drawing()).querySelector('[data-crossing="DL950"]')).toBeInTheDocument();
 	});
@@ -395,12 +406,12 @@ describe('route map', () => {
 		stubMap();
 		await open();
 		await drawing();
-		await fireEvent.click(chip('ADAR LOW'));
+		await choose(option('ADAR LOW'));
 		await waitFor(() => expect(key()).toEqual(['Filed', `ADAR LOW ${LOW}`]));
 		await toggle(box(), false);
 		await toggle(box(), true);
 		await drawing();
-		expect(pressed()).toEqual([]);
+		expect(picked()).toEqual([]);
 		expect(key()).toEqual(['Filed', 'ADAR T']);
 	});
 
@@ -411,26 +422,26 @@ describe('route map', () => {
 		const lines = () =>
 			within(mapBox()).getByRole('switch', { name: 'Show ADR crossing lines' }) as HTMLInputElement;
 		await fireEvent.click(lines());
-		await fireEvent.click(chip('ADAR LOW'));
+		await choose(option('ADAR LOW'));
 		await waitFor(() => expect(key()).toEqual(['Filed', `ADAR LOW ${LOW}`]));
 		await toggle(rowOf(), false);
 		await toggle(rowOf(), true);
 		expect((await drawing()).querySelector('[data-crossing="DL950"]')).toBeInTheDocument();
 		expect(lines()).toBeChecked();
-		expect(pressed()).toEqual([]);
+		expect(picked()).toEqual([]);
 	});
 
 	it('forgets the pick when the row is closed and the map cannot be read again', async () => {
 		const { answer } = stubMap();
 		await open();
 		await drawing();
-		await fireEvent.click(chip('ADAR LOW'));
+		await choose(option('ADAR LOW'));
 		await waitFor(() => expect(key()).toEqual(['Filed', `ADAR LOW ${LOW}`]));
 		answer.next = Promise.reject(new Error('offline'));
 		await toggle(rowOf(), false);
 		await toggle(rowOf(), true);
 		await within(mapBox()).findByText(FAILED);
-		expect(pressed()).toEqual([]);
+		expect(picked()).toEqual([]);
 		expect(within(mapBox()).queryByRole('img')).not.toBeInTheDocument();
 	});
 
@@ -438,11 +449,11 @@ describe('route map', () => {
 		const { asked } = stubMap();
 		const { rerender } = await open();
 		await drawing();
-		await fireEvent.click(chip('ADAR LOW'));
+		await choose(option('ADAR LOW'));
 		await waitFor(() => expect(key()).toEqual(['Filed', `ADAR LOW ${LOW}`]));
 		await rerender(propsFor(structuredClone(flight), 'flights'));
 		await tick();
-		expect(pressed()).toEqual(['ADAR LOW']);
+		expect(picked()).toEqual(['ADAR LOW']);
 		expect(asked).toHaveLength(2);
 	});
 
@@ -493,7 +504,7 @@ describe('route map', () => {
 		await open();
 		await drawing();
 		answer.next = answerWith(near, [point('SMPNC', 36, -86), point('SMPFB', 10, -40, false)]);
-		await fireEvent.click(chip('ADAR LOW'));
+		await choose(option('ADAR LOW'));
 		await waitFor(() => expect(key()).toEqual(['Filed', `ADAR LOW ${LOW}`]));
 		const svg = await drawing();
 		const [filed, pick] = linesOf(svg);
@@ -534,7 +545,7 @@ describe('route map', () => {
 		await within(mapBox()).findByText('None of these routes is in the navigation data.');
 		const box = () => mapBox().querySelector('svg[viewBox="0 0 640 400"]');
 		expect(box()).toBeInTheDocument();
-		await fireEvent.click(chip('ADAR LOW'));
+		await choose(option('ADAR LOW'));
 		await drawing();
 		expect(box()).toBeInTheDocument();
 	});
@@ -627,7 +638,7 @@ describe('route map', () => {
 		// The muted colour.
 		expect(swatches()[2].color).toBe('var(--color-muted-foreground)');
 		expect(filed.lines).toEqual([{ points: 2, dashed: false }]);
-		await fireEvent.click(chip('ADAR LOW'));
+		await choose(option('ADAR LOW'));
 		await waitFor(() => expect(key()).toEqual(['Filed', `ADAR LOW ${LOW}`]));
 	});
 
@@ -636,7 +647,7 @@ describe('route map', () => {
 		await open();
 		const given = routesOf(await drawing())[1];
 		answer.next = answerWith(near, [...near, unheld('SMPNC', 40, -85)]);
-		await fireEvent.click(chip('ADAR LOW'));
+		await choose(option('ADAR LOW'));
 		await waitFor(() => expect(key()).toEqual(['Filed', `ADAR LOW ${LOW}`, NOT_HELD]));
 		expect(routesOf(await drawing())[1]).toEqual({
 			title: 'ADAR LOW',
@@ -707,7 +718,7 @@ describe('route map', () => {
 		await open();
 		await drawing();
 		expect(key()).toEqual(['Filed', 'ADAR T Not drawn: SMPZY, SMPZZ.']);
-		await fireEvent.click(chip('ADAR LOW'));
+		await choose(option('ADAR LOW'));
 		await waitFor(() => expect(key()).toEqual(['Filed', `ADAR LOW ${LOW}`]));
 	});
 

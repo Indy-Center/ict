@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { EmptyState, FilterChip, Spinner, Switch } from '@indy-center/centerline-svelte';
+	import { EmptyState, Field, Select, Spinner, Switch } from '@indy-center/centerline-svelte';
 	import { untrack, type Snippet } from 'svelte';
 	import type { MapPoint, RouteMapData } from '$lib/routing/path';
 
@@ -63,7 +63,7 @@
 
 	let showLines = $state(false);
 
-	/** The text of the route whose chip is pressed. */
+	/** The text of the other route picked to draw. */
 	let picked = $state<string | null>(null);
 	const pick = $derived(others.find(({ text }) => text === picked) ?? null);
 
@@ -97,7 +97,7 @@
 	/** The address gone back to after a pick failed: reading it doesn't take the error words away. */
 	let fallback: string | null = null;
 
-	/** Presses a chip, or takes it back with null. */
+	/** Picks another route to draw, or goes back to the first option with null. */
 	function choose(text: string | null) {
 		picked = text;
 		// What is drawn already is what was asked for, so no read will clear an earlier failure.
@@ -111,7 +111,7 @@
 			const retreat = url !== null && url === fallback;
 			fallback = null;
 			if (url === null) shown = null;
-			// Pressed back before the next one was read, or after it failed: it's still drawn.
+			// Picked back before the next one was read, or after it failed: it's still drawn.
 			if (url === null || url === shown?.address) return;
 			let latest = true;
 			const current = () => latest && url === address;
@@ -127,7 +127,7 @@
 					if (!current()) return;
 					reading = false;
 					failed = true;
-					// The chips say what is drawn, and that hasn't changed.
+					// The picker says what is drawn, and that hasn't changed.
 					picked = shown?.pick?.text ?? null;
 					if (address !== url) fallback = address;
 				}
@@ -219,19 +219,26 @@
 	</svg>
 {/snippet}
 
-<!-- Here before the map is, so it arrives under them. Off until pressed, as nothing is picked. -->
+<!--
+	Here before the map is, so it arrives under it. A Select, not FilterChips, whose off state is
+	struck through and read as ruled out (the user, 2026-12-27).
+-->
 {#if others.length > 0}
-	<div role="group" aria-label="Draw another route" class="flex flex-wrap gap-2">
-		{#each others as other (other.text)}
-			<FilterChip
-				bind:pressed={
-					() => pick?.text === other.text, (pressed) => choose(pressed ? other.text : null)
-				}
+	<Field label="Route to draw">
+		{#snippet children(control)}
+			<Select
+				{...control}
+				class="sm:w-auto"
+				bind:value={() => pick?.text ?? '', (text) => choose(text === '' ? null : text)}
 			>
-				{other.label}
-			</FilterChip>
-		{/each}
-	</div>
+				<!-- What the map draws with nothing picked: the route to give, or the filed one alone. -->
+				<option value="">{given?.label ?? 'Filed only'}</option>
+				{#each others as other (other.text)}
+					<option value={other.text}>{other.label}</option>
+				{/each}
+			</Select>
+		{/snippet}
+	</Field>
 {/if}
 {#if shown}
 	{@const { map } = shown}
