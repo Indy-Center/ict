@@ -56,6 +56,7 @@ A flight is settled in three parts, in `src/lib/routing/`:
 
 | Binding               | Type    | Purpose                                                                                                                                                                                                                                                 |
 | --------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DB`                  | D1      | The shared record of flights: `ict-db`, or `ict-next-db` on `ict-next`.                                                                                                                                                                                 |
 | `IDENTITY`            | Service | The `identity` Worker (`IdentityRpc`): the signed-in member's session, including the positions they're controlling.                                                                                                                                     |
 | `PUBLIC_IDENTITY_URL` | Var     | Identity's address, for the sign-in and sign-out links. Set in `wrangler.jsonc`.                                                                                                                                                                        |
 | `ROUTES_SOURCE`       | Var     | `cms` (set in `wrangler.jsonc`) reads routes from the CMS. Unset, `/routing` serves invented sample routes and says so.                                                                                                                                 |
@@ -83,13 +84,34 @@ A flight is settled in three parts, in `src/lib/routing/`:
   - `identity.ts`, `member.ts`: the session.
   - `sample-routes.ts`: invented routes, CDRs, ADRs and navigation data for when `ROUTES_SOURCE` isn't `cms`.
   - `demo.ts`: the dev-only demo flights.
+  - `db/`: the shared record's database: its schema (Drizzle) and `database()`, which opens it. The migrations are in `drizzle/migrations/`.
+  - `scheduled.ts`: `runScheduled()` and the list of jobs it runs every minute. A job that throws is logged and the rest still run. There is one, the clean-up: at 07:00 UTC each day it deletes live flights first seen more than 12 months ago, and logs how many.
+- `src/worker.ts`: the Worker's entry: SvelteKit's `fetch`, and `scheduled` for the cron trigger.
 - `test/`: Vitest tests.
 
 ## Local development
 
 ```bash
 npm install
-npm run dev     # http://localhost:5173
+npm run db:migrate:local   # make the local database, or bring it up to date
+npm run dev                # http://localhost:5173
+```
+
+The local database is a SQLite file in `.wrangler/state/v3/d1`. To reset it, delete that folder and migrate again. Never use `wrangler d1 delete`: it deletes the real database.
+
+After changing `src/lib/server/db/schema.ts`, `npm run db:generate -- --name <name>` writes the migration. Read its SQL and commit it.
+
+`npm run dev` doesn't run the scheduled jobs. To run them against the local database, build, then start Wrangler:
+
+```bash
+npm run build && npx wrangler dev --test-scheduled --port 8787
+curl "http://localhost:8787/__scheduled?cron=*+*+*+*+*"   # this minute's jobs
+```
+
+To run them as if at another minute, such as 07:00 UTC for the clean-up, give the time in milliseconds:
+
+```bash
+curl "http://localhost:8787/cdn-cgi/handler/scheduled?cron=*+*+*+*+*&time=$(date -ud '07:00' +%s)000"
 ```
 
 `/routing` reads the CMS (`ROUTES_SOURCE` is `cms` in `wrangler.jsonc`), which needs the token. Put it in a `.dev.vars` file beside `wrangler.jsonc`, which git ignores:
@@ -115,9 +137,14 @@ npm test
 
 ## Deployment
 
-Pushing to `main` runs `.github/workflows/build-and-deploy.yml`, which needs a `CLOUDFLARE_WORKERS_API_KEY` repository secret with `Workers Scripts:Edit` permission. It runs `ci.yml` first and deploys only if every check passes. Manual deploy:
+Pushing to `main` runs `.github/workflows/build-and-deploy.yml`, which needs a `CLOUDFLARE_WORKERS_API_KEY` repository secret with `Workers Scripts:Edit` and `D1:Edit` permissions. It runs `ci.yml` first and goes on only if every check passes: it applies the new migrations to `ict-db`, then deploys. Pushing to `next` runs `deploy-next.yml`, which does the same for `ict-next` and its own database, `ict-next-db`.
+
+The old code runs against the new schema until the deploy finishes, so write migrations it survives: add columns and tables, and remove them in a later deploy once nothing reads them.
+
+Manual deploy:
 
 ```bash
+npx wrangler d1 migrations apply ict-db --remote
 npm run build && npx wrangler deploy
 ```
 

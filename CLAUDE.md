@@ -75,4 +75,9 @@ Check the live docs before making tech or design decisions; don't rely on memory
 
 ## Commands
 
-_To be filled in: build, run, test, lint._
+- `npm run dev`: run the app at `http://localhost:5173`. It doesn't run the scheduled jobs; README's Local development says how to.
+- `npm run format:check`, `npm run check`, `npm run build`, `npm test`: the four checks CI runs. `npm run format` fixes the first; `npm test -- test/<file>.test.ts` runs one file.
+- `npm run preview`: serve the build.
+- `npm run db:generate -- --name <name>`: write a migration after changing `src/lib/server/db/schema.ts`. Read its SQL and commit it.
+- `npm run db:migrate:local`: apply the migrations to the local database. To reset it, delete `.wrangler/state/v3/d1` and run this again; never `wrangler d1 delete`, which deletes the real one.
+- `npm run cf-typegen`: regenerate `src/worker-configuration.d.ts` after changing a binding in `wrangler.jsonc`.
