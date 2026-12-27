@@ -358,6 +358,18 @@ describe('how it ended', () => {
 			expect(await coverage({ online: [center] })).toEqual(['center', 'IND_81_CTR']);
 		});
 
+		it("is center for another airport's tower that also holds a center position", async () => {
+			const at = (positionId: string, facilityId: string, defaultCallsign: string) => ({
+				positionId,
+				facilityId,
+				defaultCallsign,
+				isActive: true
+			});
+			const positions = [at('p1', 'SDF', 'SDF_TWR'), at('p2', 'ZID', 'IND_81_CTR')];
+			const online = [controller('SDF_TWR', { positions })];
+			expect(await coverage({ online })).toEqual(['center', 'SDF_TWR']);
+		});
+
 		it('is none with nobody online', async () => {
 			expect(await coverage({ online: [] })).toEqual(['none', null]);
 		});

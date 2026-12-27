@@ -118,6 +118,37 @@ describe('coverage', () => {
 			expect(covers('KBBB', on('AAA_81_CTR', 'BBB_TWR'))).toEqual(['center', 'AAA_81_CTR']);
 		});
 
+		it('is a tower that also holds its approach: the cab at its own airport, the TRACON at the rest', () => {
+			const tower = on('BBB_TWR', 'AAA_APP');
+			expect(covers('KBBB', tower)).toEqual(['cab', 'BBB_TWR']);
+			expect(covers('KAAA', tower)).toEqual(['tracon', 'BBB_TWR']);
+			expect(covers('X01', tower)).toEqual(['tracon', 'BBB_TWR']);
+			expect(covers('KCCC', tower)).toBeNull();
+			expect(covers('KAAA', tower, on('AAA_GND'))).toEqual(['cab', 'AAA_GND']);
+		});
+
+		it('is a tower that also holds a center position: the cab at its own airport, center elsewhere', () => {
+			const tower = on('BBB_TWR', 'AAA_81_CTR');
+			expect(covers('KBBB', tower)).toEqual(['cab', 'BBB_TWR']);
+			expect(covers('KAAA', tower)).toEqual(['center', 'BBB_TWR']);
+			expect(covers('KCCC', tower)).toEqual(['center', 'BBB_TWR']);
+			expect(covers('KAAA', tower, approach)).toEqual(['tracon', 'AAA_APP']);
+		});
+
+		it('is an approach that also holds a center position: the TRACON at its airports, center elsewhere', () => {
+			const holding = on('AAA_APP', 'AAA_81_CTR');
+			expect(covers('KBBB', holding)).toEqual(['tracon', 'AAA_APP']);
+			expect(covers('KCCC', holding)).toEqual(['center', 'AAA_APP']);
+		});
+
+		it('is an approach that also holds a tower, as the TRACON', () => {
+			expect(covers('KBBB', on('AAA_APP', 'BBB_TWR'))).toEqual(['tracon', 'AAA_APP']);
+		});
+
+		it("isn't a tower at the airport of a ramp it also holds", () => {
+			expect(covers('KCCC', on('BBB_TWR', 'CCC_RMP'))).toBeNull();
+		});
+
 		it('is nobody with only a ramp, traffic management or another airport staffed', () => {
 			expect(covers('KBBB')).toBeNull();
 			expect(covers('KBBB', on('BBB_RMP'), on('AAA_TMU'), on('CCC_TWR'))).toBeNull();
