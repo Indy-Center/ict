@@ -11,6 +11,8 @@ export type SettledRoute = {
 	label: string | null;
 	/** The plan doesn't show the RNAV 1 the route needs, or rule it out: it's assumed. */
 	assumed?: true;
+	/** An ADR that matched by a crossing line; one without it matched by a transition fix. */
+	byLine?: true;
 };
 
 /** What to do about one flight: nothing, and why; or an issue, with the route to give. */
@@ -60,7 +62,8 @@ export function settle(
 		source: candidate.source,
 		text: candidate.amendTo(path),
 		label: candidate.label,
-		...(state === 'unsure' ? { assumed: true } : {})
+		...(state === 'unsure' ? { assumed: true } : {}),
+		...(candidate.byLine ? { byLine: true } : {})
 	});
 	const describe = (from: Judged | undefined) => (from ? toRoute(from) : null);
 

@@ -146,3 +146,37 @@ export function staffedBelow(
 	}
 	return airports;
 }
+
+/**
+ * Who covers an airport, top-down (ict 0015): the lowest level staffed there, so a center does
+ * when nobody below is on. Null when nobody does. Of two at one level, the first by callsign.
+ *
+ * Each position counts for its own airports, at its own level or the one its controller signed on
+ * to, whichever is higher: a tower that also holds the approach is the TRACON at the approach's
+ * other airports, and a center that holds a tower is still center there. A position at no level,
+ * such as a ramp, covers nothing.
+ *
+ * `staffedBelow` asks another question: which airports a level leaves to the ones under it.
+ */
+export function coveredBy(
+	airport: string,
+	online: Staffing[],
+	coverage: Coverage
+): { level: Level; primary: WorkedPosition } | null {
+	const covering = online.flatMap(({ level: signedOn, primary, positions }) => {
+		if (!signedOn) return [];
+		return positions.flatMap((position) => {
+			const own = levelOf(position);
+			if (!own || !(coveredAirports([position], coverage)?.has(airport) ?? true)) return [];
+			return [{ level: higher(own, signedOn), primary }];
+		});
+	});
+	covering.sort(
+		(a, b) =>
+			LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level) ||
+			(a.primary.callsign < b.primary.callsign ? -1 : 1)
+	);
+	return covering[0] ?? null;
+}
+
+const higher = (a: Level, b: Level) => (LEVELS.indexOf(a) > LEVELS.indexOf(b) ? a : b);

@@ -782,6 +782,23 @@ describe('a crossing line the filed route crosses', () => {
 		expect(byLine[0].rank).toEqual(byFix[0].rank);
 	});
 
+	it('says on the settled route that it matched by a line, given or silent, and not by a fix', () => {
+		const settled = (made: Adr, route: string) => {
+			const filed = flight(route);
+			const candidates = adrCandidates(filed, [made], classes, { nav });
+			return settle(filed, candidates, DEFAULT_NAV_CRITERIA);
+		};
+		const lined = record([line('DL1')]);
+		expect(settled(lined, DIRECT).route).toMatchObject({ id: 'TST01', byLine: true });
+		expect(settled(lined, 'TSTA TSTL TSTY').route).not.toHaveProperty('byLine');
+
+		const quiet = silent('TST00', '..TSTL..', {
+			transitionFixes: [fix('TSTL')],
+			crossingLines: [line('DL1')]
+		});
+		expect(settled(quiet, DIRECT).filed).toMatchObject({ id: 'TST00', byLine: true });
+	});
+
 	it('treats a silent record matched by a line as any silent one: accepted, never given', () => {
 		const quiet = silent('TST00', '..TSTL010020..TSTL..', {
 			transitionFixes: [fix('TSTL')],

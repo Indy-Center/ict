@@ -6,6 +6,7 @@ import {
 	isRamp,
 	levelOf,
 	staffedBelow,
+	type Coverage,
 	type Staffing
 } from '$lib/routing/coverage';
 import { adrCandidates } from '$lib/routing/adr';
@@ -13,14 +14,15 @@ import { routeCandidates } from '$lib/routing/candidate';
 import { cdrCandidates } from '$lib/routing/cdr';
 import { toFlight } from '$lib/routing/flight';
 import { otherRoutes, type OtherRoute } from '$lib/routing/others';
+import type { NavIndex } from '$lib/routing/path';
 import { judge, type NavCriteria, type NavFlightPlan, type NavState } from '$lib/routing/pbn';
 import { settle, type Settlement } from '$lib/routing/settle';
 import { facilities, navigation, routeData, type CmsEnv, type RouteData } from './routes-api';
-import { readFeed, type FeedIndex } from './vatsim';
+import { readFeed, type FeedFlight, type FeedIndex } from './vatsim';
 import { readControllers, type Universe } from './vnas';
 
 /** Faster than this on the ground means the flight is moving: it's past clearance. */
-const TAXI_SPEED = 50;
+export const TAXI_SPEED = 50;
 
 /** What the page shows about any flight, whichever list it's in. */
 type ListedFlight = {
@@ -135,6 +137,14 @@ async function findMember(
 	return null;
 }
 
+/** Who of these is controlling in Indy Center. An observer isn't, nor is anyone inactive. */
+export function controlling(online: OnlineController[]): Staffing[] {
+	return online
+		.filter((c) => c.artccId === ARTCC && c.isActive && !c.isObserver)
+		.map(staffing)
+		.filter((s) => s !== null);
+}
+
 /**
  * Everyone else controlling in Indy Center, in the member's universe. Nobody when vNAS can't say: a
  * flight listed for two controllers is better than one listed for neither.
@@ -148,11 +158,9 @@ async function othersOnline(
 ): Promise<Staffing[]> {
 	try {
 		const online = await readControllers(fetcher, universe, now, feedKey);
-		return online
-			.filter((c) => c.artccId === ARTCC && c.isActive && !c.isObserver)
-			.filter((c) => String(c.vatsimData.cid) !== String(self.vatsimData.cid))
-			.map(staffing)
-			.filter((s) => s !== null);
+		return controlling(
+			online.filter((c) => String(c.vatsimData.cid) !== String(self.vatsimData.cid))
+		);
 	} catch (error) {
 		console.error('vNAS controllers unavailable', error);
 		return [];
@@ -171,55 +179,53 @@ function navBasis(plan: NavFlightPlan, criteria: NavCriteria[]): NavBasis {
 	};
 }
 
-/**
- * IFR departures on the ground at the member's airports: those that need a reroute or a CDR
- * coordinated, and those that need nothing. Throws when the feed or the routes can't be read.
- */
-export async function watch(
+/** What flights are settled from. */
+export type Routing = {
+	data: RouteData;
+	/**
+	 * For an ADR's transition fix inside a filed airway or procedure. Empty when it can't be read:
+	 * ADRs then match only by a fix the route names.
+	 */
+	nav: NavIndex;
+	/** Indy Center's departure airports, and which approach each goes to. */
+	coverage: Coverage;
+};
+
+/** Reads it all. Throws when the routes, the classes or the facilities can't be read. */
+export async function readRouting(
 	fetcher: typeof fetch,
-	env: CmsEnv | undefined,
-	session: SessionContext | null,
-	now: Date,
-	feedKey?: string
-): Promise<Watch> {
-	const member = await findMember(fetcher, session, now, feedKey);
-	const worked = staffing(member?.self);
-	if (!member || !worked) return { scope: { kind: 'offline' }, ...NOTHING };
-	const { universe, self } = member;
-	const seat: Seat = { universe, instructor: self.role === 'Instructor' };
-	const outside = self.artccId !== ARTCC;
-	if (outside || isRamp(worked.primary)) {
-		const { callsign } = worked.primary;
-		const reason = outside ? 'outside' : 'ramp';
-		return { scope: { kind: 'unused', reason, callsign }, ...NOTHING };
-	}
-	const [feed, data, tree, online, nav] = await Promise.all([
-		// VATSIM's flights are the live network's: a sweatbox has none of them.
-		universe === 'live' ? readFeed(fetcher, feedKey) : (new Map() as FeedIndex),
+	env: CmsEnv | undefined
+): Promise<Routing> {
+	const [data, tree, nav] = await Promise.all([
 		routeData(fetcher, env),
 		facilities(fetcher),
-		othersOnline(fetcher, universe, self, now, feedKey),
-		// For an ADR's transition fix inside a filed airway or procedure. Empty when it can't be
-		// read: ADRs then match only by a fix the route names.
 		navigation(fetcher, env)
 	]);
 	const coverage = buildCoverage(tree, [
 		...data.adars.map((adar) => adar.departures),
 		...data.adrs.map((adr) => adr.airports)
 	]);
-	const { level, positions } = worked;
-	const covered = coveredAirports(positions, coverage);
-	const below = staffedBelow(level, online, coverage);
-	const watched = level && covered ? covered : coverage.all;
-	const staffed = [...below].filter((airport) => watched.has(airport)).sort();
+	return { data, nav, coverage };
+}
 
+/**
+ * The IFR departures on the ground at these airports, each settled into one of the two lists, by
+ * callsign. The only place flights are settled: whoever is asking, and whichever universe the
+ * flights are from.
+ */
+export function settleDepartures(
+	entries: Iterable<FeedFlight>,
+	airports: Set<string>,
+	{ data, nav }: Routing,
+	now: Date
+): Pick<Watch, 'flights' | 'valid'> {
 	const flights: WatchedFlight[] = [];
 	const valid: ValidFlight[] = [];
-	for (const entry of feed.values()) {
+	for (const entry of entries) {
 		const plan = entry.plan;
 		if (!plan || plan.flight_rules.toUpperCase() !== 'I') continue;
 		const departure = plan.departure.trim().toUpperCase();
-		if (!watched.has(departure)) continue;
+		if (!airports.has(departure)) continue;
 		if (entry.groundspeed !== null && entry.groundspeed > TAXI_SPEED) continue;
 
 		const base = {
@@ -265,11 +271,48 @@ export async function watch(
 
 	const byCallsign = (a: ListedFlight, b: ListedFlight) =>
 		a.callsign < b.callsign ? -1 : a.callsign > b.callsign ? 1 : 0;
+	return { flights: flights.sort(byCallsign), valid: valid.sort(byCallsign) };
+}
+
+/**
+ * IFR departures on the ground at the member's airports: those that need a reroute or a CDR
+ * coordinated, and those that need nothing. Throws when the feed or the routes can't be read.
+ */
+export async function watch(
+	fetcher: typeof fetch,
+	env: CmsEnv | undefined,
+	session: SessionContext | null,
+	now: Date,
+	feedKey?: string
+): Promise<Watch> {
+	const member = await findMember(fetcher, session, now, feedKey);
+	const worked = staffing(member?.self);
+	if (!member || !worked) return { scope: { kind: 'offline' }, ...NOTHING };
+	const { universe, self } = member;
+	const seat: Seat = { universe, instructor: self.role === 'Instructor' };
+	const outside = self.artccId !== ARTCC;
+	if (outside || isRamp(worked.primary)) {
+		const { callsign } = worked.primary;
+		const reason = outside ? 'outside' : 'ramp';
+		return { scope: { kind: 'unused', reason, callsign }, ...NOTHING };
+	}
+	const [feed, routing, online] = await Promise.all([
+		// VATSIM's flights are the live network's: a sweatbox has none of them.
+		universe === 'live' ? readFeed(fetcher, feedKey) : (new Map() as FeedIndex),
+		readRouting(fetcher, env),
+		othersOnline(fetcher, universe, self, now, feedKey)
+	]);
+	const { coverage } = routing;
+	const { level, positions } = worked;
+	const covered = coveredAirports(positions, coverage);
+	const below = staffedBelow(level, online, coverage);
+	const watched = level && covered ? covered : coverage.all;
+	const staffed = [...below].filter((airport) => watched.has(airport)).sort();
+
 	return {
 		scope: scopeOf(),
-		flights: flights.sort(byCallsign),
-		valid: valid.sort(byCallsign),
-		cdrFile: data.cdrFile
+		...settleDepartures(feed.values(), watched, routing, now),
+		cdrFile: routing.data.cdrFile
 	};
 
 	function scopeOf(): Watch['scope'] {

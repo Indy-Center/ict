@@ -20,11 +20,21 @@ const callsigns = async (env: App.Platform['env']) =>
 const log = vi.spyOn(console, 'log');
 const error = vi.spyOn(console, 'error');
 
+/** VATSIM's feed as the job that records departures reads it: nobody flying, unless a test says. */
+let prefiles: object[];
+
 beforeEach(() => {
 	log.mockImplementation(() => {});
 	error.mockImplementation(() => {});
+	prefiles = [];
+	const answer = async (url: string) =>
+		Response.json(url.includes('data.vatsim.net') ? { pilots: [], prefiles } : []);
+	vi.stubGlobal('fetch', vi.fn(answer));
 });
-afterEach(() => vi.resetAllMocks());
+afterEach(() => {
+	vi.unstubAllGlobals();
+	vi.resetAllMocks();
+});
 
 describe('the clean-up', () => {
 	it('deletes live flights first seen more than 12 months ago, and logs how many', async () => {
@@ -88,6 +98,27 @@ describe('the scheduled jobs', () => {
 		run: async () => {
 			throw new Error(message);
 		}
+	});
+
+	it('record the departures at any minute', async () => {
+		const flight_plan = {
+			flight_rules: 'I',
+			aircraft: 'B738/M-SDGIRW/LB1',
+			aircraft_faa: 'B738/L',
+			aircraft_short: 'B738',
+			departure: 'KIND',
+			arrival: 'KORD',
+			altitude: '24000',
+			route: 'SMPXX SMPYY',
+			remarks: 'PBN/D1 /V/'
+		};
+		prefiles = [{ callsign: 'SMP1', flight_plan }];
+		const env = environment();
+
+		await runScheduled(env, new Date('2026-12-27T14:23:00Z'));
+
+		expect(await callsigns(env)).toEqual(['SMP1']);
+		expect(error).not.toHaveBeenCalled();
 	});
 
 	it('logs a job that throws, and still runs the next', async () => {

@@ -1,0 +1,1 @@
+ALTER TABLE `flights` ADD `missing_since_at` integer;
