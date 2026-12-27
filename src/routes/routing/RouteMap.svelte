@@ -1,35 +1,59 @@
 <script lang="ts">
-	import { EmptyState, Spinner, Switch } from '@indy-center/centerline-svelte';
+	import { EmptyState, FilterChip, Spinner, Switch } from '@indy-center/centerline-svelte';
+	import { untrack, type Snippet } from 'svelte';
 	import type { RouteMapData } from '$lib/routing/path';
+
+	type Route = { label: string; text: string };
 
 	/*
 	 * The routes of one flight, drawn (ict 0020): ICT's own SVG, with no base map and no outline
 	 * (the user, 2026-12-26), so only fixes, routes and ADR crossing lines. Neither Centerline nor
 	 * the tech docs covers maps. Drawn as far as the CMS's navigation data goes; the row's routes
 	 * link to SkyVector for the rest.
+	 *
+	 * One of the flight's other routes can be picked, to see it in place of the route to give. The
+	 * pick is this map's alone: nothing outside it changes, and it goes when the map does. Nothing
+	 * above the key moves on a pick: the drawing stays until the next one is read.
 	 */
 	let {
 		departure,
 		arrival,
-		routes
+		filed,
+		given,
+		others = [],
+		routeLink
 	}: {
 		departure: string;
 		arrival: string;
-		/** The first is the filed route; any after it are routes to give. */
-		routes: { label: string; text: string }[];
+		filed: Route;
+		/** The route to give, or a silent ADR's; null when there is none. */
+		given: Route | null;
+		/** The other routes the controller could give, no two with the same text. */
+		others?: Route[];
+		/** A route's text as the row shows it: a link to the whole of it in SkyVector. */
+		routeLink: Snippet<[string]>;
 	} = $props();
 
 	const WIDTH = 640;
 	const HEIGHT = 400;
 	const EDGE = 36;
+	/** The drawing's box, the same whether or not anything is in it. */
+	const FRAME = 'border-border bg-background w-full rounded-md border';
 	/** A route's colour, by its place: the filed one is quiet, the one to give stands out. */
 	const COLORS = ['var(--color-muted-foreground)', 'var(--color-primary)', 'var(--color-info)'];
 	const colorOf = (place: number) => COLORS[Math.min(place, COLORS.length - 1)];
 
 	let showLines = $state(false);
 
-	const drawable = $derived(routes.filter(({ text }) => text.trim() !== ''));
+	/** The text of the route whose chip is pressed. */
+	let picked = $state<string | null>(null);
+	const pick = $derived(others.find(({ text }) => text === picked) ?? null);
+
+	const drawable = $derived(
+		[filed, pick ?? given].filter((route) => route !== null && route.text.trim() !== '') as Route[]
+	);
 	const address = $derived.by(() => {
+		if (drawable.length === 0) return null;
 		const query = new URLSearchParams({ from: departure, to: arrival });
 		for (const { text } of drawable) query.append('route', text);
 		// The dev demo page has no session: its address says so, and so must this one.
@@ -42,7 +66,42 @@
 		if (!response.ok) throw new Error(`The map answered ${response.status}`);
 		return response.json();
 	}
-	const loading = $derived(drawable.length > 0 ? read(address) : null);
+
+	/** The last map read, with what it was asked for: what the drawing and the key show. */
+	let shown = $state.raw<{
+		address: string;
+		routes: Route[];
+		pick: Route | null;
+		map: RouteMapData;
+	} | null>(null);
+	let failed = $state(false);
+
+	// Read when the address changes, and only then: the page's refresh gives new objects each time.
+	$effect(() => {
+		const url = address;
+		return untrack(() => {
+			if (url === null) shown = null;
+			// Pressed back before the next one was read, or after it failed: it's still drawn.
+			if (url === null || url === shown?.address) return;
+			const asked = { address: url, routes: drawable, pick };
+			let current = true;
+			failed = false;
+			read(url).then(
+				(map) => {
+					if (current) shown = { ...asked, map };
+				},
+				() => {
+					if (!current) return;
+					failed = true;
+					// The chips say what is drawn, and that hasn't changed.
+					picked = shown?.pick?.text ?? null;
+				}
+			);
+			return () => {
+				current = false;
+			};
+		});
+	});
 
 	type Position = { latitude: number; longitude: number };
 
@@ -71,109 +130,134 @@
 		points.map(({ x, y }) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
 </script>
 
-{#if !loading}
-	<EmptyState size="inline">No route to draw.</EmptyState>
-{:else}
-	{#await loading}
-		<Spinner label="Loading the map" />
-	{:then map}
-		{@const lines = showLines ? map.lines : []}
-		{@const all = [
-			...map.routes.flatMap(({ points }) => points),
-			...lines.flatMap(({ points }) => points)
-		]}
-		{#if !map.available}
-			<EmptyState size="inline">
-				The CMS has no navigation data yet, so nothing is drawn.
-			</EmptyState>
-		{:else if all.length === 0}
-			<EmptyState size="inline">None of these routes is in the navigation data.</EmptyState>
-		{:else}
-			{@const place = projection(all)}
-			{@const names = [
-				...new Map(
-					map.routes.flatMap(({ points }) => points).map((point) => [point.name, point])
-				).values()
-			]}
-			<svg
-				viewBox="0 0 {WIDTH} {HEIGHT}"
-				class="border-border bg-background w-full rounded-md border"
-				role="img"
-				aria-label="Map of {drawable
-					.map(({ label }) => label)
-					.join(' and ')}, {departure} to {arrival}"
+<!-- Here before the map is, so it arrives under them. Off until pressed, as nothing is picked. -->
+{#if others.length > 0}
+	<div role="group" aria-label="Draw another route" class="flex flex-wrap gap-2">
+		{#each others as other (other.text)}
+			<FilterChip
+				bind:pressed={
+					() => pick?.text === other.text, (pressed) => (picked = pressed ? other.text : null)
+				}
 			>
-				{#each lines as line (line.adr + line.id)}
-					<polyline
-						points={path(line.points.map(place))}
+				{other.label}
+			</FilterChip>
+		{/each}
+	</div>
+{/if}
+{#if shown}
+	{@const { map } = shown}
+	{@const lines = showLines ? map.lines : []}
+	{@const all = [
+		...map.routes.flatMap(({ points }) => points),
+		...lines.flatMap(({ points }) => points)
+	]}
+	{#if !map.available}
+		<EmptyState size="inline">The CMS has no navigation data yet, so nothing is drawn.</EmptyState>
+	{:else if all.length === 0}
+		{#if others.length > 0}
+			<!-- The drawing's box, empty: a route picked next may fill it, and the key stays put. -->
+			<div class="relative">
+				<svg viewBox="0 0 {WIDTH} {HEIGHT}" class={FRAME} aria-hidden="true"></svg>
+				<EmptyState size="inline" class="absolute inset-0 grid place-items-center p-4">
+					None of these routes is in the navigation data.
+				</EmptyState>
+			</div>
+		{:else}
+			<EmptyState size="inline">None of these routes is in the navigation data.</EmptyState>
+		{/if}
+	{:else}
+		{@const place = projection(all)}
+		{@const names = [
+			...new Map(
+				map.routes.flatMap(({ points }) => points).map((point) => [point.name, point])
+			).values()
+		]}
+		<svg
+			viewBox="0 0 {WIDTH} {HEIGHT}"
+			class={FRAME}
+			role="img"
+			aria-label="Map of {shown.routes
+				.map(({ label }) => label)
+				.join(' and ')}, {departure} to {arrival}"
+		>
+			{#each lines as line (line.adr + line.id)}
+				<polyline
+					points={path(line.points.map(place))}
+					fill="none"
+					stroke="var(--color-warning)"
+					stroke-width="1.5"
+					stroke-dasharray="2 4"
+				/>
+			{/each}
+			{#each map.routes as route, i (i)}
+				<polyline
+					points={path(route.points.map(place))}
+					fill="none"
+					stroke={colorOf(i)}
+					stroke-width={i === 0 ? 2 : 3}
+					stroke-dasharray={i === 0 ? '6 5' : undefined}
+					stroke-linejoin="round"
+					stroke-linecap="round"
+				/>
+			{/each}
+			{#each lines as line (line.adr + line.id)}
+				{#if line.crossing}
+					{@const { x, y } = place(line.crossing)}
+					<circle
+						cx={x}
+						cy={y}
+						r="6"
 						fill="none"
 						stroke="var(--color-warning)"
-						stroke-width="1.5"
-						stroke-dasharray="2 4"
-					/>
-				{/each}
-				{#each map.routes as route, i (i)}
-					<polyline
-						points={path(route.points.map(place))}
-						fill="none"
-						stroke={colorOf(i)}
-						stroke-width={i === 0 ? 2 : 3}
-						stroke-dasharray={i === 0 ? '6 5' : undefined}
-						stroke-linejoin="round"
-						stroke-linecap="round"
-					/>
-				{/each}
-				{#each lines as line (line.adr + line.id)}
-					{#if line.crossing}
-						{@const { x, y } = place(line.crossing)}
-						<circle
-							cx={x}
-							cy={y}
-							r="6"
-							fill="none"
-							stroke="var(--color-warning)"
-							stroke-width="2"
-							data-crossing={line.id}
-						>
-							<title>The filed route crosses line {line.id} of ADR {line.adr}</title>
-						</circle>
-					{/if}
-				{/each}
-				{#each names as point (point.name)}
-					{@const { x, y } = place(point)}
-					<circle cx={x} cy={y} r="3" fill="var(--color-foreground)" />
-					<text x={x + 6} y={y - 6} font-size="11" fill="var(--color-foreground)" class="font-mono">
-						{point.name}
-					</text>
-				{/each}
-			</svg>
-		{/if}
-		<ul class="space-y-1 text-sm">
-			{#each drawable as route, i (i)}
-				{@const missed = map.routes[i]?.missed ?? []}
-				<li class="flex flex-wrap items-center gap-x-2">
-					<svg viewBox="0 0 24 8" class="h-2 w-6 shrink-0" aria-hidden="true">
-						<line
-							x1="0"
-							y1="4"
-							x2="24"
-							y2="4"
-							stroke={colorOf(i)}
-							stroke-width="3"
-							stroke-dasharray={i === 0 ? '6 5' : undefined}
-						/>
-					</svg>
-					<span>{route.label}</span>
-					{#if map.available && missed.length > 0}
-						<span class="text-muted-foreground">Not drawn: {missed.join(', ')}.</span>
-					{/if}
-				</li>
+						stroke-width="2"
+						data-crossing={line.id}
+					>
+						<title>The filed route crosses line {line.id} of ADR {line.adr}</title>
+					</circle>
+				{/if}
 			{/each}
-		</ul>
-		{#if map.lines.length > 0}
-			<Switch label="Show ADR crossing lines" bind:checked={showLines} />
-		{/if}
-	{:catch}
-		<EmptyState size="inline">The map couldn't be loaded.</EmptyState>
-	{/await}
+			{#each names as point (point.name)}
+				{@const { x, y } = place(point)}
+				<circle cx={x} cy={y} r="3" fill="var(--color-foreground)" />
+				<text x={x + 6} y={y - 6} font-size="11" fill="var(--color-foreground)" class="font-mono">
+					{point.name}
+				</text>
+			{/each}
+		</svg>
+	{/if}
+	<ul class="space-y-1 text-sm">
+		{#each shown.routes as route, i (i)}
+			{@const missed = map.routes[i]?.missed ?? []}
+			<li class="flex flex-wrap items-center gap-x-2">
+				<svg viewBox="0 0 24 8" class="h-2 w-6 shrink-0" aria-hidden="true">
+					<line
+						x1="0"
+						y1="4"
+						x2="24"
+						y2="4"
+						stroke={colorOf(i)}
+						stroke-width="3"
+						stroke-dasharray={i === 0 ? '6 5' : undefined}
+					/>
+				</svg>
+				<span>{route.label}</span>
+				{#if route === shown.pick}
+					<span class="min-w-0 font-mono break-words">{@render routeLink(route.text)}</span>
+				{/if}
+				{#if map.available && missed.length > 0}
+					<span class="text-muted-foreground">Not drawn: {missed.join(', ')}.</span>
+				{/if}
+			</li>
+		{/each}
+	</ul>
+	{#if map.lines.length > 0}
+		<Switch label="Show ADR crossing lines" bind:checked={showLines} />
+	{/if}
+{:else if address === null}
+	<EmptyState size="inline">No route to draw.</EmptyState>
+{:else if !failed}
+	<Spinner label="Loading the map" />
+{/if}
+{#if failed}
+	<EmptyState size="inline">The map couldn't be loaded.</EmptyState>
 {/if}

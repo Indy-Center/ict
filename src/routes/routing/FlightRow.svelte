@@ -83,15 +83,13 @@
 	const others = $derived(flight.others ?? []);
 
 	let mapOpen = $state(false);
-	/** What the map draws: the filed route, then the route to give or a silent ADR's. */
-	const mapped = $derived.by(() => {
-		const second = amend ?? (copyable ? named : null);
-		const name = (route: SettledRoute) => `${SOURCE[route.source]} ${route.label ?? route.id}`;
-		return [
-			{ label: 'Filed', text: flight.filedRoute },
-			...(second ? [{ label: name(second), text: second.text }] : [])
-		];
+	/** A route for the map, named as a chip names it. */
+	const mapped = (route: SettledRoute) => ({
+		label: `${SOURCE[route.source]} ${route.label ?? route.id}`,
+		text: route.text
 	});
+	/** What the map draws after the filed route: the route to give or a silent ADR's. */
+	const secondRoute = $derived(amend ?? (copyable ? named : null));
 
 	/** The filed route without DCT and speed and level groups, as it's shown and linked. */
 	const filedShown = $derived(shownRoute(flight.filedRoute));
@@ -240,10 +238,20 @@
 			{/if}
 			<Disclosure bind:open={mapOpen}>
 				{#snippet summary()}Route map{/snippet}
-				<!-- Read only once it's opened: every row has one. -->
-				{#if mapOpen}
+				<!--
+					Read only once it's opened: every row has one. Gone when the row closes too, and the
+					route picked on it with it (ict 0020).
+				-->
+				{#if open && mapOpen}
 					<div class="space-y-3 pt-1">
-						<RouteMap departure={flight.departure} arrival={flight.arrival} routes={mapped} />
+						<RouteMap
+							departure={flight.departure}
+							arrival={flight.arrival}
+							filed={{ label: 'Filed', text: flight.filedRoute }}
+							given={secondRoute && mapped(secondRoute)}
+							others={others.map(mapped)}
+							routeLink={onSkyVector}
+						/>
 					</div>
 				{/if}
 			</Disclosure>
