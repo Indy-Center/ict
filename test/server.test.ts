@@ -1286,7 +1286,7 @@ describe('watch', () => {
 				const page = await load({
 					fetch: world({ sweatbox1: down, sweatbox2: stale }).fetcher,
 					platform: { env: {} },
-					locals: { session: { user: { cid: CID }, activeSession: null } },
+					locals: { session: { user: { cid: CID }, roles: [], activeSession: null } },
 					depends: () => {},
 					url: new URL('https://tools.flyindycenter.com/routing')
 				} as never);
@@ -1392,7 +1392,7 @@ describe('watch', () => {
 			airports: { airports: [airport] }
 		};
 		const pilots = [{ callsign: 'TST1', flight_plan: plan({ route: 'SMPXX' }), groundspeed: 0 }];
-		const session = { activeSession: controller('1', 'IND_TMU') } as never;
+		const session = { roles: [], activeSession: controller('1', 'IND_TMU') } as never;
 
 		/** A CMS that notes what it was asked, and answers the routing reads with `routing`. */
 		function cms(routing: (name: string) => Response) {
