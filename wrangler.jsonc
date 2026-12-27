@@ -21,9 +21,18 @@
 	},
 	"routes": [{ "pattern": "tools.flyindycenter.com", "custom_domain": true }],
 	"services": [{ "binding": "IDENTITY", "service": "identity" }],
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "ict-db",
+			"database_id": "109fe20c-021d-453b-87be-9e1b00e139c4",
+			"migrations_dir": "./drizzle/migrations"
+		}
+	],
 	"env": {
 		// The test build, deployed from the `next` branch. An environment inherits neither vars
-		// nor bindings, so both are repeated.
+		// nor bindings, so both are repeated. Its database is its own, so unfinished migrations never
+		// run against the live tools' data.
 		"next": {
 			"name": "ict-next",
 			"vars": {
@@ -32,7 +41,15 @@
 				"DEPLOYMENT": "next"
 			},
 			"routes": [{ "pattern": "next.tools.flyindycenter.com", "custom_domain": true }],
-			"services": [{ "binding": "IDENTITY", "service": "identity" }]
+			"services": [{ "binding": "IDENTITY", "service": "identity" }],
+			"d1_databases": [
+				{
+					"binding": "DB",
+					"database_name": "ict-next-db",
+					"database_id": "82716713-e435-4951-b873-9fe5281c8f2b",
+					"migrations_dir": "./drizzle/migrations"
+				}
+			]
 		}
 	}
 }

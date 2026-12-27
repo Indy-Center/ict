@@ -6,3 +6,7 @@ bun.lockb
 build
 node_modules
 static
+
+# Generated
+drizzle/migrations
+src/worker-configuration.d.ts
