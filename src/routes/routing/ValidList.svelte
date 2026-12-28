@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { EmptyState, Icon, Panel } from '@indy-center/centerline-svelte';
 	import { mdiAirplaneCheck } from '@mdi/js';
+	import type { Snippet } from 'svelte';
 	import { canReturn } from '$lib/routing/overrides';
 	import type { ValidFlight } from '$lib/server/watch';
 	import Choice from './Choice.svelte';
@@ -9,11 +10,14 @@
 	/* The departures that need nothing done, each with the route it's on (ict 0014). */
 	let {
 		flights,
-		openAll = false
+		openAll = false,
+		rowEnd
 	}: {
 		flights: ValidFlight[];
 		/** Every row open from the start (the dev demo's `&open`). */
 		openAll?: boolean;
+		/** After each flight's line: an instructor's Delete on a sweatbox. */
+		rowEnd?: Snippet<[ValidFlight]>;
 	} = $props();
 
 	/** Which rows are open, by callsign, kept here so the 15-second refresh leaves them open. */
@@ -42,10 +46,11 @@
 		}
 	}
 
-	/** The switch a controller turned on to put the flight here, for turning off. */
-	const TICKED: Partial<Record<ValidFlight['settlement']['reason'], string>> = {
-		'kept-filed': "Keep the pilot's filed route",
-		'cdr-coordinated': 'Coordinated with traffic management'
+	/** The button that takes back the choice that put the flight here, named as its badge is. */
+	const UNDO: Partial<Record<ValidFlight['settlement']['reason'], string>> = {
+		'kept-filed': 'Undo kept as filed',
+		'cdr-coordinated': 'Undo coordinated',
+		assigned: 'Undo assignment'
 	};
 </script>
 
@@ -57,7 +62,7 @@
 		<ul class="divide-border divide-y">
 			{#each flights as flight (flight.callsign)}
 				{@const { reason, filed } = flight.settlement}
-				{@const ticked = TICKED[reason]}
+				{@const undo = UNDO[reason]}
 				{@const silent = reason === 'accepted' && filed?.source === 'adr'}
 				<FlightRow
 					{flight}
@@ -68,6 +73,7 @@
 						() => openRows[flight.callsign] ?? openAll, (open) => (openRows[flight.callsign] = open)
 					}
 				>
+					{#snippet end()}{@render rowEnd?.(flight)}{/snippet}
 					{#snippet before()}
 						{#if silent}
 							<p class="text-sm">
@@ -76,10 +82,8 @@
 							</p>
 						{/if}
 					{/snippet}
-					{#if ticked}
-						<Choice {flight} action="undo" label={ticked} on={true} />
-					{:else if reason === 'assigned'}
-						<Choice {flight} action="undo" label="Undo assignment" />
+					{#if undo}
+						<Choice {flight} action="undo" label={undo} />
 					{:else if canReturn(flight.settlement)}
 						<Choice {flight} action="return" label="Assign ADAR route" />
 					{/if}

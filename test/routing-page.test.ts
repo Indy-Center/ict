@@ -721,7 +721,7 @@ describe('route page', () => {
 			await expectGiven(first);
 			expect(inRow().getByText('SMPXX')).toBeInTheDocument();
 			expect(
-				inRow().getByRole('switch', { name: "Keep the pilot's filed route" })
+				inRow().getByRole('button', { name: "Keep the pilot's filed route" })
 			).toBeInTheDocument();
 		});
 
@@ -760,7 +760,7 @@ describe('route page', () => {
 			await expectGiven(second);
 			expect(inRow().getByText(note)).toBeInTheDocument();
 			expect(inRow().getByRole('button', { name: 'Undo assignment' })).toBeInTheDocument();
-			expect(inRow().queryByRole('switch')).not.toBeInTheDocument();
+			expect(inRow().queryByRole('button', { name: /^Keep/ })).not.toBeInTheDocument();
 		});
 	});
 
@@ -778,7 +778,8 @@ describe('route page', () => {
 		const validPanel = () => screen.getByRole('region', { name: /^Valid/ });
 		const keep = "Keep the pilot's filed route";
 		const coordinated = 'Coordinated with traffic management';
-		const box = (name: string) => screen.getByRole('switch', { name });
+		const box = (name: string) => screen.getByRole('button', { name });
+		const idle = (name: string) => expect(box(name)).not.toHaveAttribute('aria-busy', 'true');
 		const button = (name: string) => screen.queryByRole('button', { name });
 
 		/** When the flight's choice was made, which the page is sent whether or not it applies. */
@@ -854,8 +855,8 @@ describe('route page', () => {
 			await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
 			expect(sent).toEqual([]);
 			expect(invalidate).not.toHaveBeenCalled();
-			// The switch is back where it was.
-			await waitFor(() => expect(box(keep)).not.toBeChecked());
+			// The button is back as it was.
+			await waitFor(() => idle(keep));
 			// And it can be asked for again.
 			await fireEvent.click(control());
 			expect(await question()).toBeInTheDocument();
@@ -922,13 +923,13 @@ describe('route page', () => {
 			[
 				'a kept route given up',
 				{ flights: [], valid: [fine('kept-filed', 'kept-filed')] },
-				() => box(keep),
+				() => box('Undo kept as filed'),
 				'undo'
 			],
 			[
 				'a coordination taken back',
 				{ flights: [], valid: [fine('cdr-coordinated', 'coordinated', filed)] },
-				() => box(coordinated),
+				() => box('Undo coordinated'),
 				'undo'
 			],
 			[
@@ -973,21 +974,21 @@ describe('route page', () => {
 			await fireEvent.click(box(coordinated));
 			await reloaded();
 			expect((await screen.findAllByText(message)).length).toBeGreaterThan(0);
-			await waitFor(() => expect(box(coordinated)).not.toBeChecked());
+			await waitFor(() => idle(coordinated));
 			vi.mocked(console.error).mockRestore();
 		});
 
 		it.each([
-			['kept-filed', 'Kept as filed', 'Kept as filed by IND_GND, 1402Z'],
-			['cdr-coordinated', 'Coordinated', 'Coordinated by IND_GND, 1402Z'],
-			['assigned', 'Assigned', 'Assigned by IND_GND, 1402Z']
-		])('badges a flight valid as %s, and says whose choice it was', (reason, badge, who) => {
+			['kept-filed', 'Kept as filed', 'Kept as filed by IND_GND, 1402Z', 'Undo kept as filed'],
+			['cdr-coordinated', 'Coordinated', 'Coordinated by IND_GND, 1402Z', 'Undo coordinated'],
+			['assigned', 'Assigned', 'Assigned by IND_GND, 1402Z', 'Undo assignment']
+		])('badges a flight valid as %s, and says whose choice it was', (reason, badge, who, undo) => {
 			const kind = reason === 'cdr-coordinated' ? 'coordinated' : reason;
 			show({ scope: all, flights: [], valid: [fine(reason, kind, filed)] });
 			const row = within(validPanel()).getByText('TST9').closest('details')!;
 			expect(within(row.querySelector('summary')!).getByText(badge)).toBeInTheDocument();
 			expect(within(row).getByText('Choice').nextElementSibling).toHaveTextContent(who);
-			if (reason !== 'assigned') expect(within(row).getByRole('switch')).toBeChecked();
+			expect(within(row).getByRole('button', { name: undo })).toBeInTheDocument();
 		});
 
 		it('says whose choice put a flight in Needs attention, position or not', () => {
@@ -1196,8 +1197,11 @@ describe('route page', () => {
 		};
 		const panel = () => screen.queryByRole('region', { name: 'Sweatbox flights' });
 		const inPanel = () => within(panel()!);
-		const button = (name: string) => inPanel().getByRole('button', { name });
-		const field = (name: string) => inPanel().getByLabelText(new RegExp(`^${name}`));
+		const button = (name: string) => screen.getByRole('button', { name });
+		/** The form, once "New flight" opened it. */
+		const form = () => within(screen.getByRole('dialog', { name: 'New flight on Sweatbox 1' }));
+		const field = (name: string) => form().getByLabelText(new RegExp(`^${name}`));
+		const opened = () => fireEvent.click(button('New flight'));
 
 		let sent: { address: string; fields: [string, unknown][] }[];
 		function answer(result: object | null) {
@@ -1247,30 +1251,42 @@ describe('route page', () => {
 			}
 		});
 
-		it("lists the page's flights in both lists' order, with their airports and chip", () => {
+		it('comes before Settings, with the form closed', () => {
+			show({ scope: teaching, flights: [] });
+			const settings = screen.getByRole('region', { name: 'Settings' });
+			expect(panel()!.compareDocumentPosition(settings)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+			expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+		});
+
+		it("puts Delete on each flight's own row, in both lists, and Delete all in the panel", () => {
 			show({ scope: teaching, flights: [coordinate, flagged], valid: [valid] });
-			const items = within(inPanel().getByRole('list')).getAllByRole('listitem');
+			for (const callsign of ['TST1', 'TST9', 'TST5']) {
+				const row = screen.getByText(callsign).closest('li')!;
+				expect(within(row).getByRole('button', { name: `Delete ${callsign}` })).toBeInTheDocument();
+			}
 			expect(
-				items.map((li) => li.querySelector('p, div')!.textContent!.replace(/\s+/g, ' ').trim())
-			).toEqual(['TST1 KIND–KORD CDR SMPINDO2', 'TST9 KIND–KORD ADAR T', 'TST5 KIND–KORD']);
+				inPanel()
+					.getAllByRole('button')
+					.map((b) => b.textContent!.trim())
+			).toEqual(['New flight', 'Delete all']);
 		});
 
 		it('leaves out a flight the page leaves out', async () => {
 			const scope = { kind: 'pick', airports: ['KIND'], ...seat };
 			show({ scope, flights: [flagged] });
-			expect(button('Depart TST9')).toBeInTheDocument();
+			expect(button('Delete TST9')).toBeInTheDocument();
 			await fireEvent.click(screen.getByRole('button', { name: 'Hide all' }));
-			expect(inPanel().queryByRole('button', { name: 'Depart TST9' })).toBeNull();
-			expect(inPanel().queryByRole('button', { name: /^Delete/ })).toBeNull();
+			expect(screen.queryByRole('button', { name: /^Delete/ })).toBeNull();
 		});
 
-		it("gives a student's rows no way to depart or delete", () => {
+		it("gives a student's rows no way to delete", () => {
 			show({ scope: { ...teaching, instructor: false }, flights: [flagged], valid: [valid] });
-			expect(screen.queryByRole('button', { name: /Depart|Delete/ })).not.toBeInTheDocument();
+			expect(screen.queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument();
 		});
 
-		it('files what was typed, then empties the form and reloads', async () => {
+		it('files what was typed, then closes the form, empties it and reloads', async () => {
 			show({ scope: teaching, flights: [] });
+			await opened();
 			expect(field('Navigation')).toHaveValue('');
 			const options = within(field('Navigation')).getAllByRole('option');
 			expect(options.slice(1).map((option) => option.textContent)).toEqual([
@@ -1297,6 +1313,8 @@ describe('route page', () => {
 			await fireEvent.click(button('File flight'));
 			await reloaded();
 			expect(sent).toEqual([{ address: to('file'), fields: Object.values(typed) }]);
+			await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+			await opened();
 			for (const label of Object.keys(typed)) expect(field(label)).toHaveValue('');
 		});
 
@@ -1307,6 +1325,7 @@ describe('route page', () => {
 				data: { errors: { departure: 'Enter the departure.', route: 'Enter the route.' } }
 			});
 			show({ scope: teaching, flights: [] });
+			await opened();
 			await fireEvent.input(field('Callsign'), { target: { value: 'TST3' } });
 			await fireEvent.click(button('File flight'));
 			await waitFor(() => expect(field('Departure')).toHaveFocus());
@@ -1316,19 +1335,17 @@ describe('route page', () => {
 			expect(field('Callsign')).not.toHaveAttribute('aria-invalid', 'true');
 		});
 
-		it('keeps a flight half typed through a read that failed', async () => {
+		it('keeps a flight half typed through a failed read and through closing the form', async () => {
 			const page = show({ scope: teaching, flights: [flagged] });
+			await opened();
 			await fireEvent.input(field('Callsign'), { target: { value: 'TST3' } });
 			await page.rerender(propsFor(null));
 			await page.rerender(propsFor({ scope: teaching, flights: [flagged] }));
 			expect(field('Callsign')).toHaveValue('TST3');
-		});
-
-		it('departs a flight without asking', async () => {
-			show({ scope: teaching, flights: [flagged] });
-			await fireEvent.click(button('Depart TST9'));
-			await reloaded();
-			expect(sent).toEqual([{ address: to('depart'), fields: [['flight', 'TST9|KIND|KORD']] }]);
+			await fireEvent.click(form().getByRole('button', { name: 'Cancel' }));
+			expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+			await opened();
+			expect(field('Callsign')).toHaveValue('TST3');
 		});
 
 		it.each([
@@ -1367,7 +1384,9 @@ describe('route page', () => {
 			answer(result);
 			render(Toaster);
 			show({ scope: teaching, flights: [flagged] });
-			await fireEvent.click(button('Depart TST9'));
+			await fireEvent.click(button('Delete TST9'));
+			const asked = await screen.findByRole('alertdialog');
+			await fireEvent.click(within(asked).getByRole('button', { name: 'Delete flight' }));
 			expect(await screen.findByText(message)).toBeInTheDocument();
 			await reloaded();
 		});

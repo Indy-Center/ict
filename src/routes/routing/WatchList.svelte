@@ -2,20 +2,24 @@
 	import { Badge, Chip, EmptyState, Icon, Panel } from '@indy-center/centerline-svelte';
 	import { mdiAirplaneAlert } from '@mdi/js';
 	import { SWEATBOXES } from '$lib/routing/wording';
-	import type { Watch } from '$lib/server/watch';
+	import type { Snippet } from 'svelte';
+	import type { Watch, WatchedFlight } from '$lib/server/watch';
 	import Choice from './Choice.svelte';
 	import FlightRow from './FlightRow.svelte';
 
 	let {
 		watch,
 		openAll = false,
-		hidden = []
+		hidden = [],
+		rowEnd
 	}: {
 		watch: Omit<Watch, 'valid'>;
 		/** Every row open from the start (the dev demo's `&open`). */
 		openAll?: boolean;
 		/** Airports whose flights are left out: turned off, or staffed below the member. */
 		hidden?: string[];
+		/** After each flight's line: an instructor's Delete on a sweatbox. */
+		rowEnd?: Snippet<[WatchedFlight]>;
 	} = $props();
 
 	/**
@@ -85,6 +89,7 @@
 							(open) => (openRows[flight.callsign] = open)
 						}
 					>
+						{#snippet end()}{@render rowEnd?.(flight)}{/snippet}
 						{#snippet before()}
 							<p class="text-sm">
 								Filed CDR {filed?.label}, which needs coordination with traffic management before it
@@ -96,12 +101,7 @@
 								</p>
 							{/if}
 						{/snippet}
-						<Choice
-							{flight}
-							action="coordinated"
-							label="Coordinated with traffic management"
-							on={false}
-						/>
+						<Choice {flight} action="coordinated" label="Coordinated with traffic management" />
 					</FlightRow>
 				{:else}
 					{@const { route, note, alternatives } = flight.settlement}
@@ -117,6 +117,7 @@
 							(open) => (openRows[flight.callsign] = open)
 						}
 					>
+						{#snippet end()}{@render rowEnd?.(flight)}{/snippet}
 						{#snippet before()}
 							{#if note}<p class="text-sm">{note}</p>{/if}
 						{/snippet}
@@ -126,7 +127,7 @@
 						{:else if flight.choice?.kind === 'assigned'}
 							<Choice {flight} action="undo" label="Undo assignment" />
 						{:else}
-							<Choice {flight} action="keep" label="Keep the pilot's filed route" on={false} />
+							<Choice {flight} action="keep" label="Keep the pilot's filed route" />
 						{/if}
 					</FlightRow>
 				{/if}

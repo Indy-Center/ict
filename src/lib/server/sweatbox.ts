@@ -1,7 +1,6 @@
-import { and, asc, eq, isNull, type SQL } from 'drizzle-orm';
-import type { BatchItem } from 'drizzle-orm/batch';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { Navigation } from '$lib/routing/wording';
-import { database, type Database } from './db';
+import { database } from './db';
 import { flights, type FlightRow } from './db/schema';
 import type { FeedIndex } from './vatsim';
 import type { Universe } from './vnas';
@@ -101,36 +100,26 @@ export async function fileFlight(
 
 type Named = Pick<FlightRow, 'callsign' | 'departure' | 'arrival'>;
 
-/** Departs these flights: each leaves every list, and its row is kept. */
-export const departFlights = (d1: D1Database, universe: Sweatbox, named: Named[], now: Date) =>
-	onOpenRows(d1, universe, named, (db, row) =>
-		db.update(flights).set({ departedAt: now }).where(row)
-	);
-
-/** Deletes these flights' rows. */
-export const deleteFlights = (d1: D1Database, universe: Sweatbox, named: Named[]) =>
-	onOpenRows(d1, universe, named, (db, row) => db.delete(flights).where(row));
-
-/** Writes to each flight's open row, all at once. One that has none by now is passed over. */
-async function onOpenRows(
+/** Deletes these flights' open rows, all at once. One that has none by now is passed over. */
+export async function deleteFlights(
 	d1: D1Database,
 	universe: Sweatbox,
-	named: Named[],
-	write: (db: Database, row: SQL | undefined) => BatchItem<'sqlite'>
+	named: Named[]
 ): Promise<void> {
 	const db = database(d1);
 	const [first, ...rest] = named.map(({ callsign, departure, arrival }) =>
-		write(
-			db,
-			and(
-				eq(flights.universe, universe),
-				eq(flights.callsign, callsign),
-				eq(flights.departure, departure),
-				eq(flights.arrival, arrival),
-				isNull(flights.departedAt),
-				isNull(flights.leftAt)
+		db
+			.delete(flights)
+			.where(
+				and(
+					eq(flights.universe, universe),
+					eq(flights.callsign, callsign),
+					eq(flights.departure, departure),
+					eq(flights.arrival, arrival),
+					isNull(flights.departedAt),
+					isNull(flights.leftAt)
+				)
 			)
-		)
 	);
 	if (first) await db.batch([first, ...rest]);
 }

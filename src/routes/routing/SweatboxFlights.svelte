@@ -1,31 +1,29 @@
 <script lang="ts">
 	import {
 		Button,
-		Chip,
-		confirmAction,
-		EmptyState,
 		Field,
 		Icon,
 		Input,
+		Modal,
 		Panel,
 		Select,
 		Textarea,
 		toast
 	} from '@indy-center/centerline-svelte';
 	import { mdiAirplanePlus } from '@mdi/js';
-	import type { SubmitFunction } from '@sveltejs/kit';
 	import { tick } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { invalidate } from '$app/navigation';
 	import { page } from '$app/state';
-	import { NAVIGATIONS, routeName } from '$lib/routing/wording';
+	import { NAVIGATIONS } from '$lib/routing/wording';
 	import type { ValidFlight, WatchedFlight } from '$lib/server/watch';
+	import SweatboxDelete from './SweatboxDelete.svelte';
 
 	/*
-	 * Where an instructor on a sweatbox files flights, and departs or deletes those on their own
-	 * lists, whoever filed them. The server checks who is asking.
+	 * Where an instructor on a sweatbox files a flight, in a `Modal`, and deletes every flight on
+	 * their own lists. Each flight's own Delete is on its row (`SweatboxDelete.svelte`). The server
+	 * checks who is asking.
 	 */
-	type Listed = WatchedFlight | ValidFlight;
 	let {
 		sweatbox,
 		flights
@@ -33,7 +31,7 @@
 		/** The sweatbox's name. */
 		sweatbox: string;
 		/** The page's two lists, one after the other. */
-		flights: Listed[];
+		flights: (WatchedFlight | ValidFlight)[];
 	} = $props();
 
 	const BLANK = {
@@ -46,86 +44,61 @@
 		route: '',
 		remarks: ''
 	};
-	/** The flight being typed. Bound to each control: one left alone forgets it when an error shows. */
+	let filing = $state(false);
+	/** The flight being typed, kept when the form is closed without filing it. */
 	let typed = $state({ ...BLANK });
 	/** The last filing's refusals, by field. */
 	let errors = $state<Record<string, string>>({});
-	/** The button whose work is running. */
-	let working = $state<string | null>(null);
+	let working = $state(false);
+</script>
 
-	/** What names a flight to the server. */
-	const keyOf = (f: Listed) => [f.callsign, f.departure, f.arrival].join('|');
-	/** The route its row's chip names. */
-	const chipOf = ({ settlement }: Listed) =>
-		settlement.kind === 'issue' && settlement.issue === 'reroute'
-			? settlement.route
-			: settlement.filed;
-	/** Kept as the page has it: the dev demo's `?demo` says who is asking. */
-	const address = (action: string) => `?/${action}${page.url.search.replace('?', '&')}`;
+<Panel title="Sweatbox flights" level={2}>
+	{#snippet icon()}<Icon path={mdiAirplanePlus} />{/snippet}
+	<div class="space-y-3">
+		<Button class="w-full" onclick={() => (filing = true)}>New flight</Button>
+		{#if flights.length > 0}
+			<SweatboxDelete {sweatbox} {flights} all />
+		{/if}
+	</div>
+</Panel>
 
-	const askFor = (flight: Listed) => ({
-		title: `Delete ${flight.callsign}?`,
-		message: `It will be removed for everyone on ${sweatbox}.`,
-		confirmLabel: 'Delete flight'
-	});
-	const askForAll = () => ({
-		title:
-			flights.length === 1
-				? 'Delete the 1 flight on your list?'
-				: `Delete all ${flights.length} flights on your list?`,
-		message: `Each will be removed for everyone on ${sweatbox}.`,
-		confirmLabel: 'Delete all'
-	});
-
-	/** Sends a form for `button`, asking first where there is something to ask, and says how it went. */
-	function send(
-		button: string,
-		done: (form: FormData) => string,
-		ask?: () => { title: string; message: string; confirmLabel: string }
-	): SubmitFunction<Record<string, never>, { message?: string; errors?: Record<string, string> }> {
-		return async ({ cancel, formData }) => {
-			// Read before asking: a refresh meanwhile can change the list under the question.
-			const success = done(formData);
-			if (ask && !(await confirmAction({ ...ask(), danger: true }))) return cancel();
-			working = button;
+<Modal bind:open={filing} title="New flight on {sweatbox}" size="lg">
+	<!--
+		`novalidate`, so an empty field is refused in its own words and not the browser's. The address
+		is kept as the page has it: the dev demo's `?demo` says who is asking.
+	-->
+	<form
+		id="sweatbox-file"
+		method="POST"
+		action="?/file{page.url.search.replace('?', '&')}"
+		novalidate
+		class="grid gap-4 sm:grid-cols-2"
+		use:enhance={({ formData }) => {
+			const callsign = String(formData.get('callsign')).trim().toUpperCase();
+			working = true;
 			return async ({ result, formElement }) => {
-				working = null;
+				working = false;
 				if (result.type === 'failure' && result.data?.errors) {
-					errors = result.data.errors;
+					errors = result.data.errors as Record<string, string>;
 					await tick();
 					formElement.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
 					return;
 				}
 				if (result.type === 'success') {
-					if (button === 'file') {
-						errors = {};
-						typed = { ...BLANK };
-					}
-					toast('success', success);
+					errors = {};
+					typed = { ...BLANK };
+					filing = false;
+					toast('success', `${callsign} filed on ${sweatbox}.`);
 				} else {
 					const refused = result.type === 'failure' && result.data?.message;
-					toast('danger', refused || "We couldn't save that. Try again.");
+					toast('danger', refused ? String(refused) : "We couldn't save that. Try again.");
 				}
 				// After a refusal too: the list may be out of date.
 				await invalidate('app:watch');
 			};
-		};
-	}
-</script>
-
-<Panel title="Sweatbox flights" level={2}>
-	{#snippet icon()}<Icon path={mdiAirplanePlus} />{/snippet}
-	<!-- `novalidate`, so an empty field is refused in its own words and not the browser's. -->
-	<form
-		method="POST"
-		action={address('file')}
-		novalidate
-		class="space-y-4"
-		use:enhance={send('file', (form) => {
-			const callsign = String(form.get('callsign')).trim().toUpperCase();
-			return `${callsign} filed on ${sweatbox}.`;
-		})}
+		}}
 	>
+		<!-- Each control is bound: one left alone forgets what was typed when an error shows. -->
 		<Field label="Callsign" error={errors.callsign} required>
 			{#snippet children(control)}
 				<Input
@@ -206,7 +179,7 @@
 				</Select>
 			{/snippet}
 		</Field>
-		<Field label="Route" error={errors.route} required>
+		<Field label="Route" error={errors.route} required class="sm:col-span-2">
 			{#snippet children(control)}
 				<Textarea
 					{...control}
@@ -217,7 +190,11 @@
 				/>
 			{/snippet}
 		</Field>
-		<Field label="Remarks" hint="A PBN/ here replaces the one Navigation fills in.">
+		<Field
+			label="Remarks"
+			hint="A PBN/ here replaces the one Navigation fills in."
+			class="sm:col-span-2"
+		>
 			{#snippet children(control)}
 				<Textarea
 					{...control}
@@ -228,91 +205,11 @@
 				/>
 			{/snippet}
 		</Field>
-		<Button type="submit" class="w-full" busy={working === 'file'} busyLabel="Filing">
+	</form>
+	{#snippet actions()}
+		<Button variant="secondary" onclick={() => (filing = false)}>Cancel</Button>
+		<Button type="submit" form="sweatbox-file" busy={working} busyLabel="Filing">
 			File flight
 		</Button>
-	</form>
-
-	<div class="border-border mt-6 border-t pt-2">
-		{#if flights.length === 0}
-			<EmptyState size="inline" class="py-2">No flights on your list.</EmptyState>
-		{:else}
-			<ul class="divide-border divide-y" aria-label="Flights on your list">
-				{#each flights as flight (keyOf(flight))}
-					{@const { callsign } = flight}
-					{@const key = keyOf(flight)}
-					{@const chip = chipOf(flight)}
-					<li class="space-y-2 py-3">
-						<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-							<span class="font-mono font-semibold">{callsign}</span>
-							<span class="text-muted-foreground font-mono text-sm">
-								{flight.departure}–{flight.arrival}
-							</span>
-							{#if chip}<Chip>{routeName(chip)}</Chip>{/if}
-						</div>
-						<div class="flex flex-wrap gap-2">
-							<form
-								method="POST"
-								action={address('depart')}
-								use:enhance={send(`depart ${key}`, () => `${callsign} departed.`)}
-							>
-								<input type="hidden" name="flight" value={key} />
-								<Button
-									type="submit"
-									size="sm"
-									variant="secondary"
-									busy={working === `depart ${key}`}
-									busyLabel="Departing"
-									aria-label="Depart {callsign}"
-								>
-									Depart
-								</Button>
-							</form>
-							<form
-								method="POST"
-								action={address('delete')}
-								use:enhance={send(
-									`delete ${key}`,
-									() => `${callsign} deleted.`,
-									() => askFor(flight)
-								)}
-							>
-								<input type="hidden" name="flight" value={key} />
-								<Button
-									type="submit"
-									size="sm"
-									variant="danger"
-									busy={working === `delete ${key}`}
-									busyLabel="Deleting"
-									aria-label="Delete {callsign}"
-								>
-									Delete
-								</Button>
-							</form>
-						</div>
-					</li>
-				{/each}
-			</ul>
-			<form
-				method="POST"
-				action={address('delete')}
-				class="mt-3"
-				use:enhance={send('delete all', () => 'Flights deleted.', askForAll)}
-			>
-				{#each flights as flight (keyOf(flight))}
-					<input type="hidden" name="flight" value={keyOf(flight)} />
-				{/each}
-				<Button
-					type="submit"
-					size="sm"
-					variant="danger"
-					class="w-full"
-					busy={working === 'delete all'}
-					busyLabel="Deleting"
-				>
-					Delete all
-				</Button>
-			</form>
-		{/if}
-	</div>
-</Panel>
+	{/snippet}
+</Modal>

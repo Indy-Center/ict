@@ -35,6 +35,7 @@
 		copyable = false,
 		copyClosed = false,
 		before,
+		end,
 		children
 	}: {
 		flight: Pick<
@@ -68,6 +69,8 @@
 		copyClosed?: boolean;
 		/** Above the rows: why. */
 		before?: Snippet;
+		/** After the line, open or closed: an instructor's Delete on a sweatbox. */
+		end?: Snippet;
 		/** Below the rows: the controller's switches and buttons. */
 		children?: Snippet;
 	} = $props();
@@ -141,7 +144,8 @@
 	{/each}
 {/snippet}
 
-<li class="flex items-center gap-2 px-4">
+<!-- A row with a button at its end gets room above and below it: the button is as tall as a line. -->
+<li class={['flex items-center gap-2 px-4', end && 'py-2']}>
 	<Disclosure class="min-w-0 flex-1" bind:open>
 		{#snippet summary()}
 			<!--
@@ -271,4 +275,6 @@
 	{#if amend && copyClosed && !open}
 		<CopyButton text={amend.text} label="{flight.callsign}'s new route" class="shrink-0" />
 	{/if}
+	<!-- Beside the line, not the middle of what it opened to. -->
+	{#if end}<div class={['shrink-0', open && 'self-start']}>{@render end()}</div>{/if}
 </li>

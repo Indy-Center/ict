@@ -16,6 +16,7 @@
 	import type { ValidFlight, WatchedFlight } from '$lib/server/watch';
 	import { APP } from '$lib/tools';
 	import Settings from './Settings.svelte';
+	import SweatboxDelete from './SweatboxDelete.svelte';
 	import SweatboxFlights from './SweatboxFlights.svelte';
 	import ValidList from './ValidList.svelte';
 	import WatchList from './WatchList.svelte';
@@ -145,6 +146,11 @@
 	<title>{title}</title>
 </svelte:head>
 
+<!-- An instructor's Delete, on each flight's line of either list. -->
+{#snippet deleteFlight(flight: Listed)}
+	{#if teachingOn}<SweatboxDelete sweatbox={teachingOn} flights={[flight]} />{/if}
+{/snippet}
+
 <div class="mx-auto max-w-6xl space-y-6 px-4 py-8">
 	<PageHeader title="Routing">Departures that need a reroute.</PageHeader>
 
@@ -178,8 +184,17 @@
 		<div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
 			{#if data.watch}
 				<div class="min-w-0 space-y-6">
-					<WatchList watch={{ ...data.watch, flights }} {hidden} openAll={data.openAll} />
-					<ValidList flights={valid} openAll={data.openAll} />
+					<WatchList
+						watch={{ ...data.watch, flights }}
+						{hidden}
+						openAll={data.openAll}
+						rowEnd={teachingOn ? deleteFlight : undefined}
+					/>
+					<ValidList
+						flights={valid}
+						openAll={data.openAll}
+						rowEnd={teachingOn ? deleteFlight : undefined}
+					/>
 				</div>
 			{:else if !data.signedIn}
 				<Alert level="danger">
@@ -194,6 +209,9 @@
 			{/if}
 
 			<div class="min-w-0 space-y-6">
+				{#if teachingOn}
+					<SweatboxFlights sweatbox={teachingOn} flights={[...flights, ...valid]} />
+				{/if}
 				<Settings
 					bind:volume
 					airports={pickable}
@@ -217,9 +235,6 @@
 						chime(picked);
 					}}
 				/>
-				{#if teachingOn}
-					<SweatboxFlights sweatbox={teachingOn} flights={[...flights, ...valid]} />
-				{/if}
 			</div>
 		</div>
 	{/if}

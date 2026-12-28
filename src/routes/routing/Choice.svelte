@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, confirmAction, Switch, toast } from '@indy-center/centerline-svelte';
+	import { Button, confirmAction, toast } from '@indy-center/centerline-svelte';
 	import { deserialize } from '$app/forms';
 	import { invalidate } from '$app/navigation';
 	import { page } from '$app/state';
@@ -10,20 +10,17 @@
 	/*
 	 * One choice a controller can make about a flight, saved for everyone by the page's form action of
 	 * the same name (ict 0015): the only place the page saves one, and the only place it asks for
-	 * coordination to be confirmed. A switch where `on` is given, showing that until the choice is
-	 * saved; otherwise a button.
+	 * coordination to be confirmed. Always a button (the user, 2026-12-27).
 	 */
 	let {
 		flight,
 		action,
 		label,
-		on,
 		route
 	}: {
 		flight: Pick<WatchedFlight, 'callsign' | 'departure' | 'arrival' | 'filedRoute'>;
 		action: 'keep' | 'coordinated' | 'return' | 'undo' | 'assign';
 		label: string;
-		on?: boolean;
 		/** The route to assign, and its name as a chip has it. */
 		route?: Pick<SettledRoute, 'source' | 'id' | 'text'> & {
 			name: string;
@@ -111,17 +108,13 @@
 	}
 </script>
 
-{#if on !== undefined}
-	<Switch {label} bind:checked={() => (stage === 'idle' ? on : !on), () => {}} onchange={choose} />
-{:else}
-	<Button
-		size="sm"
-		variant="secondary"
-		busy={stage === 'saving'}
-		busyLabel="Saving"
-		aria-label={route ? `${label} ${route.name} to ${flight.callsign}` : undefined}
-		onclick={choose}
-	>
-		{label}
-	</Button>
-{/if}
+<Button
+	size="sm"
+	variant="secondary"
+	busy={stage === 'saving'}
+	busyLabel="Saving"
+	aria-label={route ? `${label} ${route.name} to ${flight.callsign}` : undefined}
+	onclick={choose}
+>
+	{label}
+</Button>

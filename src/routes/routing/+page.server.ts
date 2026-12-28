@@ -8,7 +8,7 @@ import { isAuditor } from '$lib/server/auditor';
 import { rowKey } from '$lib/server/choices';
 import { demoMember } from '$lib/server/demo';
 import { markListed, saveChoice, type NewChoice } from '$lib/server/record';
-import { deleteFlights, departFlights, fileFlight } from '$lib/server/sweatbox';
+import { deleteFlights, fileFlight } from '$lib/server/sweatbox';
 import { watchAs, type RuledFlight, type Watch, type Watcher } from '$lib/server/watch';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -184,8 +184,8 @@ const REQUIRED = {
 };
 
 /**
- * What an instructor on a sweatbox acts with, null for anyone else: only they file, depart and
- * delete flights (the maintainer's ruling). Throws when their lists can't be read.
+ * What an instructor on a sweatbox acts with, null for anyone else: only they file and delete
+ * flights (the maintainer's ruling). Throws when their lists can't be read.
  */
 async function instructing(event: RequestEvent) {
 	const who = visitor(event);
@@ -298,7 +298,5 @@ export const actions: Actions = {
 			return fail(409, { errors: { callsign: message } });
 		}
 	},
-	depart: (event) =>
-		end(event, ({ DB, universe, now }, named) => departFlights(DB, universe, named, now)),
 	delete: (event) => end(event, ({ DB, universe }, named) => deleteFlights(DB, universe, named))
 };

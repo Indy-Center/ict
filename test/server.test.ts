@@ -3147,8 +3147,8 @@ describe("controllers' choices, shared", () => {
 				for (const [key, value] of Object.entries({ ...FORM, ...changes })) form.set(key, value);
 				return send('file', who, form);
 			};
-			/** Departs or deletes these, each named by its callsign and airports. */
-			const end = (name: 'depart' | 'delete', who: Member, ...named: string[]) => {
+			/** Deletes these, each named by its callsign and airports. */
+			const end = (name: 'delete', who: Member, ...named: string[]) => {
 				const form = new FormData();
 				for (const flight of named) form.append('flight', flight);
 				return send(name, who, form);
@@ -3294,10 +3294,10 @@ describe("controllers' choices, shared", () => {
 				expect(await rows()).toHaveLength(1);
 
 				expect(await fileAs(instructor('sweatbox2', '1000022', 'IND_TWR'))).toBeUndefined();
-				// Nor once it has departed.
-				await end('depart', teacher, BOX1);
+				// Nor once it has been deleted.
+				await end('delete', teacher, BOX1);
 				expect(await fileAs(teacher)).toBeUndefined();
-				expect(await rows()).toHaveLength(3);
+				expect(await rows()).toHaveLength(2);
 			});
 
 			it('refuses the second of two filed at once', async () => {
@@ -3316,18 +3316,15 @@ describe("controllers' choices, shared", () => {
 				expect(callsigns(await sees(teacher))).toEqual([]);
 			});
 
-			it('departs one, which leaves every list and keeps its row', async () => {
+			it('deletes one from every list there', async () => {
 				const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
 				await typed('sweatbox1', { callsign: 'BOX1' });
 				await typed('sweatbox1', { callsign: 'BOX2' });
-				expect(await end('depart', teacher, BOX1)).toBeUndefined();
+				expect(await end('delete', teacher, BOX1)).toBeUndefined();
 				for (const who of [teacher, on('sweatbox1', '1000022', 'IND_GND')]) {
 					expect(callsigns(await sees(who))).toEqual(['BOX2']);
 				}
-				expect(await rows()).toMatchObject([
-					{ callsign: 'BOX1', departedAt: START },
-					{ callsign: 'BOX2', departedAt: null }
-				]);
+				expect(await rows()).toMatchObject([{ callsign: 'BOX2' }]);
 			});
 
 			it('deletes one, on that sweatbox only', async () => {
@@ -3350,22 +3347,18 @@ describe("controllers' choices, shared", () => {
 				const cannot = instructor('sweatbox1', '1000022', 'CMH_TWR');
 				const can = instructor('sweatbox1', '1000023', 'IND_APP');
 				await fileAs(filer);
-				for (const name of ['depart', 'delete'] as const) {
-					expect(await end(name, cannot, BOX1)).toMatchObject(NOT_LISTED);
-				}
-				expect(await rows()).toMatchObject([{ departedAt: null }]);
+				expect(await end('delete', cannot, BOX1)).toMatchObject(NOT_LISTED);
+				expect(await rows()).toHaveLength(1);
 				// The tower is on, so the airport is staffed below: an instructor has it all the same.
-				expect(await end('depart', can, BOX1)).toBeUndefined();
+				expect(await end('delete', can, BOX1)).toBeUndefined();
 				expect(callsigns(await sees(filer))).toEqual([]);
 			});
 
-			it('answers as done for one another instructor already departed or deleted', async () => {
+			it('answers as done for one another instructor already deleted', async () => {
 				const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
-				await typed('sweatbox1', { callsign: 'BOX1', departedAt: START });
-				for (const name of ['depart', 'delete'] as const) {
-					expect(await end(name, teacher, BOX1, 'BOX2|KIND|KORD')).toBeUndefined();
-				}
-				expect(await rows()).toMatchObject([{ callsign: 'BOX1', departedAt: START }]);
+				await typed('sweatbox1', { callsign: 'BOX3' });
+				expect(await end('delete', teacher, BOX1, 'BOX2|KIND|KORD')).toBeUndefined();
+				expect(await rows()).toMatchObject([{ callsign: 'BOX3' }]);
 			});
 
 			it("deletes all on the instructor's list, and nothing else", async () => {
@@ -3398,7 +3391,7 @@ describe("controllers' choices, shared", () => {
 				expect(await rows()).toHaveLength(2);
 			});
 
-			it.each(['file', 'depart', 'delete'])(
+			it.each(['file', 'delete'])(
 				'refuses %s to anyone but an instructor on a sweatbox',
 				async (name) => {
 					await typed('sweatbox1', { callsign: 'BOX1' });
@@ -3415,7 +3408,7 @@ describe("controllers' choices, shared", () => {
 						const answer =
 							name === 'file'
 								? await fileAs(who, { callsign: 'BOX9' })
-								: await end(name as 'depart', who, BOX1);
+								: await end('delete', who, BOX1);
 						expect(answer).toMatchObject(NOT_INSTRUCTOR);
 					}
 					expect(await rows()).toEqual(before);
