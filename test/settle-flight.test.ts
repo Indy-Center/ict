@@ -265,12 +265,8 @@ describe('the flight of a filed plan', () => {
 		expect(ifrFlight('TST1', plan({ arrival: ' ' }))).toBeNull();
 	});
 
-	it('is the flight of a plan filed Y, which departs IFR', () => {
-		expect(ifrFlight('TST1', plan({ flight_rules: 'Y' }))).toMatchObject({ callsign: 'TST1' });
-		expect(ifrFlight('TST1', plan({ flight_rules: 'y' }))).not.toBeNull();
-	});
-
-	it('is null for a plan filed Z, which departs VFR, and for one with no rules', () => {
+	it('is null for a composite plan, Y or Z, which ERAM does not process, and for no rules', () => {
+		expect(ifrFlight('TST1', plan({ flight_rules: 'Y' }))).toBeNull();
 		expect(ifrFlight('TST1', plan({ flight_rules: 'Z' }))).toBeNull();
 		expect(ifrFlight('TST1', plan({ flight_rules: '' }))).toBeNull();
 	});

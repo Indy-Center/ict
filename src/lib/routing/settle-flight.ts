@@ -40,17 +40,14 @@ export type SettledFlight = {
 };
 
 /**
- * Flight rules that depart IFR: `I`, and `Y`, which is IFR first and VFR later (the user,
- * 2026-12-28). `Z` departs VFR, so it isn't one, nor is a plan that gives no rules.
- */
-const DEPARTS_IFR = ['I', 'Y'];
-
-/**
- * The flight a filed plan is of, null for one there's nothing to check: one that doesn't depart
- * IFR, or a plan VATSIM shouldn't have let through, with no airports or no altitude.
+ * The flight a filed plan is of, null for one there's nothing to check: one that isn't IFR, or a
+ * plan VATSIM shouldn't have let through, with no airports or no altitude. Only flight rules `I`
+ * count, as in ERAM (the user, 2026-12-28): a composite plan, `Y` or `Z`, "cannot be accepted or
+ * processed by current automation" (FAA En Route Automation Flight Planning Interface Guide 3.2,
+ * Appendix A, Item 15c5), so ERAM never routes one.
  */
 export function ifrFlight(callsign: string, plan: VatsimFlightPlan): Flight | null {
-	if (!DEPARTS_IFR.includes(plan.flight_rules.toUpperCase())) return null;
+	if (plan.flight_rules.toUpperCase() !== 'I') return null;
 	const made = toFlight(callsign, plan);
 	return 'problem' in made ? null : made.flight;
 }
