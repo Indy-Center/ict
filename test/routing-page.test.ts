@@ -233,6 +233,10 @@ describe('route page', () => {
 		row.dispatchEvent(new Event('toggle'));
 		await tick();
 		expect([...item.querySelectorAll('button')].filter((b) => !b.closest('details'))).toEqual([]);
+		// The action line stays: the line pressed is the same open as closed.
+		expect(
+			within(row.querySelector('summary')!).getByText('Amend route to SMPAA SMPAB')
+		).toBeInTheDocument();
 	});
 
 	it('says above the route to amend to why the filed route was ruled out', () => {

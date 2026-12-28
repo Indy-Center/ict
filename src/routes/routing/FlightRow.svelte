@@ -184,8 +184,9 @@
 				<!--
 					The action line: always a line of its own, the row's second (the user, 2026-12-27).
 					Beside the chips it was there or not by the width left over, so no two rows read alike.
+					It stays when the row is open (the user, 2026-12-27), so the line pressed doesn't change.
 				-->
-				{#if actionLine && !open}
+				{#if actionLine}
 					<span class="w-full min-w-0 truncate text-sm">{actionLine}</span>
 				{/if}
 			</span>
