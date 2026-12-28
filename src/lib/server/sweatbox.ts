@@ -1,7 +1,9 @@
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { asc } from 'drizzle-orm';
+import type { FlightId } from '$lib/routing/identity';
 import type { Navigation } from '$lib/routing/wording';
 import { database } from './db';
 import { flights, type FlightRow } from './db/schema';
+import { openIn, openRowOf } from './open-rows';
 import type { FeedIndex } from './vatsim';
 import type { Universe } from '$lib/routing/listed';
 
@@ -20,7 +22,7 @@ export async function sweatboxFeed(
 	const rows = await database(d1)
 		.select()
 		.from(flights)
-		.where(and(eq(flights.universe, universe), isNull(flights.departedAt), isNull(flights.leftAt)))
+		.where(openIn(universe))
 		// Should two have one callsign, the one filed last is the flight, as a pilot has one plan.
 		.orderBy(asc(flights.id));
 	return new Map(
@@ -96,8 +98,6 @@ export async function fileFlight(
 	return saved.length > 0;
 }
 
-type Named = Pick<FlightRow, 'callsign' | 'departure' | 'arrival'>;
-
 /**
  * Puts a sweatbox flight on this route, as a pilot's plan reads once it is amended: nothing else
  * ever changes what one filed. The first route it had is kept.
@@ -105,44 +105,21 @@ type Named = Pick<FlightRow, 'callsign' | 'departure' | 'arrival'>;
 export async function amendFlight(
 	d1: D1Database,
 	universe: Sweatbox,
-	{ callsign, departure, arrival }: Named,
+	flight: FlightId,
 	route: string
 ): Promise<void> {
-	await database(d1)
-		.update(flights)
-		.set({ lastRoute: route })
-		.where(
-			and(
-				eq(flights.universe, universe),
-				eq(flights.callsign, callsign),
-				eq(flights.departure, departure),
-				eq(flights.arrival, arrival),
-				isNull(flights.departedAt),
-				isNull(flights.leftAt)
-			)
-		);
+	await database(d1).update(flights).set({ lastRoute: route }).where(openRowOf(universe, flight));
 }
 
 /** Deletes these flights' open rows, all at once. One that has none by now is passed over. */
 export async function deleteFlights(
 	d1: D1Database,
 	universe: Sweatbox,
-	named: Named[]
+	named: FlightId[]
 ): Promise<void> {
 	const db = database(d1);
-	const [first, ...rest] = named.map(({ callsign, departure, arrival }) =>
-		db
-			.delete(flights)
-			.where(
-				and(
-					eq(flights.universe, universe),
-					eq(flights.callsign, callsign),
-					eq(flights.departure, departure),
-					eq(flights.arrival, arrival),
-					isNull(flights.departedAt),
-					isNull(flights.leftAt)
-				)
-			)
+	const [first, ...rest] = named.map((flight) =>
+		db.delete(flights).where(openRowOf(universe, flight))
 	);
 	if (first) await db.batch([first, ...rest]);
 }

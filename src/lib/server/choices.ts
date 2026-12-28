@@ -1,6 +1,6 @@
-import { and, eq, isNull } from 'drizzle-orm';
 import { adrCandidates } from '$lib/routing/adr';
 import type { Flight } from '$lib/routing/flight';
+import { rowKey } from '$lib/routing/identity';
 import type { FinalSettlement, MadeChoice, Universe } from '$lib/routing/listed';
 import { canReturn } from '$lib/routing/overrides';
 import type { NavIndex } from '$lib/routing/path';
@@ -8,6 +8,7 @@ import { isOnRoute, routeTokens } from '$lib/routing/route-text';
 import type { SettledRoute, Settlement } from '$lib/routing/settle';
 import type { Database } from './db';
 import { flights, type FlightRow } from './db/schema';
+import { openIn } from './open-rows';
 import type { RouteData } from './routes-api';
 
 /*
@@ -37,15 +38,8 @@ export type OpenFlight = Pick<FlightRow, keyof typeof COLUMNS>;
 /** One universe's open rows, by `rowKey()`. */
 export type OpenFlights = Map<string, OpenFlight>;
 
-/** A flight within its universe: it has one open row at most. */
-export const rowKey = (flight: Pick<FlightRow, 'callsign' | 'departure' | 'arrival'>) =>
-	[flight.callsign, flight.departure, flight.arrival].join('|');
-
 export async function openFlights(db: Database, universe: Universe): Promise<OpenFlights> {
-	const rows = await db
-		.select(COLUMNS)
-		.from(flights)
-		.where(and(eq(flights.universe, universe), isNull(flights.departedAt), isNull(flights.leftAt)));
+	const rows = await db.select(COLUMNS).from(flights).where(openIn(universe));
 	return new Map(rows.map((row) => [rowKey(row), row]));
 }
 

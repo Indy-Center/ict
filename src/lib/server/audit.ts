@@ -1,4 +1,4 @@
-import { and, desc, eq, getTableColumns, gte, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, gte, lt, or, sql, type SQL } from 'drizzle-orm';
 import {
 	APART,
 	endOf,
@@ -10,6 +10,7 @@ import {
 } from '$lib/routing/audit';
 import type { Database } from './db';
 import { flights, type FlightRow } from './db/schema';
+import { isOpen } from './open-rows';
 
 const PAGE_SIZE = 50;
 
@@ -79,7 +80,7 @@ function matching(filters: AuditFilters): SQL | undefined {
 	return and(
 		inRange(filters),
 		departure ? eq(flights.departure, departure) : undefined,
-		result === 'open' ? and(isNull(flights.departedAt), isNull(flights.leftAt)) : undefined,
+		result === 'open' ? isOpen() : undefined,
 		result && result !== 'open' ? eq(flights.result, result) : undefined,
 		filters.group ? sql`${group} = ${filters.group}` : undefined,
 		filters.reroute === 'needed' ? eq(flights.neededReroute, true) : undefined

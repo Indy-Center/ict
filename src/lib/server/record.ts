@@ -2,6 +2,7 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { coveredBy, type Staffing } from '$lib/routing/coverage';
 import type { VatsimFlightPlan } from '$lib/routing/flight';
+import { flightId } from '$lib/routing/identity';
 import type { RuledFlight } from '$lib/routing/listed';
 import { isOnRoute, isSamePath, routeTokens } from '$lib/routing/route-text';
 import type { SettledRoute } from '$lib/routing/settle';
@@ -15,6 +16,7 @@ import {
 	type Universe
 } from './db/schema';
 import { leftoverPrefiles } from './leftover';
+import { openIn, openRowOf } from './open-rows';
 import { readFeedNow, type FeedFlight } from './vatsim';
 import { readControllers } from './vnas';
 import {
@@ -61,10 +63,7 @@ export async function recordDepartures(
 	const listed = new Map([...settled.flights, ...settled.valid].map((f) => [f.callsign, f]));
 
 	const db = database(env.DB);
-	const open = await db
-		.select()
-		.from(flights)
-		.where(and(eq(flights.universe, 'live'), isNull(flights.departedAt), isNull(flights.leftAt)));
+	const open = await db.select().from(flights).where(openIn('live'));
 
 	// Asked only when something departs, and then once.
 	let online: Promise<Staffing[] | null> | undefined;
@@ -166,20 +165,8 @@ export async function saveChoice(
 		choicePosition: choice?.position ?? null,
 		choiceAt: choice ? now : null
 	};
-	const open = and(isNull(flights.departedAt), isNull(flights.leftAt));
 	if (!choice || universe !== 'live') {
-		await db
-			.update(flights)
-			.set(made)
-			.where(
-				and(
-					eq(flights.universe, universe),
-					eq(flights.callsign, flight.callsign),
-					eq(flights.departure, flight.departure),
-					eq(flights.arrival, flight.arrival),
-					open
-				)
-			);
+		await db.update(flights).set(made).where(openRowOf(universe, flight));
 		return;
 	}
 	// One statement, so the job or another controller can't open a second row in between.
@@ -216,12 +203,9 @@ export async function markListed(
 
 /** A flight is its callsign and airports: a pilot who files for somewhere else is another. */
 function isSameFlight(entry: FeedFlight, row: FlightRow): entry is Filed {
-	const at = (airport: string) => airport.trim().toUpperCase();
-	return (
-		entry.plan !== null &&
-		at(entry.plan.departure) === row.departure &&
-		at(entry.plan.arrival) === row.arrival
-	);
+	if (entry.plan === null) return false;
+	const { departure, arrival } = flightId(entry.callsign, entry.plan);
+	return departure === row.departure && arrival === row.arrival;
 }
 
 /** On the ground or prefiled. `flight` is absent for one `/routing` doesn't list, such as VFR. */

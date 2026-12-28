@@ -1,4 +1,5 @@
 import { and, eq, gte, sql } from 'drizzle-orm';
+import { airportCode } from '$lib/routing/identity';
 import { database } from './db';
 import { flights } from './db/schema';
 import type { FeedFlight } from './vatsim';
@@ -7,7 +8,7 @@ import type { FeedFlight } from './vatsim';
 const HELD_FOR = 24 * 60 * 60 * 1000;
 
 const NONE: ReadonlySet<string> = new Set();
-const at = (airport: string) => airport.trim().toUpperCase();
+const at = airportCode;
 
 /**
  * The callsigns, among these live flights at these airports, of the prefiles left over from a

@@ -4,6 +4,7 @@
 	import { enhance } from '$app/forms';
 	import { invalidate } from '$app/navigation';
 	import { page } from '$app/state';
+	import { rowKey } from '$lib/routing/identity';
 	import type { WatchedFlight } from '$lib/routing/listed';
 
 	/*
@@ -27,7 +28,7 @@
 	let working = $state(false);
 
 	/** What names a flight to the server. */
-	const keyOf = (f: Named) => [f.callsign, f.departure, f.arrival].join('|');
+	const keyOf = rowKey;
 	const callsign = $derived(flights[0]?.callsign);
 
 	function question() {

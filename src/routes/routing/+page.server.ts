@@ -1,12 +1,12 @@
 import { dev } from '$app/environment';
 import { fail, type RequestEvent } from '@sveltejs/kit';
 import { parseAltitude } from '$lib/routing/flight';
+import { flightId, rowKey } from '$lib/routing/identity';
 import type { RuledFlight, Watch } from '$lib/routing/listed';
 import { canReturn } from '$lib/routing/overrides';
 import { needsCoordination, type SettledRoute } from '$lib/routing/settle';
 import { NAVIGATIONS, SWEATBOXES } from '$lib/routing/wording';
 import { isAuditor } from '$lib/server/auditor';
-import { rowKey } from '$lib/server/choices';
 import { demoMember } from '$lib/server/demo';
 import { sharedView, VIEW_COOKIE } from '$lib/routing/preferences';
 import { markListed, saveChoice, type NewChoice } from '$lib/server/record';
@@ -247,7 +247,7 @@ async function end(
 	const named = seat.listed.filter((flight) => keys.has(rowKey(flight)));
 	const listed = new Set(named.map(rowKey));
 	const isElsewhere = [...seat.feed.values()].some(({ callsign, plan }) => {
-		const key = plan && rowKey({ callsign, departure: plan.departure, arrival: plan.arrival });
+		const key = plan && rowKey(flightId(callsign, plan));
 		return key !== null && keys.has(key) && !listed.has(key);
 	});
 	if (isElsewhere) return fail(403, { message: "That flight isn't on your list." });

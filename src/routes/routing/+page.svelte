@@ -19,6 +19,7 @@
 		shareView
 	} from '$lib/routing/preferences';
 	import { SWEATBOXES } from '$lib/routing/wording';
+	import { rowKey } from '$lib/routing/identity';
 	import type { ValidFlight, WatchedFlight } from '$lib/routing/listed';
 	import { APP } from '$lib/tools';
 	import Settings from './Settings.svelte';
@@ -102,7 +103,7 @@
 	type Listed = WatchedFlight | ValidFlight;
 	/** Every flight when the lists were last read, hidden ones included. */
 	let before = new Map<string, Listed>();
-	const keyOf = (f: Listed) => [f.callsign, f.departure, f.arrival].join('|');
+	const keyOf = rowKey;
 	/**
 	 * Whether a controller's action since the last read put the flight here, by a choice or by
 	 * taking one back: never news, for anyone (ict 0015). It is when nobody acted: the choice stopped

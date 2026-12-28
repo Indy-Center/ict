@@ -14,6 +14,7 @@ import { routeCandidates } from '$lib/routing/candidate';
 import { cdrCandidates } from '$lib/routing/cdr';
 import { nauticalMiles } from '$lib/routing/crossing';
 import { toFlight } from '$lib/routing/flight';
+import { flightId, rowKey } from '$lib/routing/identity';
 import type {
 	ListedFlight,
 	Lists,
@@ -30,7 +31,7 @@ import { namesToLookUp, type NavIndex } from '$lib/routing/path';
 import { judge, type NavCriteria, type NavFlightPlan, type NavState } from '$lib/routing/pbn';
 import { routeTokens } from '$lib/routing/route-text';
 import { needsCoordination, settle } from '$lib/routing/settle';
-import { applyChoice, hasFiled, openFlights, rowKey, type OpenFlights } from './choices';
+import { applyChoice, hasFiled, openFlights, type OpenFlights } from './choices';
 import { database } from './db';
 import { leftoverPrefiles } from './leftover';
 import {
@@ -195,7 +196,7 @@ function considered(
 	if (entry.groundspeed === null && leftover.has(entry.callsign)) return null;
 	const plan = entry.plan;
 	if (!plan || plan.flight_rules.toUpperCase() !== 'I') return null;
-	const departure = plan.departure.trim().toUpperCase();
+	const { departure, arrival } = flightId(entry.callsign, plan);
 	if (!airports.has(departure)) return null;
 	if (entry.groundspeed !== null && entry.groundspeed > TAXI_SPEED) return null;
 	// Only where both positions are known: a prefile has none, and it is listed without one.
@@ -207,7 +208,7 @@ function considered(
 	const { flight } = made;
 	const routes = routeCandidates(flight, data.adars, data.classes, now);
 	// The last resort, only when no route fits: an ADR never competes with one (ict 0010).
-	return { plan, departure, flight, routes, tryAdrs: routes.length === 0 };
+	return { plan, departure, arrival, flight, routes, tryAdrs: routes.length === 0 };
 }
 
 /** A flight whose far fixes can't be read is held back until it has been in the feed this long. */
@@ -219,8 +220,9 @@ const HELD_BACK_FOR = 60 * 1000;
  */
 const firstSeen = new Map<Universe, Map<string, number>>();
 
+/** A feed's flight, as `firstSeen` keeps it: one with no plan is its callsign alone. */
 const flightKey = ({ callsign, plan }: FeedFlight) =>
-	[callsign, plan?.departure, plan?.arrival].join(' ').toUpperCase();
+	plan ? rowKey(flightId(callsign, plan)) : callsign;
 
 /**
  * `settleDepartures` for a universe's whole feed, once the CMS has been asked for the fixes outside
@@ -326,12 +328,12 @@ export function settleDepartures(
 	for (const entry of entries) {
 		const found = considered(entry, airports, routing, now, leftover);
 		if (!found) continue;
-		const { plan, departure, flight, routes, tryAdrs } = found;
+		const { plan, departure, arrival, flight, routes, tryAdrs } = found;
 
 		const base = {
 			callsign: entry.callsign,
 			departure,
-			arrival: plan.arrival.trim().toUpperCase(),
+			arrival,
 			aircraftType: plan.aircraft_short?.toUpperCase() ?? '',
 			filedRoute: plan.route.trim(),
 			status: entry.groundspeed === null ? ('prefile' as const) : ('ground' as const),
