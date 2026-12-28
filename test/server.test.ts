@@ -224,6 +224,29 @@ describe('routeData', () => {
 		expect(data.adrs).toEqual([{ id: 'SMPADR9' }]);
 	});
 
+	it('drops the parked ADRs, whose altitudes are a band of 1,000 feet or less', async () => {
+		const band = (id: string, lowerAltitude: number, upperAltitude: number) => ({
+			id,
+			lowerAltitude,
+			upperAltitude
+		});
+		const served = [
+			band('SMPPARK1', 0, 1),
+			band('SMPPARK2', 0, 100),
+			band('SMPPARK3', 5000, 6000),
+			band('SMPREAL1', 5000, 6100),
+			band('SMPREAL2', 0, 99900)
+		];
+		adrAnswer = () => Response.json({ release: {}, adrs: served });
+		const data = await freshRead((url) =>
+			Response.json(url.endsWith('/adars') ? { adars: [] } : [])
+		);
+		expect(data.adrs.map(({ id }) => id)).toEqual(['SMPREAL1', 'SMPREAL2']);
+		// The sample routes hold one, and it isn't served either.
+		const sample = await routeData(vi.fn(), undefined);
+		expect(sample.adrs.map(({ id }) => id)).not.toContain('SMPADR7');
+	});
+
 	it.each([
 		['fails', () => new Response('down', { status: 500 })],
 		["isn't an ADR list", () => Response.json([])]

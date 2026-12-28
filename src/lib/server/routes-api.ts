@@ -6,6 +6,7 @@ import {
 	type NavData,
 	type NavIndex
 } from '$lib/routing/path';
+import { isParked } from '$lib/routing/adr';
 import { DEFAULT_NAV_CRITERIA, type NavCriteria } from '$lib/routing/pbn';
 import type { Adar, Adr, AircraftClass, Cdr } from '$lib/routing/types';
 import { cached } from './cache';
@@ -139,7 +140,8 @@ function adrData(read: Reader): Promise<Adr[]> {
 		adrCache('all', async () => {
 			const body = await read<{ adrs: Adr[] }>('adrs');
 			if (!Array.isArray(body.adrs)) throw new Error('CMS sent no ADR list');
-			return body.adrs;
+			// The only place parked records are dropped, so nothing after this sees one.
+			return body.adrs.filter((adr) => !isParked(adr));
 		})
 	);
 }
@@ -175,7 +177,7 @@ export async function routeData(
 			cdrs: SAMPLE_CDRS.filter(cdrPair),
 			cdrFile: SAMPLE_CDR_FILE,
 			navCriteria: DEFAULT_NAV_CRITERIA,
-			adrs: SAMPLE_ADRS,
+			adrs: SAMPLE_ADRS.filter((adr) => !isParked(adr)),
 			sample: true
 		};
 	}

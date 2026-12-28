@@ -269,6 +269,19 @@ function isSilent(adr: Adr): boolean {
 	return adr.routeString === null;
 }
 
+/** Feet. A parked record's band is at most this tall; ERAM's real ones are far taller. */
+const PARKED_BAND = 1000;
+
+/**
+ * A record ERAM keeps but never applies: its altitudes are a band of 1,000 feet or less, such as
+ * 0 to 1 foot, which no real flight files in (the user, 2026-12-27; ai-notes 540). ICT drops
+ * them where it reads the ADRs, so nothing gives, offers, draws or lists one, and a pilot who
+ * files one is settled as if it weren't there.
+ */
+export function isParked({ lowerAltitude, upperAltitude }: Adr): boolean {
+	return upperAltitude - lowerAltitude <= PARKED_BAND;
+}
+
 /**
  * A record that needs an RNAV procedure first (the user, 2026-12-26: ERAM's numbers don't always
  * put it there). Then, by assumption (ict 0019), the best priority, then the best order; then id,
