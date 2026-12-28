@@ -191,14 +191,32 @@ describe('the list', () => {
 		expect(callsigns(await open(`?group=${group}`, EVERY)).sort()).toEqual(expected);
 	});
 
+	it('takes only the flights that needed a reroute, the count and the CSV too', async () => {
+		const audit = await open('?reroute=needed', EVERY);
+		expect(callsigns(audit).sort()).toEqual(['DEMO1', 'DEMO2', 'DEMO3', 'DEMO4', 'DEMO6', 'DEMO7']);
+		expect(audit.counts.total).toMatchObject({ flights: 6, needed: 6 });
+		// With another filter, both hold.
+		expect(callsigns(await open('?reroute=needed&group=listed', EVERY)).sort()).toEqual([
+			'DEMO3',
+			'DEMO4'
+		]);
+		const text = await (await csv('/csv?reroute=needed', EVERY)).text();
+		expect(text).toContain('DEMO1');
+		expect(text).not.toContain('DEMO5');
+	});
+
 	it('leaves out a filter it does not know', async () => {
-		const audit = await open('?from=2026-13-45&to=soon&result=lost&group=x&departure=%27', EVERY);
+		const audit = await open(
+			'?from=2026-13-45&to=soon&result=lost&group=x&reroute=all&departure=%27',
+			EVERY
+		);
 		expect(audit.filters).toEqual({
 			from: '2026-12-21',
 			to: '2026-12-27',
 			departure: null,
 			result: null,
-			group: null
+			group: null,
+			reroute: null
 		});
 		expect(audit.flights).toHaveLength(8);
 	});

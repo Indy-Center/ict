@@ -25,6 +25,8 @@ export type AuditFilters = {
 	departure: string | null;
 	result: AuditResult | null;
 	group: AuditGroup | null;
+	/** `needed`: only the flights the rules asked a reroute of (the user, 2026-12-28). */
+	reroute: 'needed' | null;
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -62,6 +64,7 @@ export function readFilters(query: URLSearchParams, now: Date): AuditFilters {
 		to,
 		departure: /^[A-Z0-9]{3,4}$/.test(departure) ? departure : null,
 		result: readOne(query.get('result'), RESULTS),
-		group: readOne(query.get('group'), GROUPS)
+		group: readOne(query.get('group'), GROUPS),
+		reroute: readOne(query.get('reroute'), ['needed'] as const)
 	};
 }

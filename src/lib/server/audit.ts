@@ -81,7 +81,8 @@ function matching(filters: AuditFilters): SQL | undefined {
 		departure ? eq(flights.departure, departure) : undefined,
 		result === 'open' ? and(isNull(flights.departedAt), isNull(flights.leftAt)) : undefined,
 		result && result !== 'open' ? eq(flights.result, result) : undefined,
-		filters.group ? sql`${group} = ${filters.group}` : undefined
+		filters.group ? sql`${group} = ${filters.group}` : undefined,
+		filters.reroute === 'needed' ? eq(flights.neededReroute, true) : undefined
 	);
 }
 

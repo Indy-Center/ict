@@ -2,6 +2,7 @@
 	import {
 		Badge,
 		Button,
+		Checkbox,
 		Chip,
 		Disclosure,
 		EmptyState,
@@ -159,6 +160,15 @@
 				{/snippet}
 			</Field>
 		</div>
+		<!-- Keyed, so that a new address draws the box as it says and not as it was last ticked. -->
+		{#key data.filters.reroute}
+			<Checkbox
+				name="reroute"
+				value="needed"
+				label="Only flights that needed a reroute"
+				checked={data.filters.reroute === 'needed'}
+			/>
+		{/key}
 		<div class="flex flex-wrap gap-2">
 			<Button type="submit">Apply filters</Button>
 			{#if filtered}
