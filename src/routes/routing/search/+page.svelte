@@ -40,7 +40,7 @@
 	};
 	const NAVIGATION: Record<Navigation, string> = {
 		rnav: 'RNAV',
-		'point-to-point': 'Point-to-point',
+		'point-to-point': 'General RNAV',
 		conventional: 'Conventional'
 	};
 
