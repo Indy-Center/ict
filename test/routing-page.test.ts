@@ -474,7 +474,7 @@ describe('route page', () => {
 			}
 		});
 
-		it('always lists them for an instructor, with no switch, leaving the saved setting', async () => {
+		it('lists them for an instructor with the switch on, whatever they saved as a controller', async () => {
 			for (const saved of [null, 'off']) {
 				if (saved) localStorage.setItem('ict:route:below', saved);
 				for (const position of [
@@ -484,7 +484,7 @@ describe('route page', () => {
 					const page = show({ scope: { ...position, instructor: true }, flights: [flagged] });
 					await tick();
 					expect(screen.getByText('TST9')).toBeInTheDocument();
-					expect(setting()).not.toBeInTheDocument();
+					expect(setting()).toBeChecked();
 					expect(localStorage.getItem('ict:route:below')).toBe(saved);
 					page.unmount();
 				}
@@ -493,6 +493,35 @@ describe('route page', () => {
 			show({ scope: { kind: 'all', staffed: ['KIND'], instructor: false }, flights: [flagged] });
 			expect(screen.queryByText('TST9')).not.toBeInTheDocument();
 			expect(setting()).not.toBeChecked();
+		});
+
+		it('lets an instructor turn it off, and keeps that apart from their own setting', async () => {
+			localStorage.setItem('ict:route:below', 'on');
+			const teaching = { kind: 'all', staffed: ['KIND'], instructor: true };
+			const page = show({ scope: teaching, flights: [flagged] });
+			await tick();
+			await fireEvent.click(setting()!);
+			expect(setting()).not.toBeChecked();
+			expect(screen.queryByText('TST9')).not.toBeInTheDocument();
+			page.unmount();
+			// Still off when they come back to instruct.
+			const again = show({ scope: teaching, flights: [flagged] });
+			await tick();
+			expect(setting()).not.toBeChecked();
+			expect(screen.queryByText('TST9')).not.toBeInTheDocument();
+			again.unmount();
+			// And what they chose as a controller is as they left it.
+			show({ scope: { ...teaching, instructor: false }, flights: [flagged] });
+			await tick();
+			expect(setting()).toBeChecked();
+			expect(screen.getByText('TST9')).toBeInTheDocument();
+		});
+
+		it('shows an instructor on a cab everything, with no switch', async () => {
+			show({ scope: { ...session(['KIND'], [], 'cab'), instructor: true }, flights: [flagged] });
+			await tick();
+			expect(setting()).not.toBeInTheDocument();
+			expect(screen.getByText('TST9')).toBeInTheDocument();
 		});
 
 		it('chimes when a position below signs off, not when the member turns it on', async () => {
@@ -1012,7 +1041,7 @@ describe('route page', () => {
 			expect(within(attention()).getByText('TST9')).toBeInTheDocument();
 			// Volume and what to show, no more.
 			for (const [key] of read.mock.calls) {
-				expect(key).toMatch(/^ict:route:(volume|sound|hidden|below)$/);
+				expect(key).toMatch(/^ict:route:(volume|sound|hidden|below|below:instructor)$/);
 			}
 			read.mockRestore();
 			sessionStorage.clear();

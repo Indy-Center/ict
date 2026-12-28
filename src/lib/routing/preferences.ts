@@ -22,8 +22,17 @@ export function saveHidden(hidden: string[]) {
 	localStorage.setItem(HIDDEN_KEY, JSON.stringify(hidden));
 }
 
-export const savedBelow = () => localStorage.getItem(BELOW_KEY) === 'on';
+/**
+ * The same, while instructing: on until they turn it off (the user, 2026-12-27). Its own key, so
+ * what a member chose as a controller doesn't turn an instructor's off, nor the other way.
+ */
+const TEACHING_BELOW_KEY = 'ict:route:below:instructor';
 
-export function saveBelow(on: boolean) {
-	localStorage.setItem(BELOW_KEY, on ? 'on' : 'off');
+export const savedBelow = (instructor = false) =>
+	instructor
+		? localStorage.getItem(TEACHING_BELOW_KEY) !== 'off'
+		: localStorage.getItem(BELOW_KEY) === 'on';
+
+export function saveBelow(on: boolean, instructor = false) {
+	localStorage.setItem(instructor ? TEACHING_BELOW_KEY : BELOW_KEY, on ? 'on' : 'off');
 }

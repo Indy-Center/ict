@@ -39,23 +39,26 @@
 	});
 	/** The airports to pick from, for a position that's no cab, TRACON or center. */
 	const pickable = $derived(scope?.kind === 'pick' ? scope.airports : undefined);
-	/** An instructor always sees the positions below them, whatever their saved setting. */
+	/** An instructor sees the positions below them until they turn that off. */
 	const instructor = $derived(!!scope && 'instructor' in scope && scope.instructor);
 	/** A TRACON or center, which has levels below it, and the choice whether to see them. */
 	const choosesBelow = $derived(
-		!instructor &&
-			(scope?.kind === 'all' || (scope?.kind === 'session' && scope.level === 'tracon'))
+		scope?.kind === 'all' || (scope?.kind === 'session' && scope.level === 'tracon')
 	);
 
 	/** The airports the member turned off. */
 	let turnedOff = $state<string[]>([]);
 	/** Whether a TRACON or center also sees the airports staffed below them. */
-	let showBelow = $state(false);
+	let belowAsController = $state(false);
+	/** The same while instructing, a setting of its own: on until they turn it off. */
+	let belowAsInstructor = $state(true);
+	const showBelow = $derived(instructor ? belowAsInstructor : belowAsController);
 	/** The airports whose flights aren't listed. */
 	const hidden = $derived.by(() => {
 		if (scope?.kind === 'pick') return turnedOff;
 		if (scope?.kind === 'session' || scope?.kind === 'all') {
-			return showBelow || instructor ? [] : scope.staffed;
+			// An instructor with no switch, on a cab, is still shown everything, as before.
+			return showBelow || (instructor && !choosesBelow) ? [] : scope.staffed;
 		}
 		return [];
 	});
@@ -125,7 +128,8 @@
 		volume = savedVolume();
 		markAllSeen();
 		turnedOff = savedHidden();
-		showBelow = savedBelow();
+		belowAsController = savedBelow();
+		belowAsInstructor = savedBelow(true);
 		unlockSound();
 		const poll = setInterval(() => invalidate('app:watch'), 15_000);
 		const flash = setInterval(() => (flashOn = flashing && !flashOn), 1000);
@@ -225,8 +229,9 @@
 					below={choosesBelow ? showBelow : undefined}
 					onbelow={(on) => {
 						markAllSeen();
-						showBelow = on;
-						saveBelow(on);
+						if (instructor) belowAsInstructor = on;
+						else belowAsController = on;
+						saveBelow(on, instructor);
 						toast('success', 'Setting saved.');
 					}}
 					onvolume={(picked) => {
