@@ -303,9 +303,9 @@ describe('route page', () => {
 			screen.getByText(callsign).closest('details')!.querySelector('dl > div:last-child dd');
 		// Neither shown nor ruled out: taken as RNAV 1, and marked.
 		expect(navigation('TST9')).toHaveTextContent(/^RNAV 1 Assumed$/);
-		expect(navigation('TST8')).toHaveTextContent('RNAV 1 on departure, Point-to-point on arrival');
+		expect(navigation('TST8')).toHaveTextContent('RNAV 1 on departure, General RNAV on arrival');
 		expect(navigation('TST7')).toHaveTextContent(/^RNAV 1$/);
-		expect(navigation('TST6')).toHaveTextContent(/^Point-to-point$/);
+		expect(navigation('TST6')).toHaveTextContent(/^General RNAV$/);
 		expect(navigation('TST5')).toHaveTextContent(/^Conventional$/);
 	});
 
@@ -1356,7 +1356,7 @@ describe('route page', () => {
 			expect(options.slice(1).map((option) => option.textContent)).toEqual([
 				'RNAV 1',
 				'RNAV 1 (assumed)',
-				'Point-to-point',
+				'General RNAV',
 				'Conventional'
 			]);
 			const typed = {

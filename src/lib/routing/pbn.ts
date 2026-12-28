@@ -4,7 +4,13 @@
  * A route names its needs as criteria; all must be met, and none means anyone can fly it:
  *   - `rnav-departure`: starts with an RNAV SID, needs RNAV 1.
  *   - `rnav-arrival`: ends with an RNAV STAR, needs RNAV 1.
- *   - `point-to-point`: goes direct between waypoints, needs any area navigation.
+ *   - `point-to-point`: goes direct between waypoints, needs any area navigation, which the FAA
+ *     calls general RNAV: "the ability to fly direct from one navaid or waypoint to another".
+ *
+ * The FAA's own account of how ERAM reads a plan is its En Route Automation Flight Planning
+ * Interface Guide, version 3.2 of 2025-08-20, cited here as "the FAA guide". Section 4.2.3:
+ * ERAM "processes codes in Item 18 PBN/ to determine eligibility for automated preferred
+ * routings and for SIDs and STARs".
  *
  * `judge` answers for one criteria: shown, ruled out or unsure (ict 0016). What to do about the
  * answer is `settle`'s.
@@ -15,14 +21,24 @@
  *     parsed, never the whole string searched.
  *   - `remarks` (Item 18) holds `PBN/A1B1C1D1O1S1`: two-character codes, a navigation
  *     specification letter and a sensor digit. What matters here:
- *       D1 D2 D4   RNAV 1 (D3, DME/DME only, isn't accepted by the FAA)
- *       O1 O2      RNP 1, which covers RNAV 1
- *       C1 C2 C4   RNAV 2, for a criteria that asks no more
- *     PBN codes don't say departure or arrival: a code covers every phase.
+ *       D1 D2 D4   RNAV 1 (the FAA guide, 4.2.3). D3, DME/DME only, "is never adequate"
+ *                  (Appendix C.1).
+ *       O1 O2      RNP 1, which is "eligible for all RNAV 1 and RNAV 2 routes" (Appendix C.2).
+ *                  ICT has no RNP 1 criteria of its own yet: O1 and O2 count only as RNAV 1.
+ *       C1 C2 C4   RNAV 2 (4.2.3), for a criteria that asks no more
+ *     PBN codes don't say departure or arrival: a code covers every phase, as in ERAM, which
+ *     "will assume that the flight is eligible for both departure and arrival routes" (4.2.4).
  *   - `remarks` may also hold `NAV/RNVD1E2A1`: the RNAV level for each phase, 0 to decline it.
  *     Only the 0 is read. A level there proves nothing (the user, 2026-12-26; ict 0026):
  *     SimBrief writes `NAV/RNVD1E2A1` into plans whose pilot never set it, so a 747 with
- *     `PBN/A1B5L1` was shown as RNAV 1 on that line alone. PBN/ is the only proof.
+ *     `PBN/A1B5L1` was shown as RNAV 1 on that line alone. PBN/ is the only proof, and the
+ *     FAA guide agrees: ERAM's eligibility is read from PBN/, and codes in NAV/ are "not
+ *     necessary for FAA processing" (Appendix C.3).
+ *
+ * Two places ICT differs from ERAM on purpose. A plan with `R` or `G` and no PBN/ code has no
+ * RNAV 1 eligibility in ERAM; ICT assumes it (ict 0025). And `point-to-point` is met here by
+ * the Item 10 letters ZID's adaptation names; the FAA guide says only that any PBN/ code is
+ * sufficient for general RNAV.
  */
 
 /**

@@ -27,13 +27,18 @@ export function routeName({ source, id, label }: Pick<SettledRoute, 'source' | '
 	return `${SOURCE[source]} ${label ?? id}`;
 }
 
-/** The best navigation the plan allows, by phase where the two differ. */
+/**
+ * The best navigation the plan allows, by phase where the two differ, in the FAA's words for a
+ * flight's capability: "RNAV 1", and "general RNAV", "the ability to fly direct from one navaid
+ * or waypoint to another" (FAA En Route Automation Flight Planning Interface Guide 3.2, 4.2.3),
+ * which is what a point-to-point route needs. "Conventional" is ICT's own word for neither.
+ */
 export function navigationName({ departure, arrival, pointToPoint }: NavBasis): string {
 	const spec = {
 		shown: 'RNAV 1',
 		// Neither shown nor ruled out: taken as RNAV 1, and marked (the user, 2026-12-26).
 		unsure: 'RNAV 1',
-		'ruled-out': pointToPoint === 'shown' ? 'Point-to-point' : 'Conventional'
+		'ruled-out': pointToPoint === 'shown' ? 'General RNAV' : 'Conventional'
 	};
 	if (spec[departure] === spec[arrival]) return spec[departure];
 	return `${spec[departure]} on departure, ${spec[arrival]} on arrival`;
@@ -44,12 +49,7 @@ export const navigationAssumed = ({ departure, arrival }: NavBasis) =>
 	departure === 'unsure' || arrival === 'unsure';
 
 /** What an instructor can file a flight with, in the words its Navigation row will have. */
-export const NAVIGATIONS = [
-	'RNAV 1',
-	'RNAV 1 (assumed)',
-	'Point-to-point',
-	'Conventional'
-] as const;
+export const NAVIGATIONS = ['RNAV 1', 'RNAV 1 (assumed)', 'General RNAV', 'Conventional'] as const;
 export type Navigation = (typeof NAVIGATIONS)[number];
 
 /**

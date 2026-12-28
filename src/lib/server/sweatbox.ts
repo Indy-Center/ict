@@ -124,7 +124,7 @@ const FILED_AS: Record<Navigation, { equipment: string; suffix: string; pbn: str
 	// R with no PBN/: the plan doesn't say.
 	'RNAV 1 (assumed)': { equipment: 'SDGIRW', suffix: 'L', pbn: '' },
 	// Area navigation, and codes that stop at RNAV 2.
-	'Point-to-point': { equipment: 'SDGIRW', suffix: 'L', pbn: 'PBN/A1B1C1' },
+	'General RNAV': { equipment: 'SDGIRW', suffix: 'L', pbn: 'PBN/A1B1C1' },
 	Conventional: { equipment: 'SDF', suffix: 'A', pbn: '' }
 };
 

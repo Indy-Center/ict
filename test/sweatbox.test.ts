@@ -333,7 +333,7 @@ describe('flights on a sweatbox', () => {
 		it.each([
 			['RNAV 1', ['shown', 'shown', 'shown'], 'RNAV 1', false],
 			['RNAV 1 (assumed)', ['unsure', 'unsure', 'shown'], 'RNAV 1', true],
-			['Point-to-point', ['ruled-out', 'ruled-out', 'shown'], 'Point-to-point', false],
+			['General RNAV', ['ruled-out', 'ruled-out', 'shown'], 'General RNAV', false],
 			['Conventional', ['ruled-out', 'ruled-out', 'ruled-out'], 'Conventional', false]
 		])('files %s, which the row reads back', async (navigation, states, words, assumed) => {
 			const { navigationAssumed, navigationName } = await import('../src/lib/routing/wording');
