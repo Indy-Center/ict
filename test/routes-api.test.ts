@@ -17,16 +17,15 @@ import { CMS_ENV } from './fixtures/feed';
 import { now } from './fixtures/watch';
 
 describe('routeData', () => {
-	it('serves only the sample routes for the pair until the CMS is switched on', async () => {
+	it('serves only the sample routes until the CMS is switched on', async () => {
 		const fetcher = vi.fn();
-		const data = await routeData(fetcher, undefined, 'KIND', 'KORD');
+		const data = await routeData(fetcher, undefined);
 		expect(data.sample).toBe(true);
 		expect(data.adars.length).toBeGreaterThan(0);
-		expect(data.adars.every((r) => r.departures.includes('KIND'))).toBe(true);
 		expect(fetcher).not.toHaveBeenCalled();
 	});
 
-	it('asks the CMS for the pair when switched on', async () => {
+	it('asks the CMS for every route when switched on', async () => {
 		const fetcher = vi.fn(async (url: string) => {
 			if (url.includes('/adars')) return Response.json({ release: {}, adars: [] });
 			if (url.includes('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [] });
@@ -34,7 +33,7 @@ describe('routeData', () => {
 			if (url.includes('/adrs')) return Response.json({ release: {}, adrs: [] });
 			return Response.json([]);
 		});
-		const data = await routeData(fetcher as never, CMS_ENV, 'KAAA', 'KBBB');
+		const data = await routeData(fetcher as never, CMS_ENV);
 		expect(data).toEqual({
 			adars: [],
 			classes: [],
@@ -44,10 +43,9 @@ describe('routeData', () => {
 			adrs: [],
 			sample: false
 		});
-		expect(fetcher).toHaveBeenCalledWith(
-			'https://cms.flyindycenter.com/api/routing/v1/adars?departure=KAAA&arrival=KBBB',
-			{ headers: { Authorization: 'Bearer smp-invented-token' } }
-		);
+		expect(fetcher).toHaveBeenCalledWith('https://cms.flyindycenter.com/api/routing/v1/adars', {
+			headers: { Authorization: 'Bearer smp-invented-token' }
+		});
 	});
 
 	it('serves invented CDRs with the sample routes', async () => {

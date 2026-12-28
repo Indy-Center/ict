@@ -59,7 +59,7 @@ export type RouteData = {
 	cdrFile: CdrData['file'];
 	/** What each criteria a route names asks of a flight plan (ict 0017). */
 	navCriteria: NavCriteria[];
-	/** Every ADR, whatever the pair asked for: they have no arrival. */
+	/** Every ADR ERAM applies: the parked ones are dropped as they're read. */
 	adrs: Adr[];
 	/** True while the routes are invented, because the app isn't reading the CMS. */
 	sample: boolean;
@@ -153,8 +153,7 @@ function adrData(read: Reader): Promise<Adr[]> {
 }
 
 /**
- * ADARs, CDRs, ADRs, the navigation criteria and every aircraft class. ADARs and CDRs are those
- * for one airport pair, or with no pair all of them.
+ * ADARs, CDRs, ADRs, the navigation criteria and every aircraft class: all of each.
  *
  * `ROUTES_SOURCE=cms` reads the CMS; anything else serves the invented sample data. Reading the
  * CMS never falls back to it: with no token, or when the ADARs or the classes can't be read and no
@@ -162,25 +161,13 @@ function adrData(read: Reader): Promise<Adr[]> {
  */
 export async function routeData(
 	fetcher: typeof fetch,
-	env: CmsEnv | undefined,
-	departure?: string,
-	arrival?: string
+	env: CmsEnv | undefined
 ): Promise<RouteData> {
-	const pair = (adar: Adar) =>
-		departure === undefined ||
-		arrival === undefined ||
-		(adar.departures.includes(departure) && adar.arrivals.includes(arrival));
-
-	const cdrPair = (cdr: Cdr) =>
-		departure === undefined ||
-		arrival === undefined ||
-		(cdr.departure === departure && cdr.arrival === arrival);
-
 	if (!fromCms(env)) {
 		return {
-			adars: SAMPLE_ADARS.filter(pair),
+			adars: SAMPLE_ADARS,
 			classes: SAMPLE_CLASSES,
-			cdrs: SAMPLE_CDRS.filter(cdrPair),
+			cdrs: SAMPLE_CDRS,
 			cdrFile: SAMPLE_CDR_FILE,
 			navCriteria: DEFAULT_NAV_CRITERIA,
 			adrs: SAMPLE_ADRS.filter((adr) => !isParked(adr)),
@@ -189,10 +176,9 @@ export async function routeData(
 	}
 
 	const read = routingReader(fetcher, env);
-	const query = departure && arrival ? `?${new URLSearchParams({ departure, arrival })}` : '';
 	const [adars, classes, coded, criteria, adrs] = await Promise.all([
-		adarCache(query || 'all', async () => {
-			const body = await read<{ adars: Adar[] }>(`adars${query}`);
+		adarCache('all', async () => {
+			const body = await read<{ adars: Adar[] }>('adars');
 			if (!Array.isArray(body.adars)) throw new Error('CMS sent no ADAR list');
 			return body.adars;
 		}),
@@ -204,7 +190,7 @@ export async function routeData(
 	return {
 		adars,
 		classes,
-		cdrs: coded.cdrs.filter(cdrPair),
+		cdrs: coded.cdrs,
 		cdrFile: coded.file,
 		navCriteria: criteria,
 		adrs,
