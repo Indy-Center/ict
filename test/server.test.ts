@@ -1582,8 +1582,8 @@ describe('watch', () => {
 			expect(await outcome({ prefiles: [prefile()] })).toEqual(HELD_BACK);
 		});
 
-		it('is held back with the route first filed, though the flight left on another', async () => {
-			const amended = flown({ lastRoute: 'SMPAA SMPAB SMPAR1' });
+		it('is held back whatever route it has: one changed before connecting, then amended', async () => {
+			const amended = flown({ firstRoute: 'SMPYY', lastRoute: 'SMPAA SMPAB SMPAR1' });
 			expect(await outcome({ prefiles: [prefile()] }, amended)).toEqual(HELD_BACK);
 		});
 
@@ -1614,7 +1614,6 @@ describe('watch', () => {
 			['callsign', flown({ callsign: 'SMP8' })],
 			['departure', flown({ departure: 'KCMH' })],
 			['arrival', flown({ arrival: 'KCVG' })],
-			['route', flown({ firstRoute: 'SMPYY', lastRoute: 'SMPYY' })],
 			['universe', flown({ universe: 'sweatbox1' })],
 			['connection', flown({ lastConnectedAt: null, departedAt: null, leftAt: ago(2) })]
 		])('is listed when no row has its %s', async (_, row) => {

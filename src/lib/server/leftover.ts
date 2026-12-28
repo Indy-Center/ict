@@ -11,9 +11,10 @@ const at = (airport: string) => airport.trim().toUpperCase();
 
 /**
  * The callsigns, among these live flights at these airports, of the prefiles left over from a
- * flight already flown (ict 0015): the shared record saw the same callsign, airports and route
- * connected in the last 24 hours, and the prefile hasn't been updated since. Its route is the one
- * the flight had first or last: a plan amended before departure can leave the first one behind.
+ * flight already flown (ict 0015): the shared record saw the same callsign and airports connected
+ * in the last 24 hours, and the prefile hasn't been updated since. Its route isn't compared (the
+ * user, 2026-12-28): one changed before connecting and amended after matched no route the record
+ * kept, and a new plan is told by when it was updated.
  *
  * Only a prefile is ever one, and only when the feed says when it was updated. Throws when the
  * record can't be read.
@@ -38,8 +39,6 @@ export async function leftoverPrefiles(
 			callsign: flights.callsign,
 			departure: flights.departure,
 			arrival: flights.arrival,
-			firstRoute: flights.firstRoute,
-			lastRoute: flights.lastRoute,
 			lastConnectedAt: flights.lastConnectedAt
 		})
 		.from(flights)
@@ -57,7 +56,6 @@ export async function leftoverPrefiles(
 				row.callsign === callsign &&
 				row.departure === at(plan.departure) &&
 				row.arrival === at(plan.arrival) &&
-				[row.firstRoute, row.lastRoute].includes(plan.route.trim()) &&
 				row.lastConnectedAt !== null &&
 				updated < row.lastConnectedAt.getTime()
 		)
