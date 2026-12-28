@@ -183,6 +183,12 @@ const REQUIRED = {
 	route: 'route'
 };
 
+/** An airport as typed, in capitals; three letters are an FAA code, so "IND" is KIND. */
+function icao(typed: string) {
+	const code = typed.toUpperCase();
+	return /^[A-Z]{3}$/.test(code) ? `K${code}` : code;
+}
+
 /**
  * What an instructor on a sweatbox acts with, null for anyone else: only they file and delete
  * flights (the maintainer's ruling). Throws when their lists can't be read.
@@ -192,12 +198,12 @@ async function instructing(event: RequestEvent) {
 	const { watch, watcher } = await watchFor(who);
 	const { scope, flights, valid } = watch;
 	if (!who.session || !watcher || !('instructor' in scope && scope.instructor)) return null;
-	const { universe, feed } = watcher;
+	const { universe, feed, watched } = watcher;
 	if (universe === 'live') return null;
 	const { DB } = who.env ?? {};
 	if (!DB) throw new Error('No database to keep the flight in');
 	const cid = String(who.session.user.cid);
-	return { DB, universe, feed, cid, now: who.now, listed: [...flights, ...valid] };
+	return { DB, universe, feed, watched, cid, now: who.now, listed: [...flights, ...valid] };
 }
 type Instructing = NonNullable<Awaited<ReturnType<typeof instructing>>>;
 
@@ -280,14 +286,22 @@ export const actions: Actions = {
 			errors.altitude = 'Enter an altitude in feet or as a flight level.';
 		}
 		const callsign = field('callsign').toUpperCase();
+		// As typed when their lists watch that: a field with no ICAO code is watched by its FAA one.
+		const asTyped = field('departure').toUpperCase();
+		const departure = seat.watched.has(asTyped) ? asTyped : icao(asTyped);
+		// One filed from anywhere else is on no list of theirs: they could never see or delete it,
+		// and its callsign would be taken until the clean-up (the user, 2026-12-27).
+		if (departure && !seat.watched.has(departure)) {
+			errors.departure = `${departure} isn't a departure airport on your lists.`;
+		}
 		if (!navigation || Object.keys(errors).length > 0) return fail(400, { errors });
 
 		const { DB, universe, feed, cid, now } = seat;
 		const typed = {
 			callsign,
 			aircraftType: field('aircraftType').toUpperCase(),
-			departure: field('departure').toUpperCase(),
-			arrival: field('arrival').toUpperCase(),
+			departure,
+			arrival: icao(field('arrival')),
 			altitude: field('altitude'),
 			navigation,
 			route: spaced(field('route')),

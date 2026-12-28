@@ -3291,7 +3291,7 @@ describe("controllers' choices, shared", () => {
 					data: { errors: { callsign: 'BOX1 is already filed on Sweatbox 1.' } }
 				};
 				expect(await fileAs(teacher)).toMatchObject(duplicate);
-				expect(await fileAs(teacher, { callsign: 'box1', departure: 'KSDF' })).toMatchObject(
+				expect(await fileAs(teacher, { callsign: 'box1', arrival: 'KSDF' })).toMatchObject(
 					duplicate
 				);
 				expect(await rows()).toHaveLength(1);
@@ -3311,13 +3311,34 @@ describe("controllers' choices, shared", () => {
 				expect(await rows()).toHaveLength(1);
 			});
 
-			it('takes an airport nobody watches and a type and route that mean nothing', async () => {
+			it('takes an arrival, a type and a route that mean nothing', async () => {
 				const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
-				const odd = { aircraftType: 'ZZZZ', departure: 'KZZZ', arrival: 'XX', route: '?' };
+				const odd = { aircraftType: 'ZZZZ', arrival: 'XX', route: '?' };
 				expect(await fileAs(teacher, odd)).toBeUndefined();
-				expect(await rows()).toHaveLength(1);
-				expect(callsigns(await sees(teacher))).toEqual([]);
+				expect(await rows()).toMatchObject([{ departure: 'KIND', arrival: 'XX' }]);
+				expect(callsigns(await sees(teacher))).toEqual(['BOX1']);
 			});
+
+			it('reads three letters as an FAA code', async () => {
+				const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
+				expect(await fileAs(teacher, { departure: 'ind', arrival: 'ord' })).toBeUndefined();
+				expect(await rows()).toMatchObject([{ departure: 'KIND', arrival: 'KORD' }]);
+				expect(callsigns(await sees(teacher))).toEqual(['BOX1']);
+			});
+
+			// They could never see or delete it, and its callsign would be taken.
+			it.each(['KZZZ', 'KCMH', 'ZZZ'])(
+				'refuses a departure of %s, not on their lists',
+				async (departure) => {
+					const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
+					const named = departure.length === 3 ? `K${departure}` : departure;
+					expect(await fileAs(teacher, { departure })).toMatchObject({
+						status: 400,
+						data: { errors: { departure: `${named} isn't a departure airport on your lists.` } }
+					});
+					expect(await rows()).toEqual([]);
+				}
+			);
 
 			it('deletes one from every list there', async () => {
 				const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
