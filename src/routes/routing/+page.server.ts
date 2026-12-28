@@ -94,7 +94,9 @@ export const load: PageServerLoad = async (event) => {
 		// Without the CMS, the routes are invented and the page says so.
 		sample: who.demo || event.platform?.env?.ROUTES_SOURCE !== 'cms',
 		watch: await readLists(who),
-		auditLink: isAuditor(event) ? audit : undefined
+		auditLink: isAuditor(event) ? audit : undefined,
+		// For every member, on a position or not: it needs none.
+		searchLink: who.demo ? '/routing/search?demo' : '/routing/search'
 	};
 };
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Alert, EmptyState, PageHeader, toast } from '@indy-center/centerline-svelte';
+	import { Alert, Button, EmptyState, PageHeader, toast } from '@indy-center/centerline-svelte';
 	import { onMount } from 'svelte';
 	import { invalidate } from '$app/navigation';
 	import {
@@ -166,7 +166,14 @@
 {/snippet}
 
 <div class="mx-auto max-w-6xl space-y-6 px-4 py-8">
-	<PageHeader title="Routing">Departures that need a reroute.</PageHeader>
+	<PageHeader title="Routing">
+		Departures that need a reroute.
+		{#snippet actions()}
+			{#if data.searchLink}
+				<Button variant="secondary" href={data.searchLink}>Route search</Button>
+			{/if}
+		{/snippet}
+	</PageHeader>
 
 	{#if data.sample}
 		<Alert level="caution" title="Sample routes">

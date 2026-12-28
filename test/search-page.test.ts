@@ -1,0 +1,71 @@
+import { render, screen, within } from '@testing-library/svelte';
+import { describe, expect, it, vi } from 'vitest';
+import { page } from '$app/state';
+import { routeName } from '$lib/routing/wording';
+import { load as loadRouting } from '../src/routes/routing/+page.server';
+import RoutingPage from '../src/routes/routing/+page.svelte';
+import { load } from '../src/routes/routing/search/+page.server';
+import SearchPage from '../src/routes/routing/search/+page.svelte';
+
+vi.mock('$app/state', () => ({ page: { url: new URL('https://tools.example/') } }));
+vi.mock('$app/navigation', () => ({ goto: vi.fn(), invalidate: vi.fn() }));
+
+// jsdom has no ResizeObserver, which Centerline's Table watches its width with.
+vi.stubGlobal(
+	'ResizeObserver',
+	class {
+		observe() {}
+		disconnect() {}
+	}
+);
+
+/** Opens the search at this address, on the invented sample routes. */
+async function show(query: string) {
+	const url = new URL(`https://tools.example/routing/search${query}`);
+	page.url = url as typeof page.url;
+	const data = (await load({ url, fetch, platform: undefined } as never))!;
+	render(SearchPage, { props: { data } } as never);
+	return data;
+}
+
+describe('the route search page', () => {
+	it('lists the routes found, each named as a row names a route, and says they are samples', async () => {
+		const data = await show('?demo');
+		expect(screen.getByRole('heading', { level: 1, name: 'Route search' })).toBeInTheDocument();
+		expect(screen.getByText('Sample routes')).toBeInTheDocument();
+		const table = screen.getByRole('table', { name: /^Routes 1 to/ });
+		expect(within(table).getAllByRole('rowheader')).toHaveLength(data.routes.length);
+		expect(within(table).getAllByText(routeName(data.routes[0]))[0]).toBeInTheDocument();
+		expect(screen.getByText(/routes match$/)).toHaveTextContent(`${data.total} routes match`);
+		// The demo's stand-in goes with every link.
+		expect(screen.getByRole('link', { name: 'Back to Routing' })).toHaveAttribute(
+			'href',
+			'/routing?demo='
+		);
+	});
+
+	it('fills the form from the address, and says when nothing fits', async () => {
+		await show('?departure=sma&text=NOSUCHFIXANYWHERE&source=cdr&altitude=FL350');
+		expect(screen.getByRole('textbox', { name: /^Departure/ })).toHaveValue('KSMA');
+		expect(screen.getByRole('textbox', { name: /^Route contains/ })).toHaveValue(
+			'NOSUCHFIXANYWHERE'
+		);
+		expect(screen.getByRole('combobox', { name: 'Source' })).toHaveValue('cdr');
+		expect(screen.getByRole('textbox', { name: /^Altitude/ })).toHaveValue('FL350');
+		expect(screen.getByRole('heading', { name: 'No routes match' })).toBeInTheDocument();
+		expect(screen.queryByRole('table')).not.toBeInTheDocument();
+	});
+});
+
+describe('the link to the route search', () => {
+	it('is on /routing for a member on no position', async () => {
+		const url = new URL('https://tools.example/routing?demo=none');
+		page.url = url as typeof page.url;
+		const event = { url, fetch, platform: undefined, locals: { session: null }, depends: () => {} };
+		render(RoutingPage, { props: { data: await loadRouting(event as never) } } as never);
+		expect(screen.getByRole('link', { name: 'Route search' })).toHaveAttribute(
+			'href',
+			'/routing/search?demo'
+		);
+	});
+});

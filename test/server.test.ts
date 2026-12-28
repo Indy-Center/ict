@@ -1925,7 +1925,8 @@ describe('watch', () => {
 				signedIn: true,
 				openAll: false,
 				sample: false,
-				watch: null
+				watch: null,
+				searchLink: '/routing/search'
 			});
 			expect(log()).toContain('CMS_API_TOKEN is not set');
 			expect(asked.filter(({ url }) => url.startsWith(ROUTING))).toEqual([]);
