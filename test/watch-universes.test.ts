@@ -183,7 +183,7 @@ describe('watch', () => {
 				});
 			const sims = [sim('IND_GND'), sim('IND_TWR')];
 
-			it.each(['Instructor', 'Controller'])('is their own entry, as %s', async (role) => {
+			it.each(['Instructor', 'Controller'])('is on their own, the highest, as %s', async (role) => {
 				const { scope } = await seen({ sweatbox1: [...sims, on('IND_APP', { role })] });
 				expect(scope).toMatchObject({
 					kind: 'session',
@@ -199,8 +199,35 @@ describe('watch', () => {
 				expect(scope).toMatchObject({ staffed: ['KIND'] });
 			});
 
-			it('is on no position there with none of their own', async () => {
-				expect((await seen({ sweatbox1: sims })).scope).toEqual({ kind: 'offline' });
+			it('is on the highest position signed on with their CID, a simulated one too', async () => {
+				const lesson = [...sims, sim('IND_83_CTR'), on('IND_APP', { role: 'Instructor' })];
+				expect((await seen({ sweatbox1: lesson })).scope).toMatchObject({
+					kind: 'all',
+					universe: 'sweatbox1',
+					instructor: true,
+					staffed: ['KIND']
+				});
+			});
+
+			it('is their own login between two of one level, whichever the feed lists first', async () => {
+				const lesson = [
+					sim('IND_E_APP'),
+					on('IND_W_APP', { role: 'Instructor' }),
+					sim('IND_F_APP')
+				];
+				expect((await seen({ sweatbox1: lesson })).scope).toMatchObject({
+					instructor: true,
+					callsigns: ['IND_W_APP']
+				});
+			});
+
+			it('is on the highest simulated one, and no instructor, with no login of their own', async () => {
+				expect((await seen({ sweatbox1: sims })).scope).toMatchObject({
+					kind: 'session',
+					instructor: false,
+					level: 'cab',
+					airports: ['KIND']
+				});
 			});
 		});
 

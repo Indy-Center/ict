@@ -83,8 +83,10 @@ function toWorked(position: OnlineController['positions'][number]) {
  *
  * A lesson's simulated controllers are in a sweatbox's feed with the CID of the member who
  * started it, so one CID can have many entries there (seen 2026-12-28: nine beside the member's
- * own). A simulated one is never the member. Of the rest, the one with the Instructor role is,
- * and with none the first.
+ * own). Whoever runs a lesson controls every one of them, so they are on the highest position
+ * signed on with their CID, simulated ones included (the user, 2026-12-28); between two of one
+ * level, their own login, and of those an instructor's. They are an instructor when a login of
+ * their own is: a simulated controller's role is never read.
  */
 async function findMember(
 	fetcher: typeof fetch,
@@ -97,11 +99,12 @@ async function findMember(
 	for (const universe of ['sweatbox1', 'sweatbox2'] as const) {
 		try {
 			const online = await readControllers(fetcher, universe, now, feedKey);
-			const mine = online.filter(
-				(c) => String(c.vatsimData.cid) === String(session.user.cid) && !simulated(c)
-			);
-			const self = mine.find((c) => c.role === 'Instructor') ?? mine[0];
-			if (self) return { universe, self };
+			const mine = online.filter((c) => String(c.vatsimData.cid) === String(session.user.cid));
+			const [highest] = mine.map((c) => ({ c, place: place(c) })).sort((a, b) => b.place - a.place);
+			if (!highest) continue;
+			const teaching = mine.some((c) => !simulated(c) && c.role === 'Instructor');
+			const role = teaching ? 'Instructor' : simulated(highest.c) ? 'Controller' : highest.c.role;
+			return { universe, self: { ...highest.c, role } };
 		} catch (error) {
 			console.error('Sweatbox controllers unavailable', error);
 		}
@@ -116,6 +119,15 @@ async function findMember(
  */
 const simulated = (c: OnlineController) =>
 	/created by ATCTrainer/i.test(c.vatsimData.controllerInfo ?? '');
+
+const HEIGHT = { center: 3, tracon: 2, cab: 1 };
+
+/** Where an entry stands among one CID's: by level, then the member's own, then an instructor's. */
+function place(c: OnlineController): number {
+	const level = staffing(c)?.level;
+	const own = simulated(c) ? 0 : c.role === 'Instructor' ? 2 : 1;
+	return (level ? HEIGHT[level] : 0) * 10 + own;
+}
 
 /** Who of these is controlling in Indy Center. An observer isn't, nor is anyone inactive. */
 export function controlling(online: OnlineController[]): Staffing[] {
