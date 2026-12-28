@@ -31,7 +31,7 @@
 	const PATH = '/routing/search';
 
 	const SOURCE: Record<(typeof SOURCES)[number], string> = {
-		event: 'Event',
+		event: 'TMU',
 		adar: 'ADAR',
 		manual: 'Manual',
 		rmt: 'RMT',

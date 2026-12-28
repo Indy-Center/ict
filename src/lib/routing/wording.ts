@@ -12,8 +12,9 @@ export const SWEATBOXES = {
 	sweatbox2: 'Sweatbox 2'
 } as const;
 
+/** An event route is named for who issues it, traffic management (the user, 2026-12-28). */
 const SOURCE: Record<SettledRoute['source'], string> = {
-	event: 'Event',
+	event: 'TMU',
 	adar: 'ADAR',
 	manual: 'Manual',
 	rmt: 'RMT',
