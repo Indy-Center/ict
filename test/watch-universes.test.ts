@@ -172,15 +172,35 @@ describe('watch', () => {
 			}
 		});
 
-		it("is the instructor's own entry when a lesson's other positions carry their CID", async () => {
-			// A lesson's simulated controllers sign on with the instructor's CID, before the instructor.
-			const lesson = [on('IND_GND'), on('IND_TWR'), on('IND_APP', { role: 'Instructor' })];
-			expect((await seen({ sweatbox1: lesson })).scope).toMatchObject({
-				kind: 'session',
-				universe: 'sweatbox1',
-				instructor: true,
-				level: 'tracon',
-				callsigns: ['IND_APP']
+		describe("with a lesson's simulated controllers, which carry the member's CID", () => {
+			const sim = (callsign: string) =>
+				controller(CID, callsign, {
+					vatsimData: {
+						cid: CID,
+						callsign,
+						controllerInfo: 'Automated connection created by ATCTrainer'
+					}
+				});
+			const sims = [sim('IND_GND'), sim('IND_TWR')];
+
+			it.each(['Instructor', 'Controller'])('is their own entry, as %s', async (role) => {
+				const { scope } = await seen({ sweatbox1: [...sims, on('IND_APP', { role })] });
+				expect(scope).toMatchObject({
+					kind: 'session',
+					universe: 'sweatbox1',
+					instructor: role === 'Instructor',
+					level: 'tracon',
+					callsigns: ['IND_APP']
+				});
+			});
+
+			it('counts them as staffed below, as anyone else there is', async () => {
+				const { scope } = await seen({ sweatbox1: [...sims, on('IND_APP')] });
+				expect(scope).toMatchObject({ staffed: ['KIND'] });
+			});
+
+			it('is on no position there with none of their own', async () => {
+				expect((await seen({ sweatbox1: sims })).scope).toEqual({ kind: 'offline' });
 			});
 		});
 

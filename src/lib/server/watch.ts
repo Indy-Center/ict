@@ -81,9 +81,10 @@ function toWorked(position: OnlineController['positions'][number]) {
  * The universe the member is in, and their entry there. Live wins; only a member who isn't on it
  * is looked for on the sweatboxes, by CID. A feed that can't say counts as them not being on it.
  *
- * A lesson's simulated controllers are in a sweatbox's feed with the CID of the instructor who
- * started it, so one CID can have many entries there (seen 2026-12-28: nine beside the
- * instructor's own). The one with the Instructor role is the member; with none, the first.
+ * A lesson's simulated controllers are in a sweatbox's feed with the CID of the member who
+ * started it, so one CID can have many entries there (seen 2026-12-28: nine beside the member's
+ * own). A simulated one is never the member. Of the rest, the one with the Instructor role is,
+ * and with none the first.
  */
 async function findMember(
 	fetcher: typeof fetch,
@@ -96,7 +97,9 @@ async function findMember(
 	for (const universe of ['sweatbox1', 'sweatbox2'] as const) {
 		try {
 			const online = await readControllers(fetcher, universe, now, feedKey);
-			const mine = online.filter((c) => String(c.vatsimData.cid) === String(session.user.cid));
+			const mine = online.filter(
+				(c) => String(c.vatsimData.cid) === String(session.user.cid) && !simulated(c)
+			);
 			const self = mine.find((c) => c.role === 'Instructor') ?? mine[0];
 			if (self) return { universe, self };
 		} catch (error) {
@@ -105,6 +108,14 @@ async function findMember(
 	}
 	return null;
 }
+
+/**
+ * A controller ATCTrainer signed on for a lesson, which says so in its controller info (read from
+ * Sweatbox 1's feed, 2026-12-28). It carries the CID of the member who started the lesson, and
+ * counts as staffing like anyone else (the user, 2026-12-28).
+ */
+const simulated = (c: OnlineController) =>
+	/created by ATCTrainer/i.test(c.vatsimData.controllerInfo ?? '');
 
 /** Who of these is controlling in Indy Center. An observer isn't, nor is anyone inactive. */
 export function controlling(online: OnlineController[]): Staffing[] {
@@ -115,8 +126,9 @@ export function controlling(online: OnlineController[]): Staffing[] {
 }
 
 /**
- * Everyone else controlling in Indy Center, in the member's universe. Nobody when vNAS can't say: a
- * flight listed for two controllers is better than one listed for neither.
+ * Everyone else controlling in Indy Center, in the member's universe, the controllers their own
+ * lesson simulates included. Nobody when vNAS can't say: a flight listed for two controllers is
+ * better than one listed for neither.
  */
 async function othersOnline(
 	fetcher: typeof fetch,
@@ -128,7 +140,7 @@ async function othersOnline(
 	try {
 		const online = await readControllers(fetcher, universe, now, feedKey);
 		return controlling(
-			online.filter((c) => String(c.vatsimData.cid) !== String(self.vatsimData.cid))
+			online.filter((c) => String(c.vatsimData.cid) !== String(self.vatsimData.cid) || simulated(c))
 		);
 	} catch (error) {
 		console.error('vNAS controllers unavailable', error);
