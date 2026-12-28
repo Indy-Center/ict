@@ -118,10 +118,11 @@
 		<dt>Departed</dt>
 		<dd class="space-y-1">
 			{#if flight.departedAt}
-				{@render route(flight.departedRoute)}
+				<!-- When first: "none filed" alone read as a flight that didn't depart. -->
 				<p>{@render zulu(flight.departedAt)}</p>
+				{@render route(flight.departedRoute)}
 			{:else if flight.leftAt}
-				Left without departing, {@render zulu(flight.leftAt)}
+				Never departed, last seen {@render zulu(flight.leftAt)}
 			{:else}
 				Not yet
 			{/if}
@@ -162,7 +163,8 @@
 					By <span class="font-mono">{flight.choiceCid ?? 'an unrecorded CID'}</span>
 					{at(flight.choicePosition)}{#if flight.choiceAt}, {@render zulu(flight.choiceAt)}{/if}
 				</p>
-				<p>Coordination {flight.choiceCoordinated ? 'confirmed' : 'not confirmed'}</p>
+				<!-- Nothing for one that needed none: the server refuses one that does without it. -->
+				{#if flight.choiceCoordinated}<p>Coordination confirmed</p>{/if}
 			{:else}
 				None
 			{/if}

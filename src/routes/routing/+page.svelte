@@ -184,6 +184,10 @@
 	<PageHeader title="Routing">
 		Departures that need a reroute.
 		{#snippet actions()}
+			<!-- Here and not in Settings, which a member on no position doesn't have. -->
+			{#if data.auditLink}
+				<Button variant="secondary" href={data.auditLink}>Routing audit</Button>
+			{/if}
 			{#if data.searchLink}
 				<Button variant="secondary" href={data.searchLink}>Route search</Button>
 			{/if}
@@ -257,7 +261,6 @@
 						turnedOff = codes;
 						saveHidden(codes);
 					}}
-					auditLink={data.auditLink}
 					below={choosesBelow ? showBelow : undefined}
 					onbelow={(on) => {
 						markAllSeen();

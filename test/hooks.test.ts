@@ -84,6 +84,17 @@ describe('the sign-in gate', () => {
 		});
 	});
 
+	it('refuses everything under the audit without the role, and leaves the page to its own check', async () => {
+		const member = async () => ({ user: {}, roles: ['member'] });
+		for (const path of ['/routing/audit/csv', '/routing/audit/anything-added-later']) {
+			expect(await visit(path, member)).toMatchObject({ thrown: { status: 403 }, served: false });
+		}
+		// Its load refuses, so the refusal is drawn as the app's error page.
+		expect(await visit('/routing/audit', member)).toEqual({ served: true });
+		const auditor = async () => ({ user: {}, roles: ['training:admin'] });
+		expect(await visit('/routing/audit/csv', auditor)).toEqual({ served: true });
+	});
+
 	it('serves a signed-in member, and the landing page to anyone', async () => {
 		expect(await visit('/routing', async () => ({ user: {} }))).toEqual({ served: true });
 		expect(await visit('/')).toEqual({ served: true });

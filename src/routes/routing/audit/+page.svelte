@@ -50,7 +50,7 @@
 		listed: 'Staffed, on a list',
 		unknown: 'Coverage unknown',
 		open: 'Not yet ended',
-		left: 'Left without departing'
+		left: 'Never departed'
 	};
 
 	/** The dev stand-in for the role (`auditor.ts`), kept in every link so it isn't lost. */
@@ -74,11 +74,19 @@
 	);
 
 	/** Another page under the address's own filters, so one that names none stays the last 7 days. */
-	function turnTo(wanted: number) {
+	async function turnTo(wanted: number) {
 		const there = new URLSearchParams(page.url.searchParams);
 		there.set('page', String(wanted));
-		goto(`${PATH}?${there}`, { keepFocus: true });
+		// To the top of the list, not of the page, which left the list off screen.
+		await goto(`${PATH}?${there}`, { keepFocus: true, noScroll: true });
+		list?.scrollIntoView({ block: 'start' });
 	}
+	/** The list of flights, above its table. */
+	let list = $state<HTMLElement>();
+	/** Whether the address names any filter: without one the page shows the last 7 days. */
+	const filtered = $derived(
+		[...page.url.searchParams.keys()].some((name) => name !== 'demo' && name !== 'auditor')
+	);
 </script>
 
 <svelte:head>
@@ -151,7 +159,14 @@
 				{/snippet}
 			</Field>
 		</div>
-		<Button type="submit">Apply filters</Button>
+		<div class="flex flex-wrap gap-2">
+			<Button type="submit">Apply filters</Button>
+			{#if filtered}
+				<Button variant="secondary" href="{PATH}?{new URLSearchParams(standIn)}">
+					Clear filters
+				</Button>
+			{/if}
+		</div>
 	</form>
 
 	<p class="sr-only" role="status">
@@ -185,6 +200,7 @@
 			No recorded flight fits these filters. Widen the dates or pick fewer of them.
 		</EmptyState>
 	{:else}
+		<div bind:this={list} class="scroll-mt-4"></div>
 		<Table>
 			{#snippet caption()}Flights {first} to {first + data.flights.length - 1} of {total}{/snippet}
 			<thead>
@@ -216,7 +232,7 @@
 									})}
 								</Chip>
 							{:else}
-								None
+								{flight.settlementKind ? 'No route fits' : 'Not settled'}
 							{/if}
 						</td>
 						<td class="whitespace-nowrap">

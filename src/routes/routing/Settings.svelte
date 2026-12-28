@@ -1,13 +1,5 @@
 <script lang="ts">
-	import {
-		Button,
-		Field,
-		FilterChip,
-		Icon,
-		Link,
-		Panel,
-		Switch
-	} from '@indy-center/centerline-svelte';
+	import { Button, Field, FilterChip, Icon, Panel, Switch } from '@indy-center/centerline-svelte';
 	import { mdiCogOutline } from '@mdi/js';
 	import { DEFAULT_VOLUME, type Volume } from '$lib/routing/alerts';
 
@@ -22,8 +14,7 @@
 		hidden = [],
 		onhidden,
 		below,
-		onbelow,
-		auditLink
+		onbelow
 	}: {
 		volume?: Volume;
 		onvolume?: (volume: Volume) => void;
@@ -35,8 +26,6 @@
 		/** Whether airports staffed below show too; left out when it isn't theirs to choose. */
 		below?: boolean;
 		onbelow?: (on: boolean) => void;
-		/** Where the routing audit is; left out for a member who may not open it. */
-		auditLink?: string;
 	} = $props();
 </script>
 
@@ -97,8 +86,5 @@
 				{/each}
 			</div>
 		</div>
-	{/if}
-	{#if auditLink}
-		<Link href={auditLink} class="mt-6 inline-flex min-h-11 items-center">Routing audit</Link>
 	{/if}
 </Panel>

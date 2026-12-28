@@ -105,7 +105,7 @@ describe('the audit page', () => {
 		expect(cells(/^Flights/, 'DEMO2')).toEqual([
 			'KIND–KCVG',
 			expect.stringContaining('1400Z'),
-			'None',
+			'Not settled',
 			'Not yet ended',
 			'Not yet ended'
 		]);
@@ -120,7 +120,7 @@ describe('the audit page', () => {
 			Navigation: 'RNAV 1 Assumed',
 			Flight: 'B738 · FL240',
 			Equipment: 'B738/M-SDGR/L',
-			Departed: expect.stringMatching(/^SMPAC SMPAD .*1430Z$/),
+			Departed: expect.stringMatching(/1430Z SMPAC SMPAD$/),
 			'Covered by': 'IND_TWR (tower cab)',
 			'First listed': expect.stringMatching(/1405Z, at IND_DEL$/),
 			Choice: expect.stringMatching(
@@ -176,13 +176,12 @@ describe('the audit page', () => {
 			Assigned: 'No route fits',
 			'Covered by': 'Nobody',
 			'First listed': expect.stringMatching(/1405Z, on no position$/),
-			Choice: expect.stringMatching(
-				/^Kept as filed By 1000003 on no position, .*1410Z Coordination not confirmed$/
-			)
+			// Nothing of coordination for a choice that confirmed none.
+			Choice: expect.stringMatching(/^Kept as filed By 1000003 on no position, .*1410Z$/)
 		});
 		expect(facts('DEMO4')['Covered by']).toBe("Unknown: vNAS couldn't say");
 		expect(facts('DEMO5')).toMatchObject({
-			Departed: expect.stringMatching(/^Left without departing, .*1500Z$/),
+			Departed: expect.stringMatching(/^Never departed, last seen .*1500Z$/),
 			'Covered by': 'Not recorded: it never departed'
 		});
 	});
@@ -213,7 +212,7 @@ describe('the audit page', () => {
 		expect(cells(counts, 'Staffed, on a list')).toEqual(['2', '2', '1', '1']);
 		expect(cells(counts, 'Coverage unknown')).toEqual(['1', '1', '0', '0']);
 		expect(cells(counts, 'Not yet ended')).toEqual(['1', '0', '0', '0']);
-		expect(cells(counts, 'Left without departing')).toEqual(['1', '0', '0', '0']);
+		expect(cells(counts, 'Never departed')).toEqual(['1', '0', '0', '0']);
 		expect(cells(counts, 'All flights')).toEqual(['7', '5', '2', '1']);
 		expect(screen.queryByText('DEMO8')).not.toBeInTheDocument();
 	});
@@ -245,6 +244,23 @@ describe('the audit page', () => {
 			expect(label).toHaveTextContent(`${name} (required)`);
 			expect(screen.getByLabelText(new RegExp(`^${name}`))).toBeRequired();
 		}
+	});
+
+	it('clears the filters back to the last 7 days, only when the address names one', async () => {
+		const first = await show('', []);
+		expect(screen.queryByRole('link', { name: 'Clear filters' })).not.toBeInTheDocument();
+		first.unmount();
+		const plain = await show('?departure=KIND', []);
+		expect(screen.getByRole('link', { name: 'Clear filters' })).toHaveAttribute(
+			'href',
+			'/routing/audit?'
+		);
+		plain.unmount();
+		await show('?demo&auditor&page=2', []);
+		expect(screen.getByRole('link', { name: 'Clear filters' })).toHaveAttribute(
+			'href',
+			'/routing/audit?demo=&auditor='
+		);
 	});
 
 	it('keeps the dev stand-in in the form, the CSV link and the pages', async () => {
@@ -284,20 +300,23 @@ describe("the watch list's link to the audit", () => {
 		const cookies = { get: () => undefined };
 		const event = { url, fetch, platform: undefined, locals: { session: null }, cookies, depends };
 		render(RoutingPage, { props: { data: await loadRouting(event as never) } } as never);
-		return within(screen.getByRole('region', { name: 'Settings' }));
 	}
 
-	it('shows in Settings to a member with the training:admin role', async () => {
-		const settings = await showRouting('?demo&auditor');
-		expect(settings.getByRole('link', { name: 'Routing audit' })).toHaveAttribute(
-			'href',
-			'/routing/audit?demo&auditor'
-		);
-	});
+	// `demo=none` is a member on no position, who has no Settings panel.
+	it.each(['?demo&auditor', '?demo=none&auditor'])(
+		'shows in the header to a member with the training:admin role: %s',
+		async (query) => {
+			await showRouting(query);
+			expect(screen.getByRole('link', { name: 'Routing audit' })).toHaveAttribute(
+				'href',
+				'/routing/audit?demo&auditor'
+			);
+		}
+	);
 
 	it('is not shown to one without it', async () => {
-		const settings = await showRouting('?demo');
-		expect(settings.queryByRole('link', { name: 'Routing audit' })).not.toBeInTheDocument();
+		await showRouting('?demo');
+		expect(screen.queryByRole('link', { name: 'Routing audit' })).not.toBeInTheDocument();
 	});
 
 	it.each([

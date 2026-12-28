@@ -2,6 +2,7 @@ import { dev } from '$app/environment';
 import { redirect, type Handle } from '@sveltejs/kit';
 import { sequence } from '@sveltejs/kit/hooks';
 import { colorSchemeHandle } from '@indy-center/centerline-svelte/hooks';
+import { requireAuditor } from '$lib/server/auditor';
 import { isLocked, signInUrl } from '$lib/server/gate';
 import { getSessionContext, identityUrl } from '$lib/server/identity';
 import { moved } from '$lib/server/moved';
@@ -31,6 +32,8 @@ const session: Handle = async ({ event, resolve }) => {
 	return resolve(event);
 };
 
+const AUDIT = '/routing/audit';
+
 // Sends anyone signed out to sign in. While identity can't answer, the page loads without its
 // data instead, so a member mid-session isn't bounced to a sign-in that can't work either.
 const gate: Handle = ({ event, resolve }) => {
@@ -39,6 +42,10 @@ const gate: Handle = ({ event, resolve }) => {
 	if (isLocked(url) && !locals.session && !locals.sessionFailed && !demo) {
 		redirect(303, signInUrl(identityUrl(platform), url));
 	}
+	// Everything under the audit, so an address added there later can't be left open. The page
+	// itself makes the same check in its load, where a refusal is drawn as the app's error page
+	// (the user, 2026-12-28): one thrown here gets SvelteKit's bare one.
+	if (url.pathname.startsWith(`${AUDIT}/`)) requireAuditor({ locals, url });
 	return resolve(event);
 };
 

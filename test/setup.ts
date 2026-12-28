@@ -12,3 +12,7 @@ vi.stubGlobal(
 		disconnect() {}
 	}
 );
+
+// Nor does it scroll: the audit brings its list back into view when its page is turned. Some
+// files run without a document.
+if (typeof Element !== 'undefined') Element.prototype.scrollIntoView ??= () => {};
