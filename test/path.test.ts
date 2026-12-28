@@ -1,25 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { lineCrossing } from '../src/lib/routing/crossing';
-import {
-	drawLegs,
-	drawRoute,
-	mapRoute,
-	navIndex,
-	type Fix,
-	type NavData
-} from '../src/lib/routing/path';
+import { drawLegs, drawRoute, mapRoute, navIndex, type NavData } from '../src/lib/routing/path';
 import { routeTokens } from '../src/lib/routing/route-text';
+import { fixAt as at, fixRef as ref } from './fixtures/routes';
 
 // Invented fixes, airways, procedures and positions.
-const at = (fix: string, latitude: number, longitude: number, region = 'X1'): Fix => ({
-	fix,
-	region,
-	kind: 'WAYPOINT',
-	latitude,
-	longitude,
-	inArea: true
-});
-const ref = (fix: string, region = 'X1') => ({ fix, region });
 
 const index = navIndex({
 	fixes: [

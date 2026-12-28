@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { remark } from '../src/lib/routing/remark';
+import { flight as aFlight } from './fixtures/routes';
 
 // Invented airports, fixes and procedures.
-const flight = (filedRoute: string) => ({ departure: 'KSMA', arrival: 'KSMB', filedRoute });
+const flight = (route: string) => aFlight({ departure: 'KSMA', arrival: 'KSMB', route });
 
 describe('the strip remark', () => {
 	it('names the fix where the amended route goes back to the filed one', () => {

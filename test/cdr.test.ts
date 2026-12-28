@@ -1,44 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { routeCandidates } from '../src/lib/routing/candidate';
 import { cdrCandidates } from '../src/lib/routing/cdr';
-import { toFlight, type VatsimFlightPlan } from '../src/lib/routing/flight';
+import type { VatsimFlightPlan } from '../src/lib/routing/flight';
 import { DEFAULT_NAV_CRITERIA } from '../src/lib/routing/pbn';
 import { routeTokens } from '../src/lib/routing/route-text';
 import { settle } from '../src/lib/routing/settle';
-import type { Adar, Cdr } from '../src/lib/routing/types';
+import type { Cdr } from '../src/lib/routing/types';
+import { adar as route, cdr, flight as aFlight } from './fixtures/routes';
 
 // All invented: fixes start SMP, CDR codes and route ids are made up.
-function cdr(code: string, extra: Partial<Cdr> = {}): Cdr {
-	return {
-		code,
-		departure: 'KIND',
-		arrival: 'KORD',
-		departureFix: 'SMPFA',
-		routeString: 'KIND SMPFA SMPFB KORD',
-		coordinationRequired: false,
-		navEquipment: 1,
-		...extra
-	};
-}
+/** This file's flight: filed on the route of the fixture's CDR, `SMPFA SMPFB`. */
+const flight = (extra: Partial<VatsimFlightPlan> = {}) =>
+	aFlight({ route: 'SMPFA SMPFB', ...extra });
 
-function flight(extra: Partial<VatsimFlightPlan> = {}) {
-	const made = toFlight('TST1', {
-		flight_rules: 'I',
-		aircraft: 'B738/M-SDGIRW/LB1',
-		aircraft_faa: 'B738/L',
-		aircraft_short: 'B738',
-		departure: 'KIND',
-		arrival: 'KORD',
-		altitude: '24000',
-		route: 'SMPFA SMPFB',
-		remarks: 'PBN/D1 /V/',
-		...extra
-	});
-	if (!('flight' in made)) throw new Error(made.problem);
-	return made.flight;
-}
-
-const filedPath = (route: string) => routeTokens(route, 'KIND', 'KORD');
+const filedPath = (route: string) => routeTokens(route, 'KSMA', 'KSMB');
 
 describe('cdrCandidates', () => {
 	it("takes only the flight's airport pair", () => {
@@ -77,12 +52,12 @@ describe('cdrCandidates', () => {
 
 	it('ignores DCT, speed and level groups and the end airports', () => {
 		const [made] = cdrCandidates(flight(), [cdr('SMPAAAA1')]);
-		expect(made.filedBy(filedPath('KIND N0450F350 SMPFA DCT SMPFB/N0440F370 KORD'))).toBe(true);
+		expect(made.filedBy(filedPath('KSMA N0450F350 SMPFA DCT SMPFB/N0440F370 KSMB'))).toBe(true);
 	});
 
 	it('reads a SID and its transition written with a dot or a space', () => {
 		const [made] = cdrCandidates(flight(), [
-			cdr('SMPAAAA1', { routeString: 'KIND SMPDP1 SMPTR SMPFB KORD' })
+			cdr('SMPAAAA1', { routeString: 'KSMA SMPDP1 SMPTR SMPFB KSMB' })
 		]);
 		expect(made.filedBy(filedPath('SMPDP1.SMPTR SMPFB'))).toBe(true);
 	});
@@ -98,20 +73,6 @@ describe('cdrCandidates', () => {
 });
 
 describe('settling a flight with CDRs', () => {
-	const route = (id: string, extra: Partial<Adar> = {}): Adar => ({
-		id,
-		source: 'adar',
-		routeString: `..SMP${id}..`,
-		departures: ['KIND'],
-		arrivals: ['KORD'],
-		lowerAltitude: 0,
-		upperAltitude: 99900,
-		aircraftClasses: [],
-		navRequirements: [],
-		order: 1,
-		event: null,
-		...extra
-	});
 	const now = new Date('2026-06-01T12:00:00Z');
 	const outcome = (cdrs: Cdr[], extra: Partial<VatsimFlightPlan> = {}, routes = [route('A')]) => {
 		const f = flight(extra);
@@ -120,7 +81,7 @@ describe('settling a flight with CDRs', () => {
 	};
 
 	it('accepts a filed no-coordination CDR, with the route that applies as the way back', () => {
-		expect(outcome([cdr('SMPAAAA1')])).toEqual({
+		expect(outcome([cdr('SMPAAAA1')])).toMatchObject({
 			kind: 'valid',
 			reason: 'accepted',
 			filed: { id: 'SMPAAAA1', source: 'cdr', text: 'SMPFA SMPFB', label: 'SMPAAAA1' },

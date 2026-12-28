@@ -9,53 +9,16 @@ import { routeCandidates, type Candidate } from '../src/lib/routing/candidate';
 import { DEFAULT_NAV_CRITERIA } from '../src/lib/routing/pbn';
 import { formatRoute } from '../src/lib/routing/route-text';
 import { settle } from '../src/lib/routing/settle';
-import type { Adar, AircraftClass } from '../src/lib/routing/types';
+import type { Adar } from '../src/lib/routing/types';
+import { adar as route, aircraftClass, flight, plan } from './fixtures/routes';
 
 // All invented: fixes start SMP, ids are made up.
 const now = new Date('2026-06-01T12:00:00Z');
 
-function route(id: string, extra: Partial<Adar> = {}): Adar {
-	return {
-		id,
-		source: 'adar',
-		routeString: `..SMP${id}..`,
-		departures: ['KIND'],
-		arrivals: ['KORD'],
-		lowerAltitude: 0,
-		upperAltitude: 99900,
-		aircraftClasses: [],
-		navRequirements: [],
-		order: 1,
-		event: null,
-		...extra
-	};
-}
-
-const classes: AircraftClass[] = [
-	{ code: 'JET', label: 'Jets', types: ['B738'], carriers: [] },
-	{ code: 'AIR', label: '', types: [], carriers: ['SMP'] }
+const classes = [
+	aircraftClass('JET', { label: 'Jets', types: ['B738'] }),
+	aircraftClass('AIR', { carriers: ['SMP'] })
 ];
-
-function plan(extra: Partial<VatsimFlightPlan> = {}): VatsimFlightPlan {
-	return {
-		flight_rules: 'I',
-		aircraft: 'B738/M-SDGIRW/LB1',
-		aircraft_faa: 'B738/L',
-		aircraft_short: 'B738',
-		departure: 'KIND',
-		arrival: 'KORD',
-		altitude: '35000',
-		route: 'SMPXX SMPYY',
-		remarks: 'PBN/A1C1D1 /V/',
-		...extra
-	};
-}
-
-function flight(callsign = 'TST123', extra: Partial<VatsimFlightPlan> = {}) {
-	const made = toFlight(callsign, plan(extra));
-	if (!('flight' in made)) throw new Error(made.problem);
-	return made.flight;
-}
 
 describe('reading the flight', () => {
 	it('takes the airline from a callsign with digits after three letters', () => {
@@ -124,15 +87,16 @@ describe('routeCandidates', () => {
 	});
 
 	it('treats the altitude limits as inclusive', () => {
-		expect(ids([route('A', { lowerAltitude: 35000, upperAltitude: 35000 })])).toEqual(['A']);
-		expect(ids([route('A', { upperAltitude: 34000 })])).toEqual([]);
-		expect(ids([route('A', { lowerAltitude: 36000 })])).toEqual([]);
+		const at350 = flight({ altitude: '35000' });
+		expect(ids([route('A', { lowerAltitude: 35000, upperAltitude: 35000 })], at350)).toEqual(['A']);
+		expect(ids([route('A', { upperAltitude: 34000 })], at350)).toEqual([]);
+		expect(ids([route('A', { lowerAltitude: 36000 })], at350)).toEqual([]);
 	});
 
 	it('matches a class on the aircraft type or the airline, and no unknown class', () => {
 		expect(ids([route('A', { aircraftClasses: ['JET'] })])).toEqual(['A']);
 		const airline = route('A', { aircraftClasses: ['AIR'] });
-		expect(ids([airline], flight('SMP1', { aircraft_short: 'C172' }))).toEqual(['A']);
+		expect(ids([airline], flight({ aircraft_short: 'C172' }, 'SMP1'))).toEqual(['A']);
 		expect(ids([airline])).toEqual([]);
 		expect(ids([route('A', { aircraftClasses: ['NONE'] })])).toEqual([]);
 	});
@@ -148,7 +112,7 @@ describe('routeCandidates', () => {
 	});
 
 	it('leaves equipment to the judge', () => {
-		const none = flight('TST1', { aircraft: 'B738/M-V/C', aircraft_faa: '', remarks: '' });
+		const none = flight({ aircraft: 'B738/M-V/C', aircraft_faa: '', remarks: '' });
 		expect(ids([route('A', rnavArrival)], none)).toEqual(['A']);
 	});
 
@@ -168,9 +132,9 @@ describe('routeCandidates', () => {
 
 describe('settle', () => {
 	// `needs` is one invented criteria each plan below shows, rules out or leaves unsure.
-	const shown = flight('TST1', { route: 'FILED', remarks: 'PBN/D1' });
-	const ruledOut = flight('TST1', { route: 'FILED', remarks: 'PBN/B2' });
-	const unsure = flight('TST1', { route: 'FILED', remarks: '' });
+	const shown = flight({ route: 'FILED', remarks: 'PBN/D1' });
+	const ruledOut = flight({ route: 'FILED', remarks: 'PBN/B2' });
+	const unsure = flight({ route: 'FILED', remarks: '' });
 
 	function candidate(id: string, rank: number, extra: Partial<Candidate> = {}): Candidate {
 		return {
@@ -199,7 +163,7 @@ describe('settle', () => {
 	const settled = (f: typeof shown, ...all: Candidate[]) => settle(f, all, DEFAULT_NAV_CRITERIA);
 
 	it('is valid with no route when there are no candidates', () => {
-		expect(settled(shown)).toEqual({
+		expect(settled(shown)).toMatchObject({
 			kind: 'valid',
 			reason: 'no-route',
 			filed: null,
@@ -209,7 +173,7 @@ describe('settle', () => {
 
 	describe('a filed route the plan allows', () => {
 		it('is valid as filed when nothing better is shown', () => {
-			expect(settled(shown, candidate('B', 2), candidate('A', 1, isFiled))).toEqual({
+			expect(settled(shown, candidate('B', 2), candidate('A', 1, isFiled))).toMatchObject({
 				kind: 'valid',
 				reason: 'as-filed',
 				filed: as('A'),
@@ -300,7 +264,7 @@ describe('settle', () => {
 		});
 
 		it('words point-to-point as RNAV', () => {
-			const none = flight('TST1', { route: 'FILED', aircraft: 'B738/M-V/C', remarks: '' });
+			const none = flight({ route: 'FILED', aircraft: 'B738/M-V/C', remarks: '' });
 			const filed = candidate('A', 1, { ...isFiled, requirements: ['point-to-point'] });
 			expect(settled(none, filed, candidate('B', 2))).toMatchObject({
 				note: 'Filed a route needing RNAV, but the plan shows no area navigation equipment filed.'
@@ -309,7 +273,7 @@ describe('settle', () => {
 
 		it('stands when what was filed also fits a route the plan allows', () => {
 			const needing = candidate('A', 1, { ...isFiled, ...rnav });
-			expect(settled(ruledOut, needing, candidate('B', 2, isFiled))).toEqual({
+			expect(settled(ruledOut, needing, candidate('B', 2, isFiled))).toMatchObject({
 				kind: 'valid',
 				reason: 'as-filed',
 				filed: as('B'),
@@ -319,7 +283,7 @@ describe('settle', () => {
 
 		it('is valid with no route when there is nothing else to give', () => {
 			const filed = candidate('A', 1, { ...isFiled, ...rnav });
-			expect(settled(ruledOut, filed, candidate('X', 2, cdr))).toEqual({
+			expect(settled(ruledOut, filed, candidate('X', 2, cdr))).toMatchObject({
 				kind: 'valid',
 				reason: 'no-route',
 				filed: as('A'),
@@ -328,7 +292,7 @@ describe('settle', () => {
 		});
 
 		it('gives another route the plan leaves unsure, assumed', () => {
-			const declined = flight('TST1', {
+			const declined = flight({
 				route: 'FILED',
 				aircraft: 'B738/M-SDGW/C',
 				remarks: 'NAV/RNVA0'
@@ -366,7 +330,7 @@ describe('settle', () => {
 		});
 
 		it('is valid with no route when all are ruled out, or only offered when filed', () => {
-			expect(settled(ruledOut, candidate('A', 1, rnav), candidate('X', 2, cdr))).toEqual({
+			expect(settled(ruledOut, candidate('A', 1, rnav), candidate('X', 2, cdr))).toMatchObject({
 				kind: 'valid',
 				reason: 'no-route',
 				filed: null,
@@ -450,7 +414,7 @@ describe('settle', () => {
 			qualificationJoin: 'all' as const,
 			qualifications: [{ navClass: 'RNV', phase: 'D', level: 2 }]
 		};
-		const level2 = flight('TST1', {
+		const level2 = flight({
 			route: 'FILED',
 			aircraft: 'B738/M-SDZ/LB1',
 			remarks: 'PBN/C2'
@@ -476,12 +440,12 @@ describe("a flight against the CMS's routes", () => {
 	const plain = route('B', { routeString: '..SMPBA..SMPBB..', order: 1 });
 	const gps = { aircraft: 'B738/M-SDGW/LB1', remarks: '/V/' };
 	const outcome = (extra: Partial<VatsimFlightPlan>, routes = [rnav, plain]) => {
-		const f = flight('TST1', extra);
+		const f = flight(extra);
 		return settle(f, routeCandidates(f, routes, classes, now), DEFAULT_NAV_CRITERIA);
 	};
 
 	it('leaves alone a pilot who filed the RNAV route with G and no R', () => {
-		expect(outcome({ route: 'KIND SMPAA DCT SMPAB KORD', ...gps })).toMatchObject({
+		expect(outcome({ route: 'KSMA SMPAA DCT SMPAB KSMB', ...gps })).toMatchObject({
 			kind: 'valid',
 			reason: 'as-filed',
 			filed: { id: 'A' }

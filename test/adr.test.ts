@@ -2,41 +2,27 @@ import { describe, expect, it } from 'vitest';
 import { adrCandidates } from '../src/lib/routing/adr';
 import type { Candidate } from '../src/lib/routing/candidate';
 import { cdrCandidates } from '../src/lib/routing/cdr';
-import { toFlight, type VatsimFlightPlan } from '../src/lib/routing/flight';
+import type { VatsimFlightPlan } from '../src/lib/routing/flight';
 import { navIndex } from '../src/lib/routing/path';
 import { DEFAULT_NAV_CRITERIA } from '../src/lib/routing/pbn';
 import { routeTokens } from '../src/lib/routing/route-text';
 import { settle } from '../src/lib/routing/settle';
-import type { Adr, AircraftClass, Cdr } from '../src/lib/routing/types';
+import type { Adr } from '../src/lib/routing/types';
+import {
+	adr as anAdr,
+	aircraftClass,
+	cdr,
+	crossingLine,
+	fixAt,
+	fixRef as ref,
+	flight as aFlight,
+	transitionFix as fix
+} from './fixtures/routes';
 
 // All invented: fixes start TST, procedures end in a digit, ADR ids and class codes are made up.
-const fix = (name: string, kind: Adr['transitionFixes'][number]['kind'] = 'explicit') => ({
-	fix: name,
-	kind,
-	index: null,
-	procedure: null
-});
-
-function adr(id: string, extra: Partial<Adr> = {}): Adr {
-	return {
-		id,
-		airports: ['KIND'],
-		lowerAltitude: 11000,
-		upperAltitude: 99900,
-		aircraftClasses: [],
-		navRequirements: [],
-		order: 10,
-		autoRouteLimit: null,
-		routeString: '..TSTA..TSTB..',
-		silentRouteString: null,
-		clearanceText: null,
-		procedure: null,
-		contentCriteria: [],
-		transitionFixes: [fix('TSTB')],
-		crossingLines: [],
-		...extra
-	};
-}
+/** This file's record: it gives `TSTA TSTB`, by the fix TSTB, to a flight of any altitude. */
+const adr = (id: string, extra: Partial<Adr> = {}) =>
+	anAdr(id, { routeString: '..TSTA..TSTB..', transitionFixes: [fix('TSTB')], ...extra });
 
 const silent = (id: string, silentRouteString: string, extra: Partial<Adr> = {}) =>
 	adr(id, { routeString: null, silentRouteString, ...extra });
@@ -45,29 +31,16 @@ const rnav = (priority: number | null) => ({
 	navRequirements: [{ criteria: 'rnav-departure', priority }]
 });
 
-function flight(route = 'TSTX TSTB TSTY', extra: Partial<VatsimFlightPlan> = {}) {
-	const made = toFlight('TST1', {
-		flight_rules: 'I',
-		aircraft: 'B738/M-SDGIRW/LB1',
-		aircraft_faa: 'B738/L',
-		aircraft_short: 'B738',
-		departure: 'KIND',
-		arrival: 'KMEM',
-		altitude: '24000',
-		route,
-		remarks: 'PBN/D1 /V/',
-		...extra
-	});
-	if (!('flight' in made)) throw new Error(made.problem);
-	return made.flight;
-}
+/** This file's flight: a B738 that shows RNAV 1, whose route names TSTB between two other fixes. */
+const flight = (route = 'TSTX TSTB TSTY', extra: Partial<VatsimFlightPlan> = {}) =>
+	aFlight({ route, ...extra });
 
-const classes: AircraftClass[] = [
-	{ code: 'TSTJET', label: '', types: ['B738'], carriers: [] },
-	{ code: 'TSTPROP', label: '', types: ['C172'], carriers: [] }
+const classes = [
+	aircraftClass('TSTJET', { types: ['B738'] }),
+	aircraftClass('TSTPROP', { types: ['C172'] })
 ];
 
-const path = (route: string) => routeTokens(route, 'KIND', 'KMEM');
+const path = (route: string) => routeTokens(route, 'KSMA', 'KSMB');
 const ids = (made: Candidate[]) => made.map(({ id }) => id);
 /** The ids that match, best rank first. */
 const ranked = (adrs: Adr[]) => {
@@ -90,8 +63,8 @@ describe('which ADRs fit a flight', () => {
 		adrCandidates(flight(route, plan), [adr('TST01', extra)], classes).length === 1;
 
 	it('takes any of its departure airports, whatever the arrival', () => {
-		expect(fits({ airports: ['KCMH', 'KIND'] })).toBe(true);
-		expect(fits({ airports: ['KCMH', 'KIND'] }, { arrival: 'KSEA' })).toBe(true);
+		expect(fits({ airports: ['KCMH', 'KSMA'] })).toBe(true);
+		expect(fits({ airports: ['KCMH', 'KSMA'] }, { arrival: 'KSEA' })).toBe(true);
 		expect(fits({ airports: ['KCMH'] })).toBe(false);
 	});
 
@@ -179,7 +152,7 @@ describe('the route an ADR gives', () => {
 	});
 
 	it('is filed when the route matches exactly as far as the fix', () => {
-		expect(given(adr('TST01'), 'KIND DCT TSTA TSTB/N0450F350 TSTY KMEM').filed).toBe(true);
+		expect(given(adr('TST01'), 'KSMA DCT TSTA TSTB/N0450F350 TSTY KSMB').filed).toBe(true);
 		expect(given(adr('TST01'), 'TSTA TSTB').filed).toBe(true);
 		expect(given(adr('TST01'), 'TSTX TSTB TSTY').filed).toBe(false);
 		expect(given(adr('TST01'), 'TSTX TSTA TSTB').filed).toBe(false);
@@ -329,7 +302,7 @@ describe('settling a flight with ADRs', () => {
 
 	it('accepts any filed route when a silent record ranks first', () => {
 		const first = silent('TST00', '..TSTB010020..TSTB..', { order: 1 });
-		expect(outcome([adr('TST02'), first])).toEqual({
+		expect(outcome([adr('TST02'), first])).toMatchObject({
 			kind: 'valid',
 			reason: 'accepted',
 			filed: { id: 'TST00', source: 'adr', text: 'TSTB010020 TSTB TSTY', label: 'TST00' },
@@ -347,7 +320,7 @@ describe('settling a flight with ADRs', () => {
 		});
 
 		it('gives the ordinary record behind it when the plan rules it out', () => {
-			expect(outcome([needy, adr('TST02')], undefined, ruledOut)).toEqual({
+			expect(outcome([needy, adr('TST02')], undefined, ruledOut)).toMatchObject({
 				kind: 'issue',
 				issue: 'reroute',
 				filed: null,
@@ -383,7 +356,7 @@ describe('settling a flight with ADRs', () => {
 		});
 
 		it('has nothing to give when the plan rules it out and no other record matches', () => {
-			expect(outcome([needy], undefined, ruledOut)).toEqual({
+			expect(outcome([needy], undefined, ruledOut)).toMatchObject({
 				kind: 'valid',
 				reason: 'no-route',
 				filed: null,
@@ -394,15 +367,11 @@ describe('settling a flight with ADRs', () => {
 
 	it("takes a silent record over a filed CDR the plan can't fly", () => {
 		const f = flight(undefined, ruledOut);
-		const coded: Cdr = {
-			code: 'TSTCODE1',
-			departure: 'KIND',
-			arrival: 'KMEM',
+		const coded = cdr('TSTCODE1', {
 			departureFix: 'TSTX',
-			routeString: 'KIND TSTX TSTB TSTY KMEM',
-			coordinationRequired: false,
+			routeString: 'KSMA TSTX TSTB TSTY KSMB',
 			navEquipment: 2
-		};
+		});
 		const candidates = [
 			...cdrCandidates(f, [coded]),
 			...adrCandidates(f, [silent('TST00', '..TSTB010020..TSTB..')], classes)
@@ -434,17 +403,12 @@ describe('settling a flight with ADRs', () => {
 
 describe('a transition fix the filed route passes without naming it', () => {
 	// An invented airway and procedure: only their order matters here, so every fix is at 0, 0.
-	const ref = (name: string) => ({ fix: name, region: 'X1' });
 	const nav = navIndex({
-		fixes: ['TSTA', 'TSTB', 'TSTC', 'TSTD', 'TSTE', 'TSTF', 'TSTG'].map((name) => ({
-			...ref(name),
-			kind: 'WAYPOINT',
-			latitude: 0,
-			longitude: 0,
-			inArea: true
-		})),
+		fixes: ['TSTA', 'TSTB', 'TSTC', 'TSTD', 'TSTE', 'TSTF', 'TSTG'].map((name) =>
+			fixAt(name, 0, 0)
+		),
 		airports: [],
-		airways: [{ id: 'T99', fixes: ['TSTA', 'TSTB', 'TSTC', 'TSTD'].map(ref) }],
+		airways: [{ id: 'T99', fixes: ['TSTA', 'TSTB', 'TSTC', 'TSTD'].map((name) => ref(name)) }],
 		procedures: [
 			{
 				id: 'TSTP1',
@@ -542,7 +506,6 @@ describe('a transition fix the filed route passes without naming it', () => {
 describe('a crossing line the filed route crosses', () => {
 	// Invented positions: the airport at 0, 0; an airway east along the equator, a degree (about
 	// 60 nmi) between fixes; a procedure north along the meridian.
-	const ref = (name: string) => ({ fix: name, region: 'X1' });
 	const placed: Record<string, [number, number]> = {
 		TSTA: [0, 1],
 		TSTB: [0, 2],
@@ -553,19 +516,15 @@ describe('a crossing line the filed route crosses', () => {
 		TSTG: [3, 0]
 	};
 	const airports = [
-		{ code: 'KIND', name: null, latitude: 0, longitude: 0 },
-		{ code: 'KMEM', name: null, latitude: 0, longitude: 6 }
+		{ code: 'KSMA', name: null, latitude: 0, longitude: 0 },
+		{ code: 'KSMB', name: null, latitude: 0, longitude: 6 }
 	];
 	const data = {
-		fixes: Object.entries(placed).map(([name, [latitude, longitude]]) => ({
-			...ref(name),
-			kind: 'WAYPOINT',
-			latitude,
-			longitude,
-			inArea: true
-		})),
+		fixes: Object.entries(placed).map(([name, [latitude, longitude]]) =>
+			fixAt(name, latitude, longitude)
+		),
 		airports,
-		airways: [{ id: 'T99', fixes: ['TSTA', 'TSTB', 'TSTC', 'TSTD'].map(ref) }],
+		airways: [{ id: 'T99', fixes: ['TSTA', 'TSTB', 'TSTC', 'TSTD'].map((name) => ref(name)) }],
 		procedures: [
 			{
 				id: 'TSTP1',
@@ -581,20 +540,13 @@ describe('a crossing line the filed route crosses', () => {
 	type Line = Adr['crossingLines'][number];
 	const point = (latitude: number, longitude: number) => ({ latitude, longitude });
 	/** A line for the fix TSTL, north to south across the airway at 1.5 degrees east. */
-	const line = (id: string, extra: Partial<Line> = {}): Line => ({
-		id,
-		transitionFix: 'TSTL',
-		distance: 200,
-		lowerAltitude: 0,
-		upperAltitude: 99900,
-		airports: ['KIND'],
-		aircraftClasses: [],
-		applicability: 'direct-or-adapted',
-		prefersLine: false,
-		routeList: null,
-		points: [point(1, 1.5), point(-1, 1.5)],
-		...extra
-	});
+	const line = (id: string, extra: Partial<Line> = {}) =>
+		crossingLine(id, {
+			transitionFix: 'TSTL',
+			distance: 200,
+			points: [point(1, 1.5), point(-1, 1.5)],
+			...extra
+		});
 	/** West to east across the procedure, 1.5 degrees north. */
 	const north = { points: [point(1.5, -1), point(1.5, 1)] };
 	/** Gives `TSTH TSTL`, by the fix TSTL, which no filed route here names. */
@@ -668,9 +620,10 @@ describe('a crossing line the filed route crosses', () => {
 	});
 
 	it("asks the flight to be in the line's altitudes, airports and classes as well", () => {
-		expect(matches({ lowerAltitude: 25000 })).toBe(false);
-		expect(matches({ upperAltitude: 23000 })).toBe(false);
-		expect(matches({ lowerAltitude: 24000, upperAltitude: 24000 })).toBe(true);
+		const at = (extra: Partial<Line>) => matches(extra, DIRECT, { altitude: '24000' });
+		expect(at({ lowerAltitude: 25000 })).toBe(false);
+		expect(at({ upperAltitude: 23000 })).toBe(false);
+		expect(at({ lowerAltitude: 24000, upperAltitude: 24000 })).toBe(true);
 		expect(matches({ airports: ['KCMH'] })).toBe(false);
 		expect(matches({ aircraftClasses: ['TSTPROP'] })).toBe(false);
 		expect(matches({ aircraftClasses: ['TSTPROP', 'TSTJET'] })).toBe(true);

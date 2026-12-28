@@ -1,80 +1,39 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFilters, searchRoutes, type Filters } from '../src/lib/routing/search';
-import type { Adar, Adr, AircraftClass, Cdr } from '../src/lib/routing/types';
+import { adar, adr, aircraftClass, cdr, transitionFix } from './fixtures/routes';
 
 // Invented airports, fixes, routes and classes.
-function route(id: string, routeString: string, extra: Partial<Adar> = {}): Adar {
-	return {
-		id,
-		source: 'adar',
-		routeString,
-		departures: ['KSMA'],
-		arrivals: ['KSMB'],
-		lowerAltitude: 0,
-		upperAltitude: 99900,
-		aircraftClasses: [],
-		navRequirements: [],
-		order: 1,
-		event: null,
-		...extra
-	};
-}
-
-function adr(id: string, extra: Partial<Adr> = {}): Adr {
-	return {
-		id,
-		airports: ['KSMA'],
-		lowerAltitude: 0,
-		upperAltitude: 99900,
-		aircraftClasses: [],
-		navRequirements: [],
-		order: 1,
-		autoRouteLimit: null,
-		routeString: '.SMPDP1.SMPTF..',
-		silentRouteString: null,
-		clearanceText: null,
-		procedure: null,
-		contentCriteria: [],
-		transitionFixes: [{ fix: 'SMPTF', kind: 'explicit', index: 0, procedure: null }],
-		crossingLines: [],
-		...extra
-	};
-}
-
-const cdr = (code: string, extra: Partial<Cdr> = {}): Cdr => ({
-	code,
-	departure: 'KSMA',
-	arrival: 'KSMB',
-	departureFix: 'SMPCA',
-	routeString: 'KSMA SMPCA J900 SMPCB KSMB',
-	coordinationRequired: false,
-	navEquipment: 1,
-	...extra
-});
-
-const classes: AircraftClass[] = [
-	{ code: 'JETS', label: 'Jets', types: ['B738'], carriers: [] },
-	{ code: 'PROPS', label: 'Props', types: ['C172'], carriers: [] }
+const classes = [
+	aircraftClass('JETS', { label: 'Jets', types: ['B738'] }),
+	aircraftClass('PROPS', { label: 'Props', types: ['C172'] })
 ];
 
 const lists = {
 	classes,
 	adars: [
-		route('A1', '..SMPAA..SMPAB.SMPST1.', {
+		adar('A1', {
+			routeString: '..SMPAA..SMPAB.SMPST1.',
 			lowerAltitude: 24000,
+			upperAltitude: 99900,
 			aircraftClasses: ['JETS'],
 			navRequirements: [{ criteria: 'rnav-arrival', priority: null }]
 		}),
-		route('A2', '..SMPAA.V900.SMPAC..', { upperAltitude: 17000, aircraftClasses: ['PROPS'] }),
-		route('R1', '..SMPRA..SMPRB..', { source: 'rmt', arrivals: ['KSMC', 'KSMD'] }),
-		route('E1', '..SMPEA..SMPEB..', {
+		adar('A2', {
+			routeString: '..SMPAA.V900.SMPAC..',
+			lowerAltitude: 0,
+			upperAltitude: 17000,
+			aircraftClasses: ['PROPS']
+		}),
+		adar('R1', { routeString: '..SMPRA..SMPRB..', source: 'rmt', arrivals: ['KSMC', 'KSMD'] }),
+		adar('E1', {
+			routeString: '..SMPEA..SMPEB..',
 			source: 'manual',
 			order: null,
 			event: { name: 'Sample Night', start: '2026-06-01T23:00:00Z', end: '2026-06-02T03:00:00Z' }
 		})
 	],
 	cdrs: [
-		cdr('SMASMB1A'),
+		cdr('SMASMB1A', { routeString: 'KSMA SMPCA J900 SMPCB KSMB' }),
 		cdr('SMASMB2B', {
 			routeString: 'KSMA SMPCC Q900 SMPCD KSMB',
 			coordinationRequired: true,
@@ -82,7 +41,7 @@ const lists = {
 		})
 	],
 	adrs: [
-		adr('D1'),
+		adr('D1', { routeString: '.SMPDP1.SMPTF..', transitionFixes: [transitionFix('SMPTF')] }),
 		adr('D2', {
 			airports: ['KSMZ'],
 			routeString: null,
