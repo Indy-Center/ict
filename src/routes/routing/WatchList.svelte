@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Badge, Chip, EmptyState, Icon, Panel } from '@indy-center/centerline-svelte';
 	import { mdiAirplaneAlert } from '@mdi/js';
-	import { routeName, SWEATBOXES } from '$lib/routing/wording';
+	import { MANUALLY_ASSIGNED, routeName, SWEATBOXES } from '$lib/routing/wording';
 	import type { Snippet } from 'svelte';
 	import type { Watch, WatchedFlight } from '$lib/routing/listed';
 	import Choice from './Choice.svelte';
@@ -29,6 +29,9 @@
 	let openRows = $state<Record<string, boolean>>({});
 
 	const count = $derived(watch.flights.length);
+	/** The badge beside the chip: a route a controller assigned says so here as in "Valid". */
+	const tags = (flight: WatchedFlight) =>
+		flight.choice?.kind === 'assigned' ? [MANUALLY_ASSIGNED] : [];
 	/** The airports watched, where the member doesn't have all of Indy Center. */
 	const airports = $derived(
 		watch.scope.kind === 'session' || watch.scope.kind === 'pick'
@@ -124,6 +127,7 @@
 						{flight}
 						status="reroute"
 						amend={route}
+						tags={tags(flight)}
 						{alternatives}
 						copyClosed
 						bind:open={

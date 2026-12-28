@@ -3,7 +3,7 @@
 	import { mdiAirplaneCheck } from '@mdi/js';
 	import type { Snippet } from 'svelte';
 	import { canReturn } from '$lib/routing/overrides';
-	import { routeName } from '$lib/routing/wording';
+	import { MANUALLY_ASSIGNED, routeName } from '$lib/routing/wording';
 	import type { ValidFlight } from '$lib/routing/listed';
 	import Choice from './Choice.svelte';
 	import FlightRow from './FlightRow.svelte';
@@ -43,7 +43,7 @@
 			case 'cdr-coordinated':
 				return ['Coordinated'];
 			case 'assigned':
-				return ['Assigned'];
+				return [MANUALLY_ASSIGNED];
 		}
 	}
 </script>

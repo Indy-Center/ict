@@ -1037,7 +1037,7 @@ describe('route page', () => {
 		it.each([
 			['kept-filed', 'Kept as filed', 'Kept as filed by IND_GND, 1402Z'],
 			['cdr-coordinated', 'Coordinated', 'Coordinated by IND_GND, 1402Z'],
-			['assigned', 'Assigned', 'Assigned by IND_GND, 1402Z']
+			['assigned', 'Manually assigned', 'Assigned by IND_GND, 1402Z']
 		])('badges a flight valid as %s, and says whose choice it was', (reason, badge, who) => {
 			const kind = reason === 'cdr-coordinated' ? 'coordinated' : reason;
 			show({ scope: all, flights: [], valid: [fine(reason, kind, filed)] });
@@ -1057,6 +1057,11 @@ describe('route page', () => {
 					.nextElementSibling;
 			expect(who('TST8')).toHaveTextContent('Assigned by IND_GND, 1402Z');
 			expect(who('TST9')).toHaveTextContent('Assigned the route that applies, 1402Z');
+			// The badge "Valid" gives an assigned flight, here too; the rules' own route has none.
+			const line = (callsign: string) =>
+				within(within(attention()).getByText(callsign).closest('summary')!);
+			expect(line('TST8').getByText('Manually assigned')).toBeInTheDocument();
+			expect(line('TST9').queryByText('Manually assigned')).not.toBeInTheDocument();
 		});
 
 		it('keeps no choice in the browser, and reads none from it', () => {

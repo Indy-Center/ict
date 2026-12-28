@@ -53,6 +53,13 @@ export const NAVIGATIONS = ['RNAV 1', 'RNAV 1 (assumed)', 'General RNAV', 'Conve
 export type Navigation = (typeof NAVIGATIONS)[number];
 
 /**
+ * The badge on a flight a controller assigned a route to, in either list (the user, 2026-12-28:
+ * it was "Assigned", and only on a valid flight): the route its chip names is a controller's pick,
+ * not the rules'.
+ */
+export const MANUALLY_ASSIGNED = 'Manually assigned';
+
+/**
  * For a `CopyButton` at the right end of a row (the user, 2026-12-27): "Copied" shows to the
  * button's left, so the button stays where it was pressed. Centerline's puts the message on the
  * right and has no option for it; this turns its two parts round and moves the message's gap to
