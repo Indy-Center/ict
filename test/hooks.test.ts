@@ -2,6 +2,7 @@
 import type { Handle } from '@sveltejs/kit';
 import { describe, expect, it, vi } from 'vitest';
 import { handle } from '../src/hooks.server';
+import { isLocked, signInUrl } from '../src/lib/server/gate';
 
 // SvelteKit's own needs its server round it; this runs the hooks in the same order.
 vi.mock('@sveltejs/kit/hooks', () => ({
@@ -106,5 +107,27 @@ describe('the sign-in gate', () => {
 			served: true
 		});
 		vi.restoreAllMocks();
+	});
+});
+
+// The gate's own two functions, without the hooks round them.
+describe('sign-in gate', () => {
+	const at = (path: string) => new URL(path, 'https://tools.flyindycenter.com');
+
+	it('locks routing and nothing else', () => {
+		expect(
+			['/routing', '/routing/', '/routing/x', '/routing?a=1'].map((p) => isLocked(at(p)))
+		).toEqual([true, true, true, true]);
+		expect(['/', '/routings', '/charts'].map((p) => isLocked(at(p)))).toEqual([
+			false,
+			false,
+			false
+		]);
+	});
+
+	it('comes back to the page after signing in', () => {
+		expect(signInUrl('https://auth.example', at('/routing?a=1'))).toBe(
+			'https://auth.example/login?return_url=https%3A%2F%2Ftools.flyindycenter.com%2Frouting%3Fa%3D1'
+		);
 	});
 });

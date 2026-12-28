@@ -9,10 +9,12 @@ import { SAMPLE_ADARS, SAMPLE_ADRS } from '$lib/server/sample-routes';
 import { runScheduled } from '$lib/server/scheduled';
 import { readRouting } from '$lib/server/watch';
 import demoWorker from '../src/demo-worker';
+import { controller, facilities, fakeFetch, pilot, plan, prefile } from './fixtures/feed';
 import { flight, localD1 } from './local-d1';
 
 // Invented flights, routes and controllers; real airport codes only. Routes are the sample ones:
-// from KIND to KORD, ASSIGNED is given to a flight that filed anything ICT doesn't know.
+// from KIND to KORD, ASSIGNED is given to a flight that filed anything ICT doesn't know. FILED is
+// what `plan`, and so `pilot` and `prefile`, file unless told otherwise.
 const FILED = 'SMPXX SMPYY';
 const ASSIGNED = 'SMPAA SMPAB SMPAR1';
 const THIRD = 'SMPXX SMPWW';
@@ -20,51 +22,10 @@ const THIRD = 'SMPXX SMPWW';
 const START = Date.parse('2026-12-27T14:00:00Z');
 const minute = (count: number) => new Date(START + count * 60_000);
 
-const plan = (extra: object = {}) => ({
-	flight_rules: 'I',
-	aircraft: 'B738/M-SDGIRW/LB1',
-	aircraft_faa: 'B738/L',
-	aircraft_short: 'B738',
-	departure: 'KIND',
-	arrival: 'KORD',
-	altitude: '24000',
-	route: FILED,
-	remarks: 'PBN/D1 /V/',
-	...extra
-});
-const pilot = (extra: object = {}, groundspeed = 0, callsign = 'SMP1') => ({
-	callsign,
-	groundspeed,
-	flight_plan: plan(extra)
-});
-const prefile = (extra: object = {}, callsign = 'SMP1') => ({
-	callsign,
-	flight_plan: plan(extra)
-});
+/** Every controller here has one CID: none of these tests tells them apart by it. */
+const CID = '1000001';
 
-/** An invented controller in vNAS's shape, working one position. */
-const controller = (callsign: string, extra: object = {}) => ({
-	artccId: 'ZID',
-	isActive: true,
-	isObserver: false,
-	primaryPositionId: 'p1',
-	vatsimData: { cid: '1000001', callsign },
-	positions: [
-		{
-			positionId: 'p1',
-			facilityId: callsign.endsWith('_CTR') ? 'ZID' : callsign.split('_')[0],
-			defaultCallsign: callsign,
-			isActive: true
-		}
-	],
-	...extra
-});
-
-const FACILITIES = [
-	{ facility: { id: 'ZID', parent: null } },
-	{ facility: { id: 'IND', parent: { id: 'ZID' } } },
-	{ facility: { id: 'SDF', parent: { id: 'ZID' } } }
-];
+const FACILITIES = facilities('IND', 'SDF');
 
 type Sky = {
 	pilots?: object[];
@@ -94,17 +55,14 @@ afterEach(() => vi.resetAllMocks());
 /** One scheduled run, this many minutes in, with these feeds. */
 async function run(at: number, { pilots = [], prefiles = [], online = [], ...failing }: Sky) {
 	const now = minute(at);
-	const fetcher = (async (input: RequestInfo | URL) => {
-		const url = String(input);
-		if (url.includes('data.vatsim.net')) {
-			return failing.vatsim?.() ?? Response.json({ pilots, prefiles });
-		}
-		if (url.includes('vnas.vatsim.net')) {
+	const fetcher = fakeFetch({
+		vatsim: () => failing.vatsim?.() ?? Response.json({ pilots, prefiles }),
+		vnas: () => {
 			const feed = { updatedAt: now.toISOString(), controllers: online };
 			return failing.vnas?.() ?? Response.json(feed);
-		}
-		return failing.cms?.(url) ?? Response.json(FACILITIES);
-	}) as typeof fetch;
+		},
+		cms: (url) => failing.cms?.(url) ?? Response.json(FACILITIES)
+	});
 	// Feeds are kept a while by key, so each run has its own.
 	const feeds = { fetcher, feedKey: `run ${runs++}` };
 	const job = failing.job ?? recordDepartures;
@@ -120,7 +78,7 @@ async function only() {
 
 describe('what is written', () => {
 	it('makes a row for a new flight: its plan, and what the rules assigned', async () => {
-		await run(0, { pilots: [pilot()] });
+		await run(0, { pilots: [pilot('SMP1')] });
 
 		expect(await only()).toMatchObject({
 			universe: 'live',
@@ -160,8 +118,8 @@ describe('what is written', () => {
 
 	it('records prefiles and connected flights, and those that need nothing', async () => {
 		await run(0, {
-			pilots: [pilot({ route: ASSIGNED }, 0, 'SMP1')],
-			prefiles: [prefile({}, 'SMP2')]
+			pilots: [pilot('SMP1', { route: ASSIGNED })],
+			prefiles: [prefile('SMP2')]
 		});
 
 		const found = await rows();
@@ -178,7 +136,7 @@ describe('what is written', () => {
 		['from outside Indy Center', { departure: 'KORD', arrival: 'KIND' }, 0],
 		['first seen already airborne', {}, 300]
 	])('makes no row for a flight %s', async (_, extra, groundspeed) => {
-		await run(0, { pilots: [pilot(extra, groundspeed)] });
+		await run(0, { pilots: [pilot('SMP1', extra, groundspeed)] });
 		expect(await rows()).toEqual([]);
 	});
 
@@ -205,7 +163,7 @@ describe('what is written', () => {
 			['no-route', null, null, null, null, null]
 		]
 	])('keeps the route assigned to a flight that filed %s', async (route, extra, expected) => {
-		await run(0, { pilots: [pilot({ ...extra, route })] });
+		await run(0, { pilots: [pilot('SMP1', { ...extra, route })] });
 		const row = await only();
 		expect([
 			row.settlementReason,
@@ -218,7 +176,7 @@ describe('what is written', () => {
 	});
 
 	it('writes nothing for the same feed, but when it was last seen every five minutes', async () => {
-		const sky = { pilots: [pilot()], prefiles: [prefile({}, 'SMP2')] };
+		const sky = { pilots: [pilot('SMP1')], prefiles: [prefile('SMP2')] };
 		await run(0, sky);
 		expect(batch).toHaveBeenCalledTimes(1);
 
@@ -235,8 +193,8 @@ describe('what is written', () => {
 	});
 
 	it('follows a pilot who refiles the assigned route, and still says it needed a reroute', async () => {
-		await run(0, { pilots: [pilot()] });
-		await run(1, { pilots: [pilot({ route: ASSIGNED })] });
+		await run(0, { pilots: [pilot('SMP1')] });
+		await run(1, { pilots: [pilot('SMP1', { route: ASSIGNED })] });
 
 		expect(await only()).toMatchObject({
 			firstRoute: FILED,
@@ -249,8 +207,8 @@ describe('what is written', () => {
 	});
 
 	it('updates the assignment when another applies, for a plan with the same route', async () => {
-		await run(0, { pilots: [pilot()] });
-		await run(1, { pilots: [pilot({ remarks: 'PBN/B2C1' })] });
+		await run(0, { pilots: [pilot('SMP1')] });
+		await run(1, { pilots: [pilot('SMP1', { remarks: 'PBN/B2C1' })] });
 
 		expect(await only()).toMatchObject({
 			lastRoute: FILED,
@@ -262,7 +220,7 @@ describe('what is written', () => {
 
 	it('makes no row for a connected flight over 5 nmi from its departure airport', async () => {
 		// The sample KIND is at 38.4 north: a tenth of a degree of latitude is 6 nmi.
-		const parkedAt = (latitude: number) => ({ ...pilot(), latitude, longitude: -86.3 });
+		const parkedAt = (latitude: number) => ({ ...pilot('SMP1'), latitude, longitude: -86.3 });
 		await run(0, { pilots: [parkedAt(38.5)] });
 		expect(await rows()).toEqual([]);
 		await run(1, { pilots: [parkedAt(38.45)] });
@@ -270,14 +228,14 @@ describe('what is written', () => {
 	});
 
 	it('records a prefile, which has no position, beside a connected flight left out for its own', async () => {
-		const far = { ...pilot({}, 0, 'SMP2'), latitude: 10, longitude: 10 };
-		await run(0, { prefiles: [prefile()], pilots: [far] });
+		const far = { ...pilot('SMP2'), latitude: 10, longitude: 10 };
+		await run(0, { prefiles: [prefile('SMP1')], pilots: [far] });
 		expect((await rows()).map((row) => row.callsign).sort()).toEqual(['SMP1']);
 	});
 
 	it('keeps one row for a prefile that connects', async () => {
-		await run(0, { prefiles: [prefile()] });
-		await run(1, { pilots: [pilot()] });
+		await run(0, { prefiles: [prefile('SMP1')] });
+		await run(1, { pilots: [pilot('SMP1')] });
 		expect(await only()).toMatchObject({
 			firstSeenAt: minute(0),
 			lastConnectedAt: minute(1)
@@ -288,7 +246,7 @@ describe('what is written', () => {
 		const sweatbox = flight({ universe: 'sweatbox1', callsign: 'SMP1', arrival: 'KORD' });
 		await database(env.DB).insert(flights).values(sweatbox);
 
-		await run(0, { pilots: [pilot({}, 300)] });
+		await run(0, { pilots: [pilot('SMP1', {}, 300)] });
 		await run(20, {});
 
 		expect(await only()).toMatchObject({ ...sweatbox, departedAt: null, leftAt: null });
@@ -304,8 +262,8 @@ describe('how it ended', () => {
 		['as-filed', `KIND DCT ${FILED} KORD`],
 		['other', THIRD]
 	])('is %s for a flight that departs on %s', async (result, route) => {
-		await run(0, { pilots: [pilot()] });
-		await run(1, { pilots: [pilot({ route }, 51)] });
+		await run(0, { pilots: [pilot('SMP1')] });
+		await run(1, { pilots: [pilot('SMP1', { route }, 51)] });
 
 		expect(await only()).toMatchObject({
 			result,
@@ -321,30 +279,36 @@ describe('how it ended', () => {
 	});
 
 	it('is amended for a flight that departs on the route a controller assigned', async () => {
-		await run(0, { pilots: [pilot()] });
+		await run(0, { pilots: [pilot('SMP1')] });
 		const chosen = { choiceKind: 'assigned', choiceRoute: THIRD, choiceSource: 'adar' } as const;
 		await database(env.DB).update(flights).set(chosen);
-		await run(1, { pilots: [pilot({ route: `KIND DCT ${THIRD}` }, 140)] });
+		await run(1, { pilots: [pilot('SMP1', { route: `KIND DCT ${THIRD}` }, 140)] });
 		expect(await only()).toMatchObject({ result: 'amended', assignedRoute: ASSIGNED });
 	});
 
 	it('is amended though the flight is first seen moving well away from its airport', async () => {
-		await run(0, { pilots: [pilot()] });
-		const airborne = { ...pilot({ route: ASSIGNED }, 250), latitude: 39.4, longitude: -86.3 };
+		await run(0, { pilots: [pilot('SMP1')] });
+		const airborne = {
+			...pilot('SMP1', { route: ASSIGNED }, 250),
+			latitude: 39.4,
+			longitude: -86.3
+		};
 		await run(1, { pilots: [airborne] });
 		expect(await only()).toMatchObject({ result: 'amended' });
 	});
 
 	it('is as-filed, not amended, for a flight that filed the assigned route and left on it', async () => {
-		await run(0, { pilots: [pilot({ route: ASSIGNED })] });
-		await run(1, { pilots: [pilot({ route: ASSIGNED }, 140)] });
+		await run(0, { pilots: [pilot('SMP1', { route: ASSIGNED })] });
+		await run(1, { pilots: [pilot('SMP1', { route: ASSIGNED }, 140)] });
 		expect(await only()).toMatchObject({ result: 'as-filed', neededReroute: false });
 	});
 
 	it('is amended for an ADR, whose route goes on as the pilot filed it', async () => {
-		await run(0, { pilots: [pilot({ arrival: 'KMEM', route: 'SMPXX SMPGA SMPYY' })] });
+		await run(0, { pilots: [pilot('SMP1', { arrival: 'KMEM', route: 'SMPXX SMPGA SMPYY' })] });
 		// The start is the ADR's; the pilot changed what follows it.
-		await run(1, { pilots: [pilot({ arrival: 'KMEM', route: 'SMPDP7 SMPGA SMPZZ' }, 140)] });
+		await run(1, {
+			pilots: [pilot('SMP1', { arrival: 'KMEM', route: 'SMPDP7 SMPGA SMPZZ' }, 140)]
+		});
 		expect(await only()).toMatchObject({ assignedId: 'SMPADR1', result: 'amended' });
 	});
 
@@ -361,7 +325,7 @@ describe('how it ended', () => {
 
 		/** Records the flight on the ground, so with the route the rules assign it then. */
 		async function assigned(extra: object) {
-			await run(0, { pilots: [pilot(extra)] });
+			await run(0, { pilots: [pilot('SMP1', extra)] });
 			const { assignedId, assignedSource, assignedRoute } = await only();
 			return { id: assignedId!, source: assignedSource!, text: assignedRoute!, label: null };
 		}
@@ -373,7 +337,7 @@ describe('how it ended', () => {
 			return hasFiled(made.flight, route, await readRouting(fetcher, env));
 		}
 		const departs = async (extra: object) => {
-			await run(1, { pilots: [pilot(extra, 140)] });
+			await run(1, { pilots: [pilot('SMP1', extra, 140)] });
 			return (await only()).result;
 		};
 
@@ -417,21 +381,21 @@ describe('how it ended', () => {
 	});
 
 	it('is other for a flight that departs on more than the CDR it had filed', async () => {
-		await run(0, { pilots: [pilot()] });
-		await run(1, { pilots: [pilot({ route: 'SMPFA SMPFB' })] });
-		await run(2, { pilots: [pilot({ route: 'SMPFA SMPFB SMPWW' }, 140)] });
+		await run(0, { pilots: [pilot('SMP1')] });
+		await run(1, { pilots: [pilot('SMP1', { route: 'SMPFA SMPFB' })] });
+		await run(2, { pilots: [pilot('SMP1', { route: 'SMPFA SMPFB SMPWW' }, 140)] });
 		expect(await only()).toMatchObject({ assignedId: 'SMPINDO1', result: 'other' });
 	});
 
 	it('leaves a departed flight alone, and gives the same flight a new row on the ground', async () => {
-		await run(0, { pilots: [pilot()] });
-		await run(1, { pilots: [pilot({}, 140)] });
+		await run(0, { pilots: [pilot('SMP1')] });
+		await run(1, { pilots: [pilot('SMP1', {}, 140)] });
 		const departed = await only();
 
-		await run(8, { pilots: [pilot({}, 300)] });
+		await run(8, { pilots: [pilot('SMP1', {}, 300)] });
 		expect(await only()).toEqual(departed);
 
-		await run(9, { pilots: [pilot()] });
+		await run(9, { pilots: [pilot('SMP1')] });
 		expect(await rows()).toEqual([
 			departed,
 			expect.objectContaining({ firstSeenAt: minute(9), departedAt: null })
@@ -441,21 +405,21 @@ describe('how it ended', () => {
 	describe('who covered it', () => {
 		/** Coverage of a flight out of KIND, with these controllers online. */
 		async function coverage(sky: Sky) {
-			await run(0, { pilots: [pilot()] });
-			await run(1, { pilots: [pilot({}, 140)], ...sky });
+			await run(0, { pilots: [pilot('SMP1')] });
+			await run(1, { pilots: [pilot('SMP1', {}, 140)], ...sky });
 			const row = await only();
 			expect(row.departedAt).toEqual(minute(1));
 			return [row.coverage, row.coverageCallsign];
 		}
-		const center = controller('IND_81_CTR');
+		const center = controller(CID, 'IND_81_CTR');
 
 		it('is the cab when one is online', async () => {
-			const online = [center, controller('IND_APP'), controller('IND_GND')];
+			const online = [center, controller(CID, 'IND_APP'), controller(CID, 'IND_GND')];
 			expect(await coverage({ online })).toEqual(['cab', 'IND_GND']);
 		});
 
 		it('is the TRACON with no cab online', async () => {
-			const online = [center, controller('IND_APP'), controller('SDF_TWR')];
+			const online = [center, controller(CID, 'IND_APP'), controller(CID, 'SDF_TWR')];
 			expect(await coverage({ online })).toEqual(['tracon', 'IND_APP']);
 		});
 
@@ -471,7 +435,7 @@ describe('how it ended', () => {
 				isActive: true
 			});
 			const positions = [at('p1', 'SDF', 'SDF_TWR'), at('p2', 'ZID', 'IND_81_CTR')];
-			const online = [controller('SDF_TWR', { positions })];
+			const online = [controller(CID, 'SDF_TWR', { positions })];
 			expect(await coverage({ online })).toEqual(['center', 'SDF_TWR']);
 		});
 
@@ -481,8 +445,8 @@ describe('how it ended', () => {
 
 		it('is none with only an observer, or someone inactive', async () => {
 			const online = [
-				controller('IND_TWR', { isObserver: true }),
-				controller('IND_GND', { isActive: false })
+				controller(CID, 'IND_TWR', { isObserver: true }),
+				controller(CID, 'IND_GND', { isActive: false })
 			];
 			expect(await coverage({ online })).toEqual(['none', null]);
 		});
@@ -500,8 +464,8 @@ describe('how it ended', () => {
 	});
 
 	it('is left once a prefile has been gone ten minutes, and not before', async () => {
-		await run(0, { prefiles: [prefile()] });
-		await run(5, { prefiles: [prefile()] });
+		await run(0, { prefiles: [prefile('SMP1')] });
+		await run(5, { prefiles: [prefile('SMP1')] });
 		for (let at = 6; at < 16; at++) await run(at, {});
 		expect(await only()).toMatchObject({ result: null, leftAt: null });
 		// The row, when it was last seen, and that it went missing: not one a minute.
@@ -517,9 +481,9 @@ describe('how it ended', () => {
 	});
 
 	it('starts the ten minutes again for a flight that came back', async () => {
-		await run(0, { prefiles: [prefile()] });
+		await run(0, { prefiles: [prefile('SMP1')] });
 		await run(1, {});
-		await run(9, { pilots: [pilot()] });
+		await run(9, { pilots: [pilot('SMP1')] });
 		expect(await only()).toMatchObject({ missingSinceAt: null, lastSeenAt: minute(9) });
 		await run(10, {});
 		await run(19, {});
@@ -529,8 +493,8 @@ describe('how it ended', () => {
 	});
 
 	it('counts a flight still in the feed as there, though it is no longer listed', async () => {
-		await run(0, { pilots: [pilot()] });
-		for (const at of [1, 11, 21]) await run(at, { pilots: [pilot({ flight_rules: 'V' })] });
+		await run(0, { pilots: [pilot('SMP1')] });
+		for (const at of [1, 11, 21]) await run(at, { pilots: [pilot('SMP1', { flight_rules: 'V' })] });
 		expect(await only()).toMatchObject({ leftAt: null, lastSeenAt: minute(21) });
 	});
 });
@@ -540,7 +504,7 @@ describe('a minute that is skipped', () => {
 		['fails', () => new Response('down', { status: 503 })],
 		['is in another shape', () => Response.json({})]
 	])('writes nothing when the VATSIM feed %s, and logs it', async (_, vatsim) => {
-		await run(0, { pilots: [pilot()] });
+		await run(0, { pilots: [pilot('SMP1')] });
 		const before = await rows();
 
 		await run(20, { vatsim });
@@ -555,7 +519,7 @@ describe('a minute that is skipped', () => {
 		env.ROUTES_SOURCE = 'cms';
 		env.CMS_API_TOKEN = 'smp-invented-token';
 		// The stand-in answers the CMS's addresses with facilities: no ADAR list.
-		await run(0, { pilots: [pilot()] });
+		await run(0, { pilots: [pilot('SMP1')] });
 
 		expect(await rows()).toEqual([]);
 		const logged = error.mock.calls.flat().map(String).join(' ');

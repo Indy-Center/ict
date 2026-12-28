@@ -1,0 +1,520 @@
+import { describe, expect, it, vi } from 'vitest';
+import { canReturn } from '../src/lib/routing/overrides';
+import { drawRoute, mapRoute, navIndex } from '../src/lib/routing/path';
+import { demoWatch } from '../src/lib/server/demo';
+import { SAMPLE_NAV } from '../src/lib/server/sample-routes';
+import { watch } from '../src/lib/server/watch';
+import { criteriaNamed } from './fixtures/cms';
+import { CMS_ENV, controller, plan } from './fixtures/feed';
+import {
+	EMPTY_NAV,
+	callsigns,
+	fetcher,
+	listed,
+	nothing,
+	now,
+	positions,
+	vnasFeed,
+	watchOne
+} from './fixtures/watch';
+
+describe('watch', () => {
+	it('lists only ZID departures on the ground that need something, with what they need', async () => {
+		const session = { activeSession: controller('1', 'IND_TMU') } as never;
+		const result = await watch(fetcher, undefined, session, now, 'all');
+		expect(result.scope).toMatchObject({ kind: 'pick' });
+		expect(result.flights.map((f) => [f.callsign, f.status, f.settlement.issue])).toEqual([
+			['TST2', 'ground', 'reroute']
+		]);
+	});
+
+	it('puts every other IFR departure on the ground in the valid list, by callsign', async () => {
+		const session = { activeSession: controller('1', 'IND_TMU') } as never;
+		const result = await watch(fetcher, undefined, session, now, 'all');
+		// Neither list has the moving flight, the one from elsewhere, the one with no altitude or
+		// the VFR one.
+		expect(result.valid.map((f) => [f.callsign, f.status, f.settlement.reason])).toEqual([
+			['TST1', 'ground', 'as-filed'],
+			['TST6', 'prefile', 'as-filed']
+		]);
+		expect(result.cdrFile).toEqual({ uploadedAt: '2026-01-01T00:00:00Z' });
+	});
+
+	it('says why each valid flight is fine, with what it filed and the route that applies', async () => {
+		const accepted = await watchOne('valid-cdr', { route: 'SMPFA SMPFB' });
+		expect(accepted.flights).toEqual([]);
+		expect(accepted.valid).toEqual([
+			{
+				callsign: 'TST1',
+				departure: 'KIND',
+				arrival: 'KORD',
+				aircraftType: 'B738',
+				altitude: 24000,
+				filedRoute: 'SMPFA SMPFB',
+				status: 'ground',
+				navBasis: { departure: 'shown', arrival: 'shown', pointToPoint: 'shown' },
+				// Everything else known for the pair, the route to go back to included.
+				others: [
+					{
+						id: 'SAMPLE-IND-ORD-1',
+						source: 'adar',
+						text: 'SMPAA SMPAB SMPAR1',
+						label: null,
+						notes: [],
+						needsCoordination: false
+					},
+					{
+						id: 'SAMPLE-IND-ORD-2',
+						source: 'adar',
+						text: 'SMPAA SMPAC SMPAD SMPAC2',
+						label: null,
+						notes: [],
+						needsCoordination: true
+					},
+					{
+						id: 'SMPINDO2',
+						source: 'cdr',
+						text: 'SMPFC SMPFD',
+						label: 'SMPINDO2',
+						notes: [],
+						needsCoordination: true
+					}
+				],
+				adrTried: false,
+				settlement: {
+					kind: 'valid',
+					reason: 'accepted',
+					filed: { id: 'SMPINDO1', source: 'cdr', text: 'SMPFA SMPFB', label: 'SMPINDO1' },
+					route: {
+						id: 'SAMPLE-IND-ORD-1',
+						source: 'adar',
+						text: 'SMPAA SMPAB SMPAR1',
+						label: null
+					}
+				}
+			}
+		]);
+		const none = await watchOne('valid-none', { arrival: 'KMEM', route: 'SMPAA SMPAB SMPAR1' });
+		expect(none.flights).toEqual([]);
+		expect(none.valid.map((f) => f.settlement)).toEqual([
+			{ kind: 'valid', reason: 'no-route', filed: null, route: null }
+		]);
+	});
+
+	it('carries how the flight was settled, and what its plan shows of RNAV 1', async () => {
+		const gps = { aircraft: 'B738/M-SDGW/LB1', remarks: '/V/' };
+		expect(await listed('unsure', { ...gps, route: 'SMPXX' })).toMatchObject({
+			settlement: {
+				// Neither shown nor ruled out, so the RNAV route, marked as assumed.
+				route: { id: 'SAMPLE-IND-ORD-1', text: 'SMPAA SMPAB SMPAR1', assumed: true },
+				note: null
+			},
+			navBasis: { departure: 'unsure', arrival: 'unsure' }
+		});
+		const declined = { route: 'SMPAA SMPAB SMPAR1', remarks: 'PBN/D1 NAV/RNVD1A0' };
+		expect(await listed('phases', declined)).toMatchObject({
+			settlement: { route: { id: 'SAMPLE-IND-ORD-2' }, note: expect.any(String) },
+			navBasis: { departure: 'shown', arrival: 'ruled-out' }
+		});
+	});
+
+	it('asks nothing to be coordinated for the route the flight would be given at another altitude', async () => {
+		const adar = (
+			id: string,
+			routeString: string,
+			lowerAltitude: number,
+			upperAltitude: number
+		) => ({
+			id,
+			source: 'adar',
+			routeString,
+			departures: ['KIND'],
+			arrivals: ['KMEM'],
+			lowerAltitude,
+			upperAltitude,
+			aircraftClasses: [],
+			navRequirements: [],
+			order: 1,
+			event: null
+		});
+		const adars = [
+			adar('SMPHIGH', '..SMPHA..SMPHB..', 18000, 60000),
+			adar('SMPLOW1', '..SMPLA..SMPLB..', 0, 17000),
+			// Behind SMPLOW1 at its own altitudes, so giving it is still coordinated.
+			{ ...adar('SMPLOW2', '..SMPLC..SMPLD..', 0, 17000), order: 2 }
+		];
+		const filed = plan({ arrival: 'KMEM', route: 'SMPXX SMPYY', altitude: '24000' });
+		const pilots = [{ callsign: 'TST1', flight_plan: filed, groundspeed: 0 }];
+		const cms = (async (url: string) => {
+			if (url.includes('vatsim')) return Response.json({ pilots, prefiles: [] });
+			if (url.endsWith('/nav-criteria')) return Response.json({ release: {}, criteria: [] });
+			if (url.endsWith('/adrs')) return Response.json({ release: {}, adrs: [] });
+			if (url.endsWith('/adars')) return Response.json({ adars });
+			if (url.endsWith('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [] });
+			const read = (url.split('/').pop() ?? '').split('?')[0];
+			if (read in EMPTY_NAV) return Response.json(EMPTY_NAV[read]);
+			return Response.json(url.endsWith('/positions') ? positions : []);
+		}) as typeof fetch;
+		vi.resetModules();
+		const fresh = await import('../src/lib/server/watch');
+		const session = { activeSession: controller('1', 'IND_TMU') } as never;
+		const { flights } = await fresh.watch(cms, CMS_ENV, session, now, 'other-altitude');
+		expect(flights[0].settlement.route?.id).toBe('SMPHIGH');
+		expect(
+			flights[0].others.map((route) => [route.id, route.notes, route.needsCoordination])
+		).toEqual([
+			['SMPLOW1', ['Update the requested altitude: 17,000 ft or below.'], false],
+			['SMPLOW2', ['Update the requested altitude: 17,000 ft or below.'], true]
+		]);
+	});
+
+	it("doesn't list a pilot who filed the RNAV route when the plan leaves RNAV unsure", async () => {
+		const gps = { aircraft: 'B738/M-SDGW/LB1', aircraft_faa: 'B738/G', remarks: '/V/' };
+		expect(await listed('word', { ...gps, route: 'SMPAA SMPAB SMPAR1' })).toBeNull();
+	});
+
+	it('lists a flight on a coordination CDR, and not one on a no-coordination CDR', async () => {
+		expect(await listed('cdr-coordinate', { route: 'SMPFC SMPFD' })).toMatchObject({
+			settlement: {
+				issue: 'coordinate',
+				filed: { source: 'cdr', label: 'SMPINDO2' },
+				route: { id: 'SAMPLE-IND-ORD-1' }
+			}
+		});
+		expect(await listed('cdr-accepted', { route: 'SMPFA SMPFB' })).toBeNull();
+	});
+
+	it('recognises no CDR while an event route that fits is in its window', async () => {
+		const event = { name: 'Invented', start: '2026-06-01T10:00:00Z', end: '2026-06-01T14:00:00Z' };
+		const served = {
+			id: 'SMP-EVENT',
+			source: 'manual',
+			routeString: '..SMPEA..',
+			departures: ['KIND'],
+			arrivals: ['KORD'],
+			lowerAltitude: 0,
+			upperAltitude: 99900,
+			aircraftClasses: [],
+			navRequirements: [],
+			order: null,
+			event
+		};
+		const cdr = {
+			code: 'SMPINDO9',
+			departure: 'KIND',
+			arrival: 'KORD',
+			routeString: 'KIND SMPFA KORD',
+			coordinationRequired: false,
+			navEquipment: 1
+		};
+		const pilots = [{ callsign: 'TST1', flight_plan: plan({ route: 'SMPFA' }), groundspeed: 0 }];
+		const cms = (async (url: string) => {
+			if (url.includes('vatsim')) return Response.json({ pilots, prefiles: [] });
+			if (url.endsWith('/nav-criteria')) return Response.json({ release: {}, criteria: [] });
+			if (url.endsWith('/adrs')) return Response.json({ release: {}, adrs: [] });
+			if (url.endsWith('/adars')) return Response.json({ adars: [served] });
+			if (url.endsWith('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [cdr] });
+			return Response.json(url.endsWith('/positions') ? positions : []);
+		}) as typeof fetch;
+		vi.resetModules();
+		const fresh = await import('../src/lib/server/watch');
+		const session = { activeSession: controller('1', 'IND_TMU') } as never;
+		const { flights } = await fresh.watch(cms, CMS_ENV, session, now, 'event');
+		expect(flights[0]?.settlement).toMatchObject({
+			issue: 'reroute',
+			filed: null,
+			route: { id: 'SMP-EVENT' }
+		});
+	});
+
+	/** One flight's listing against a CMS with one RNAV arrival route and these criteria. */
+	async function judgedBy(criteria: () => Response, extra: object) {
+		const route = (id: string, routeString: string, navRequirements: object[]) => ({
+			id,
+			source: 'manual',
+			routeString,
+			departures: ['KIND'],
+			arrivals: ['KORD'],
+			lowerAltitude: 0,
+			upperAltitude: 99900,
+			aircraftClasses: [],
+			navRequirements,
+			order: null,
+			event: null
+		});
+		const routes = [
+			route('SMP-RNAV', '..SMPRA..', [{ criteria: 'rnav-arrival', priority: 1 }]),
+			route('SMP-PLAIN', '..SMPCA..', [])
+		];
+		const pilots = [{ callsign: 'TST1', flight_plan: plan(extra), groundspeed: 0 }];
+		const cms = (async (url: string) => {
+			if (url.includes('vatsim')) return Response.json({ pilots, prefiles: [] });
+			if (url.endsWith('/nav-criteria')) return criteria();
+			if (url.endsWith('/adrs')) return Response.json({ release: {}, adrs: [] });
+			if (url.endsWith('/adars')) return Response.json({ adars: routes });
+			if (url.endsWith('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [] });
+			return Response.json(url.endsWith('/positions') ? positions : []);
+		}) as typeof fetch;
+		vi.resetModules();
+		const fresh = await import('../src/lib/server/watch');
+		const session = { activeSession: controller('1', 'IND_TMU') } as never;
+		return (await fresh.watch(cms, CMS_ENV, session, now, 'criteria')).flights[0] ?? null;
+	}
+
+	/** Level 2 and another letter, where the default asks for level 1 and `R`. */
+	const servedArrival = () =>
+		Response.json({
+			release: {},
+			criteria: [
+				criteriaNamed('rnav-arrival', {
+					equipmentAnyOf: ['Z'],
+					qualifications: [{ navClass: 'RNV', phase: 'A', level: 2 }]
+				})
+			]
+		});
+
+	it('judges a flight by the served criteria, for the route and for the RNAV basis', async () => {
+		const level2 = { route: 'SMPCA', aircraft: 'B738/M-SDZ/LB1', remarks: 'PBN/C2' };
+		expect(await judgedBy(servedArrival, level2)).toMatchObject({
+			settlement: { issue: 'reroute', route: { id: 'SMP-RNAV' } },
+			// The departure isn't served, so the default's level 1 still decides it.
+			navBasis: { departure: 'ruled-out', arrival: 'shown' }
+		});
+	});
+
+	it('still lists flights by the default criteria when the criteria read fails', async () => {
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const down = () => new Response('down', { status: 500 });
+		expect(await judgedBy(down, { route: 'SMPXX' })).toMatchObject({
+			settlement: { issue: 'reroute', route: { id: 'SMP-RNAV' } },
+			navBasis: { departure: 'shown', arrival: 'shown' }
+		});
+		error.mockRestore();
+	});
+
+	it('shows every kind of row in the demo', async () => {
+		const { flights, valid } = await demoWatch(fetcher);
+		// The CDR rows with a way back to the ADAR route, and without.
+		expect(valid.filter((f) => canReturn(f.settlement)).map((f) => f.callsign)).toEqual(['DEMO8']);
+		expect(valid.map((f) => [f.callsign, f.status, f.settlement.reason])).toEqual([
+			['DEMO11', 'ground', 'accepted'],
+			['DEMO14', 'ground', 'accepted'],
+			['DEMO15', 'ground', 'no-route'],
+			['DEMO16', 'ground', 'no-route'],
+			['DEMO5', 'prefile', 'no-route'],
+			['DEMO7', 'ground', 'as-filed'],
+			['DEMO8', 'ground', 'accepted']
+		]);
+		const coordinate = flights.filter((f) => f.settlement.issue === 'coordinate');
+		expect(coordinate.map((f) => [f.callsign, f.settlement.route !== null])).toEqual([
+			['DEMO10', false],
+			['DEMO9', true]
+		]);
+		const rows = flights.map(({ callsign, settlement: { route, note } }) => [
+			callsign,
+			{ route: !!route, assumed: !!route?.assumed, note: !!note }
+		]);
+		expect(Object.fromEntries(rows)).toEqual({
+			DEMO1: { route: true, assumed: false, note: false },
+			DEMO10: { route: false, assumed: false, note: false },
+			DEMO12: { route: true, assumed: false, note: false },
+			DEMO13: { route: true, assumed: false, note: false },
+			DEMO17: { route: true, assumed: false, note: false },
+			DEMO9: { route: true, assumed: false, note: false },
+			DEMO2: { route: true, assumed: true, note: false },
+			DEMO3: { route: true, assumed: true, note: false },
+			DEMO4: { route: true, assumed: false, note: false },
+			DEMO6: { route: true, assumed: false, note: true }
+		});
+		// The ADRs: one to give, a pair to pick from, one by its crossing line, a silent one, and
+		// none that matched.
+		const onAdr = flights.filter((f) => f.settlement.route?.source === 'adr');
+		expect(
+			onAdr.map(({ callsign, settlement: { route, alternatives = [] } }) => [
+				callsign,
+				route?.label,
+				...alternatives.map(({ id }) => id)
+			])
+		).toEqual([
+			['DEMO12', 'SMPADR1'],
+			['DEMO13', 'SMPADR4', 'SMPADR5'],
+			['DEMO17', 'SMPADR9 · line DL901']
+		]);
+		const byLine = flights.find((f) => f.callsign === 'DEMO17');
+		expect(byLine?.settlement.route?.text).toBe('SMPGL SMPGM SMPCD SMPYY');
+		// The sample navigation data places all of it, for the demo's map.
+		const drawn = drawRoute('SMPGL SMPGM SMPCD SMPYY', 'KIND', 'KMEM', navIndex(SAMPLE_NAV));
+		expect(drawn.missed).toEqual([]);
+		// Routes to pick on the map, one flight with a route to give and one without, all drawn
+		// differently, the arrival at the end of one by the fix it is named for.
+		const toPick = [...flights, ...valid]
+			.filter(({ callsign }) => callsign === 'DEMO1' || callsign === 'DEMO7')
+			.map(({ callsign, others }) => [callsign, others.map(({ label, id }) => label ?? id)]);
+		expect(toPick).toEqual([
+			['DEMO1', ['SAMPLE-IND-ORD-2', 'SMPINDO1', 'SMPINDO2']],
+			['DEMO7', ['SAMPLE-IND-ORD-2', 'SMPINDO1', 'SMPINDO2']]
+		]);
+		const missed = flights
+			.find(({ callsign }) => callsign === 'DEMO1')!
+			.others.map(({ text }) => drawRoute(text, 'KIND', 'KORD', navIndex(SAMPLE_NAV)).missed);
+		expect(missed).toEqual([[], [], []]);
+		// What the demo's maps show of arrivals: one drawn from its fixes, and a departure procedure
+		// shown at the fix it is named for. A point with a dashed leg into it is marked `~`.
+		const mapped = (text: string, to: string) =>
+			mapRoute(text, 'KIND', to, navIndex(SAMPLE_NAV)).points.map(({ name, dashed }) =>
+				dashed ? `~${name}` : name
+			);
+		const demo = (callsign: string) =>
+			[...flights, ...valid].find((flight) => flight.callsign === callsign)!;
+		expect(mapped(demo('DEMO7').filedRoute, 'KORD')).toEqual([
+			'KIND',
+			'SMPAA',
+			'SMPAB',
+			'SMPAG',
+			'SMPAR',
+			'~KORD'
+		]);
+		expect(mapped(demo('DEMO12').settlement.route!.text, 'KMEM')).toEqual([
+			'KIND',
+			'~SMPDP',
+			'~SMPYY'
+		]);
+		const silent = valid.filter((f) => f.settlement.filed?.source === 'adr');
+		expect(silent.map((f) => [f.callsign, f.settlement.filed?.id])).toEqual([
+			['DEMO14', 'SMPADR6']
+		]);
+		const unmatched = valid.filter((f) => f.settlement.reason === 'no-route' && f.adrTried);
+		expect(unmatched.map((f) => [f.callsign, f.adrsRuledOut === true])).toEqual([
+			['DEMO15', false],
+			['DEMO16', true]
+		]);
+	});
+
+	it('narrows to the airports a controller is working', async () => {
+		const session = { activeSession: controller('1', 'CMH_TWR') } as never;
+		const result = await watch(fetcher, undefined, session, now, 'tower');
+		expect(result.scope).toEqual({
+			kind: 'session',
+			universe: 'live',
+			instructor: false,
+			level: 'cab',
+			callsigns: ['CMH_TWR'],
+			airports: ['KCMH'],
+			staffed: []
+		});
+		expect(result.flights).toEqual([]);
+	});
+
+	/** What someone on this position watches, with vNAS answering so. */
+	async function watchedBy(callsign: string, key: string, vnas: () => Response) {
+		const withVnas = (async (url: string) =>
+			url.includes('vnas') ? vnas() : fetcher(url)) as typeof fetch;
+		const session = { activeSession: controller('1', callsign) } as never;
+		return watch(withVnas, undefined, session, now, key);
+	}
+
+	it('leaves an airport to the level staffed below', async () => {
+		const tower = () => vnasFeed([controller('2', 'IND_TWR')]);
+		const approach = await watchedBy('IND_APP', 'below-app', tower);
+		expect(callsigns(approach)).toEqual([]);
+		expect(approach.scope).toMatchObject({ kind: 'session', level: 'tracon', staffed: ['KIND'] });
+		// Sent all the same, for a member who asks to see what's staffed below.
+		expect(approach.flights.map((f) => f.callsign)).toEqual(['TST2']);
+		expect(callsigns(await watchedBy('IND_83_CTR', 'below-ctr', tower))).toEqual([]);
+		expect(callsigns(await watchedBy('IND_GND', 'below-gnd', tower))).toEqual(['TST2']);
+	});
+
+	it('has nothing without a session, and asks no feed for it', async () => {
+		const asked = vi.fn();
+		expect(await watch(asked, undefined, null, now, 'offline')).toEqual({
+			scope: { kind: 'offline' },
+			...nothing
+		});
+		expect(asked).not.toHaveBeenCalled();
+	});
+
+	it('has nothing for a ramp, and asks no feed for it', async () => {
+		const asked = vi.fn();
+		for (const extra of [{}, { isObserver: true, isActive: false }]) {
+			const session = { activeSession: controller('1', 'IND_RMP', extra) } as never;
+			expect(await watch(asked, undefined, session, now, 'ramp')).toEqual({
+				scope: { kind: 'unused', reason: 'ramp', callsign: 'IND_RMP' },
+				...nothing
+			});
+		}
+		expect(asked).not.toHaveBeenCalled();
+	});
+
+	it('has nothing for a position outside Indy Center, controlled or observed', async () => {
+		const asked = vi.fn();
+		for (const callsign of ['ZZZ_CTR', 'ZZZ_APP', 'ZZZ_TWR']) {
+			for (const extra of [{}, { isObserver: true, isActive: false }]) {
+				const activeSession = controller('1', callsign, { artccId: 'ZZZ', ...extra });
+				activeSession.positions[0].facilityId = 'ZZZ';
+				expect(await watch(asked, undefined, { activeSession } as never, now, 'outside')).toEqual({
+					scope: { kind: 'unused', reason: 'outside', callsign },
+					...nothing
+				});
+			}
+		}
+		expect(asked).not.toHaveBeenCalled();
+	});
+
+	it('lets traffic management pick, whoever is online', async () => {
+		const activeSession = controller('1', 'IND_TMU');
+		const result = await watch(fetcher, undefined, { activeSession } as never, now, 'tmu');
+		expect(result.scope.kind).toBe('pick');
+		expect(callsigns(result)).toEqual(['TST2']);
+	});
+
+	it('shows an observer what the position they observe sees', async () => {
+		// As vNAS has them: neither they nor their position active, and an _OBS callsign.
+		const observing = (position: string) => {
+			const seat = controller('1', position, { isObserver: true, isActive: false });
+			seat.positions[0].isActive = false;
+			seat.vatsimData.callsign = '1_OBS';
+			return seat;
+		};
+		const withVnas = (async (url: string) =>
+			url.includes('vnas')
+				? vnasFeed([controller('2', 'IND_TWR'), controller('3', 'IND_APP')])
+				: fetcher(url)) as typeof fetch;
+		const see = async (position: string) =>
+			(
+				await watch(
+					withVnas,
+					undefined,
+					{ activeSession: observing(position) } as never,
+					now,
+					'obs'
+				)
+			).scope;
+		expect(await see('IND_APP')).toMatchObject({
+			kind: 'session',
+			level: 'tracon',
+			staffed: ['KIND']
+		});
+		expect(await see('CMH_TWR')).toMatchObject({ kind: 'session', airports: ['KCMH'] });
+		expect(await see('IND_83_CTR')).toMatchObject({ kind: 'all' });
+	});
+
+	it("ignores the member's own entry, observers, inactive controllers and other centers", async () => {
+		const others = () =>
+			vnasFeed([
+				controller('1', 'IND_TWR'),
+				controller('2', 'IND_TWR', { isObserver: true }),
+				controller('3', 'IND_TWR', { isActive: false }),
+				controller('4', 'IND_TWR', { artccId: 'ZZZ' })
+			]);
+		expect(callsigns(await watchedBy('IND_APP', 'ignored', others))).toEqual(['TST2']);
+	});
+
+	it('keeps every airport when vNAS is down or its feed is old', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		const down = () => new Response('', { status: 503 });
+		const old = () => vnasFeed([controller('2', 'IND_TWR')], '2026-06-01T11:50:00Z');
+		expect(callsigns(await watchedBy('IND_APP', 'down', down))).toEqual(['TST2']);
+		expect(callsigns(await watchedBy('IND_APP', 'old', old))).toEqual(['TST2']);
+		vi.restoreAllMocks();
+	});
+});
