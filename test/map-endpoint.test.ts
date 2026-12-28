@@ -1,7 +1,5 @@
-import type { Handle } from '@sveltejs/kit';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RouteMapData } from '../src/lib/routing/path';
-import { signInUrl } from '../src/lib/server/gate';
 import { ROUTING, airport, cms, fresh, logged, refused, served, session } from './fixtures/cms';
 import { CMS_ENV, controller } from './fixtures/feed';
 import { adrCms, now } from './fixtures/watch';
@@ -471,37 +469,6 @@ describe('reading the CMS', () => {
 		it('says nothing can be drawn when the navigation read gives nothing', async () => {
 			const response = await ask('from=KSMC&to=KSMD&route=SMPAA', cms(served).fetcher);
 			expect(await response.json()).toMatchObject({ available: false });
-		});
-
-		it('sends a signed-out visitor to sign in, as the rest of /routing does', async () => {
-			// SvelteKit's own needs its server round it; this runs the hooks in the same order.
-			vi.doMock('@sveltejs/kit/hooks', () => ({
-				sequence:
-					(...hooks: Handle[]): Handle =>
-					({ event, resolve }) =>
-						hooks.reduceRight<typeof resolve>(
-							(next, hook) => (e) => hook({ event: e, resolve: next }),
-							resolve
-						)(event)
-			}));
-			vi.resetModules();
-			const { handle } = await import('../src/hooks.server');
-			const resolve = vi.fn();
-			const url = new URL('https://tools.flyindycenter.com/routing/map?from=KSMC');
-			const event = {
-				url,
-				request: new Request(url),
-				cookies: { get: () => undefined },
-				locals: {},
-				platform: { env: { PUBLIC_IDENTITY_URL: 'https://auth.example' } }
-			};
-			const visit = async () => handle({ event, resolve } as never);
-			await expect(visit()).rejects.toMatchObject({
-				status: 303,
-				location: signInUrl('https://auth.example', url)
-			});
-			expect(resolve).not.toHaveBeenCalled();
-			vi.doUnmock('@sveltejs/kit/hooks');
 		});
 	});
 });

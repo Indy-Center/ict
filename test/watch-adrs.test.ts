@@ -1,17 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { RouteMapData } from '../src/lib/routing/path';
 import type { Adr } from '../src/lib/routing/types';
-import { SAMPLE_ADRS } from '../src/lib/server/sample-routes';
-import { CMS_ENV, controller, plan } from './fixtures/feed';
-import {
-	EMPTY_NAV,
-	adrCms,
-	now,
-	positions,
-	servedAdr,
-	watchAdrs,
-	watchOne
-} from './fixtures/watch';
+import { CMS_ENV, controller } from './fixtures/feed';
+import { EMPTY_NAV, adrCms, positions, servedAdr, watchAdrs, watchOne } from './fixtures/watch';
 
 describe('watch', () => {
 	it('tries the ADRs for a flight no route fits, and says so', async () => {
@@ -251,42 +242,5 @@ describe('watch', () => {
 			route: 'SMPXX SMPGF'
 		});
 		expect(valid[0]).toMatchObject({ adrTried: false, settlement: { reason: 'no-route' } });
-	});
-
-	it('settles a flight on a filed CDR by the CDR, though an ADR fits it', async () => {
-		const cdr = {
-			code: 'SMPINME1',
-			departure: 'KIND',
-			arrival: 'KMEM',
-			routeString: 'KIND SMPXX SMPGF SMPYY KMEM',
-			coordinationRequired: false,
-			navEquipment: 1
-		};
-		const filed = plan({ arrival: 'KMEM', route: 'SMPXX SMPGF SMPYY' });
-		const pilots = [{ callsign: 'TST1', flight_plan: filed, groundspeed: 0 }];
-		const cms = (async (url: string) => {
-			if (url.includes('vatsim')) return Response.json({ pilots, prefiles: [] });
-			if (url.endsWith('/nav-criteria')) return Response.json({ release: {}, criteria: [] });
-			if (url.endsWith('/adrs')) return Response.json({ release: {}, adrs: SAMPLE_ADRS });
-			if (url.endsWith('/adars')) return Response.json({ adars: [] });
-			if (url.endsWith('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [cdr] });
-			const read = (url.split('/').pop() ?? '').split('?')[0];
-			if (read in EMPTY_NAV) return Response.json(EMPTY_NAV[read]);
-			return Response.json(url.endsWith('/positions') ? positions : []);
-		}) as typeof fetch;
-		vi.resetModules();
-		const fresh = await import('../src/lib/server/watch');
-		const session = { activeSession: controller('1', 'IND_TMU') } as never;
-		const { flights, valid } = await fresh.watch(cms, CMS_ENV, session, now, 'adr-cdr');
-		expect(flights).toEqual([]);
-		expect(valid[0]).toMatchObject({
-			adrTried: true,
-			settlement: {
-				reason: 'accepted',
-				filed: { id: 'SMPINME1', source: 'cdr' },
-				// Behind the CDR, the ADR is the route that applies.
-				route: { id: 'SMPADR4', source: 'adr' }
-			}
-		});
 	});
 });

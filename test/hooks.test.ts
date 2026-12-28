@@ -77,7 +77,7 @@ describe('the sign-in gate', () => {
 		});
 	});
 
-	it.each(['/routing/audit', '/routing/audit/csv'])('covers %s', async (path) => {
+	it.each(['/routing/audit', '/routing/audit/csv', '/routing/map'])('covers %s', async (path) => {
 		const back = encodeURIComponent(`https://tools.flyindycenter.com${path}`);
 		expect(await visit(path)).toMatchObject({
 			thrown: { status: 303, location: `https://auth.example/login?return_url=${back}` },
