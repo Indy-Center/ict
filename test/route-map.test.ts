@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import tokens from '@indy-center/centerline-tokens/tokens.json';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { tick } from 'svelte';

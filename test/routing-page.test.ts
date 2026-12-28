@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { Toaster } from '@indy-center/centerline-svelte';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { tick } from 'svelte';

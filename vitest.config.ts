@@ -9,6 +9,7 @@ export default defineConfig({
 	test: {
 		setupFiles: ['./test/setup.ts'],
 		include: ['test/**/*.test.ts'],
-		environment: 'jsdom'
+		// A file that renders a component asks for jsdom itself: `// @vitest-environment jsdom`.
+		environment: 'node'
 	}
 });
