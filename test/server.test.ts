@@ -1705,15 +1705,10 @@ describe('watch', () => {
 			beforeEach(() => void vi.spyOn(console, 'error').mockImplementation(() => {}));
 			afterEach(() => vi.restoreAllMocks());
 			const down = () => new Response('', { status: 500 });
-			const stale = () => vnasFeed([on('IND_TWR')], '2026-06-01T11:58:00Z');
-
-			it.each([
-				['answers 500', down],
-				['is two minutes old', stale]
-			])('counts as not being on it when it %s', async (_, answer) => {
-				const neither = await seen({ sweatbox1: answer, sweatbox2: answer });
+			it('counts as not being on it when it answers 500', async () => {
+				const neither = await seen({ sweatbox1: down, sweatbox2: down });
 				expect(neither.scope).toEqual({ kind: 'offline' });
-				const second = await seen({ sweatbox1: answer, sweatbox2: [on('CMH_TWR')] });
+				const second = await seen({ sweatbox1: down, sweatbox2: [on('CMH_TWR')] });
 				expect(second.scope).toMatchObject({ universe: 'sweatbox2' });
 			});
 
@@ -1721,7 +1716,7 @@ describe('watch', () => {
 				vi.resetModules();
 				const { load } = await import('../src/routes/routing/+page.server');
 				const page = await load({
-					fetch: world({ sweatbox1: down, sweatbox2: stale }).fetcher,
+					fetch: world({ sweatbox1: down, sweatbox2: down }).fetcher,
 					platform: { env: {} },
 					locals: { session: { user: { cid: CID }, roles: [], activeSession: null } },
 					depends: () => {},
@@ -1729,6 +1724,14 @@ describe('watch', () => {
 				} as never);
 				expect(page).toMatchObject({ signedIn: true, watch: { scope: { kind: 'offline' } } });
 			});
+		});
+
+		// vNAS writes a sweatbox's feed only when someone there signs on or off.
+		it('still finds a member on a sweatbox whose feed was last written hours ago', async () => {
+			const old = () => vnasFeed([on('IND_APP'), tower], '2026-06-01T08:00:00Z');
+			const { scope } = await seen({ sweatbox1: old });
+			// And who is staffed below them there.
+			expect(scope).toMatchObject({ universe: 'sweatbox1', level: 'tracon', staffed: ['KIND'] });
 		});
 
 		it('has nothing for a ramp or a position outside Indy Center on a sweatbox', async () => {

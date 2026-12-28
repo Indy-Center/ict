@@ -14,7 +14,11 @@ export type Universe = keyof typeof CONTROLLER_FEEDS;
 
 const FEED_TTL = 15 * 1000;
 
-/** Older than this, the feed no longer says who's on: someone may have signed off since. */
+/**
+ * Older than this, the live feed no longer says who's on: someone may have signed off since. Only
+ * the live one: vNAS writes it every few seconds, and a sweatbox's only when someone there signs on
+ * or off, so an old sweatbox feed is still who is on (the user, 2026-12-27).
+ */
 const STALE = 2 * 60 * 1000;
 
 type Feed = { updatedAt: string; controllers: OnlineController[] };
@@ -33,7 +37,7 @@ export async function readControllers(
 		if (!res.ok) throw new Error(`vNAS ${universe} controller feed answered ${res.status}`);
 		return (await res.json()) as Feed;
 	});
-	if (!(now.getTime() - Date.parse(feed.updatedAt) < STALE)) {
+	if (universe === 'live' && !(now.getTime() - Date.parse(feed.updatedAt) < STALE)) {
 		throw new Error(`vNAS ${universe} controller feed is from ${feed.updatedAt}`);
 	}
 	return feed.controllers;
