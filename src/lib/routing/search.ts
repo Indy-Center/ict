@@ -3,7 +3,9 @@
  * whatever is known of it. For planning an event or researching routes, not for a flight: nothing
  * here settles one, and no rule lives here.
  */
+import { withoutAirports } from './cdr';
 import { parseAltitude } from './flight';
+import { icaoAirport } from './identity';
 import { formatRoute } from './route-text';
 import type { SettledRoute } from './settle';
 import type { Adar, Adr, AircraftClass, Cdr } from './types';
@@ -49,20 +51,14 @@ export type RouteLists = { adars: Adar[]; cdrs: Cdr[]; adrs: Adr[]; classes: Air
 const isOneOf = <T extends string>(all: readonly T[], value: string): value is T =>
 	(all as readonly string[]).includes(value);
 
-/** An airport as typed: three letters are an FAA code, so "IND" is KIND. */
-function airport(typed: string): string {
-	const code = typed.trim().toUpperCase();
-	return /^[A-Z]{3}$/.test(code) ? `K${code}` : code;
-}
-
 /** The filters an address names. One that means nothing is left out, not refused. */
 export function readFilters(params: URLSearchParams): Filters {
 	const field = (name: string) => (params.get(name) ?? '').trim();
 	const source = field('source');
 	const navigation = field('navigation');
 	return {
-		...(field('departure') && { departure: airport(field('departure')) }),
-		...(field('arrival') && { arrival: airport(field('arrival')) }),
+		...(field('departure') && { departure: icaoAirport(field('departure')) }),
+		...(field('arrival') && { arrival: icaoAirport(field('arrival')) }),
 		...(field('text') && { text: field('text') }),
 		...(isOneOf(SOURCES, source) && { source }),
 		...(field('aircraft') && { aircraft: field('aircraft').toUpperCase() }),
@@ -96,16 +92,13 @@ function fromAdar(adar: Adar): FoundRoute {
 }
 
 function fromCdr(cdr: Cdr): FoundRoute {
-	const parts = cdr.routeString.split(/\s+/).filter(Boolean);
-	if (parts[0] === cdr.departure) parts.shift();
-	if (parts.at(-1) === cdr.arrival) parts.pop();
 	return {
 		source: 'cdr',
 		id: cdr.code,
 		label: cdr.code,
 		departures: [cdr.departure],
 		arrivals: [cdr.arrival],
-		route: parts.join(' '),
+		route: withoutAirports(cdr),
 		altitudes: null,
 		classes: [],
 		// The FAA's number doesn't say which end has the RNAV part (ict 0018).

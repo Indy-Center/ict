@@ -1,16 +1,16 @@
 import { dev } from '$app/environment';
 import { fail, type RequestEvent } from '@sveltejs/kit';
-import { parseAltitude } from '$lib/routing/flight';
 import { flightId, rowKey } from '$lib/routing/identity';
 import type { RuledFlight, Watch } from '$lib/routing/listed';
 import { canReturn } from '$lib/routing/overrides';
+import { sharedView, VIEW_COOKIE } from '$lib/routing/preferences';
+import { spaced } from '$lib/routing/route-text';
 import { needsCoordination, type SettledRoute } from '$lib/routing/settle';
-import { NAVIGATIONS, SWEATBOXES } from '$lib/routing/wording';
+import { SWEATBOXES } from '$lib/routing/wording';
 import { isAuditor } from '$lib/server/auditor';
 import { demoMember } from '$lib/server/demo';
-import { sharedView, VIEW_COOKIE } from '$lib/routing/preferences';
 import { markListed, saveChoice, type NewChoice } from '$lib/server/record';
-import { amendFlight, deleteFlights, fileFlight } from '$lib/server/sweatbox';
+import { amendFlight, deleteFlights, fileFlight, readTypedFlight } from '$lib/server/sweatbox';
 import { watchAs, type Watcher } from '$lib/server/watch';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -114,9 +114,6 @@ export const load: PageServerLoad = async (event) => {
 type Asked = Pick<NewChoice, 'kind' | 'route'> & { needsCoordination: boolean };
 type Field = (name: string) => string;
 
-/** A form writes a line break its own way, so routes are compared without their spacing. */
-const spaced = (text: string) => text.split(/\s+/).filter(Boolean).join(' ');
-
 /**
  * Saves a choice about the flight the form names by `callsign`, `departure`, `arrival` and
  * `filedRoute`, as its row showed them. `ask` makes the choice from the flight as the rules alone
@@ -189,26 +186,6 @@ const offeredOn = ({ settlement, others }: Watch['flights'][number] | Watch['val
 		: []),
 	...others
 ];
-
-/** The most characters the form takes in a field: `SweatboxFlights.svelte` stops typing there. */
-const LONGEST = { callsign: 10, departure: 4, arrival: 4, altitude: 7, route: 1000 } as const;
-
-/** The form's fields that must be filled, as a refusal names them. */
-const REQUIRED = {
-	callsign: 'callsign',
-	aircraftType: 'aircraft type',
-	departure: 'departure',
-	arrival: 'arrival',
-	altitude: 'altitude',
-	navigation: 'navigation',
-	route: 'route'
-};
-
-/** An airport as typed, in capitals; three letters are an FAA code, so "IND" is KIND. */
-function icao(typed: string) {
-	const code = typed.toUpperCase();
-	return /^[A-Z]{3}$/.test(code) ? `K${code}` : code;
-}
 
 /**
  * What an instructor on a sweatbox acts with, null for anyone else: only they file and delete
@@ -296,48 +273,12 @@ export const actions: Actions = {
 		if (!seat) return notInstructing();
 		const form = await event.request.formData();
 		const field: Field = (name) => String(form.get(name) ?? '').trim();
-		const navigation = NAVIGATIONS.find((name) => name === field('navigation'));
-
-		const errors: Record<string, string> = {};
-		for (const [name, words] of Object.entries(REQUIRED)) {
-			if (!field(name)) errors[name] = `Enter the ${words}.`;
-		}
-		if (!navigation) errors.navigation = `Enter the ${REQUIRED.navigation}.`;
-		for (const [name, most] of Object.entries(LONGEST)) {
-			if (field(name).length > most) {
-				errors[name] = `Keep the ${REQUIRED[name as keyof typeof LONGEST]} to ${most} characters.`;
-			}
-		}
-		if (field('altitude') && parseAltitude(field('altitude')) === null) {
-			errors.altitude = 'Enter an altitude in feet or as a flight level.';
-		}
-		// An ICAO type code and nothing else (the user, 2026-12-28): two to four letters and digits.
-		// A hyphen in it ran into the plan's equipment, so "PA-28R" read as carrying RNAV's `R`.
-		const aircraftType = field('aircraftType').toUpperCase();
-		if (aircraftType && !/^[A-Z0-9]{2,4}$/.test(aircraftType)) {
-			errors.aircraftType = 'Enter the ICAO type code: up to 4 letters and digits, such as B738.';
-		}
-		const callsign = field('callsign').toUpperCase();
-		// As typed when their lists watch that: a field with no ICAO code is watched by its FAA one.
-		const asTyped = field('departure').toUpperCase();
-		const departure = seat.watched.has(asTyped) ? asTyped : icao(asTyped);
-		// One filed from anywhere else is on no list of theirs: they could never see or delete it,
-		// and its callsign would be taken until the clean-up (the user, 2026-12-27).
-		if (departure && !seat.watched.has(departure)) {
-			errors.departure = `${departure} isn't a departure airport on your lists.`;
-		}
-		if (!navigation || Object.keys(errors).length > 0) return fail(400, { errors });
+		const read = readTypedFlight(field, seat.watched);
+		if ('errors' in read) return fail(400, { errors: read.errors });
 
 		const { DB, universe, feed, cid, now } = seat;
-		const typed = {
-			callsign,
-			aircraftType,
-			departure,
-			arrival: icao(field('arrival')),
-			altitude: field('altitude'),
-			navigation,
-			route: spaced(field('route'))
-		};
+		const { typed } = read;
+		const { callsign } = typed;
 		if (feed.has(callsign) || !(await fileFlight(DB, universe, typed, cid, now))) {
 			const message = `${callsign} is already filed on ${SWEATBOXES[universe]}.`;
 			return fail(409, { errors: { callsign: message } });

@@ -39,6 +39,9 @@ export function shownRoute(route: string): string {
 		.join(' ');
 }
 
+/** Text with one space between its words: a form writes a line break its own way. */
+export const spaced = (text: string) => text.split(/\s+/).filter(Boolean).join(' ');
+
 /** A token without what follows a slash: `SMPAA/N0450F370` names `SMPAA`. */
 const named = (token: string) => token.split('/')[0];
 

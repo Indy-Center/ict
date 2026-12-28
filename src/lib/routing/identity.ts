@@ -13,6 +13,12 @@ export const rowKey = ({ callsign, departure, arrival }: FlightId) =>
 /** An airport as a plan writes it, as a row keeps it. */
 export const airportCode = (written: string) => written.trim().toUpperCase();
 
+/** An airport as a person types it: three letters are an FAA code, so "IND" is KIND. */
+export function icaoAirport(typed: string): string {
+	const code = airportCode(typed);
+	return /^[A-Z]{3}$/.test(code) ? `K${code}` : code;
+}
+
 /** The flight a filed plan is of, its airports as rows keep them. */
 export const flightId = (
 	callsign: string,

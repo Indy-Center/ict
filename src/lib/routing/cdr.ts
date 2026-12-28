@@ -39,7 +39,7 @@ export function cdrCandidates(flight: Flight, cdrs: Cdr[]): Candidate[] {
 }
 
 /** The route as a controller types it: the FAA's, less the airport at each end. */
-function withoutAirports({ routeString, departure, arrival }: Cdr): string {
+export function withoutAirports({ routeString, departure, arrival }: Cdr): string {
 	const parts = routeString.split(/\s+/).filter(Boolean);
 	if (parts[0] === departure) parts.shift();
 	if (parts.at(-1) === arrival) parts.pop();
