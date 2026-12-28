@@ -3397,6 +3397,25 @@ describe("controllers' choices, shared", () => {
 				expect(await rows()).toEqual([]);
 			});
 
+			it.each(['PA-28R', 'B7378', 'B/38', 'B 38', 'B'])(
+				'refuses %s as an aircraft type: an ICAO code is 2 to 4 letters and digits',
+				async (aircraftType) => {
+					const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
+					expect(await fileAs(teacher, { aircraftType })).toMatchObject({
+						status: 400,
+						data: { errors: { aircraftType: expect.stringMatching(/^Enter the ICAO type code/) } }
+					});
+					expect(await rows()).toEqual([]);
+				}
+			);
+
+			it('takes a type in small letters, of two characters or four', async () => {
+				const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
+				expect(await fileAs(teacher, { aircraftType: 'c172' })).toBeUndefined();
+				expect(await fileAs(teacher, { aircraftType: 'p8', callsign: 'SMP77' })).toBeUndefined();
+				expect((await rows()).map((row) => row.aircraftShort).sort()).toEqual(['C172', 'P8']);
+			});
+
 			it('refuses a navigation that is not one of the four', async () => {
 				const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
 				for (const navigation of ['RNAV 2', 'toString']) {

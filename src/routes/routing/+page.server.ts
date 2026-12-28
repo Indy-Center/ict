@@ -302,6 +302,12 @@ export const actions: Actions = {
 		if (field('altitude') && parseAltitude(field('altitude')) === null) {
 			errors.altitude = 'Enter an altitude in feet or as a flight level.';
 		}
+		// An ICAO type code and nothing else (the user, 2026-12-28): two to four letters and digits.
+		// A hyphen in it ran into the plan's equipment, so "PA-28R" read as carrying RNAV's `R`.
+		const aircraftType = field('aircraftType').toUpperCase();
+		if (aircraftType && !/^[A-Z0-9]{2,4}$/.test(aircraftType)) {
+			errors.aircraftType = 'Enter the ICAO type code: up to 4 letters and digits, such as B738.';
+		}
 		const callsign = field('callsign').toUpperCase();
 		// As typed when their lists watch that: a field with no ICAO code is watched by its FAA one.
 		const asTyped = field('departure').toUpperCase();
@@ -316,7 +322,7 @@ export const actions: Actions = {
 		const { DB, universe, feed, cid, now } = seat;
 		const typed = {
 			callsign,
-			aircraftType: field('aircraftType').toUpperCase(),
+			aircraftType,
 			departure,
 			arrival: icao(field('arrival')),
 			altitude: field('altitude'),

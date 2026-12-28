@@ -121,6 +121,7 @@
 					{...control}
 					name="aircraftType"
 					bind:value={typed.aircraftType}
+					maxlength={4}
 					autocomplete="off"
 					autocapitalize="characters"
 				/>
