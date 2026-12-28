@@ -1750,6 +1750,7 @@ describe('watch', () => {
 					fetch: world({ sweatbox1: down, sweatbox2: down }).fetcher,
 					platform: { env: {} },
 					locals: { session: { user: { cid: CID }, roles: [], activeSession: null } },
+					cookies: { get: () => undefined },
 					depends: () => {},
 					url: new URL('https://tools.flyindycenter.com/routing')
 				} as never);
@@ -1894,6 +1895,7 @@ describe('watch', () => {
 					fetch: fetcher,
 					platform: { env },
 					locals: { session },
+					cookies: { get: () => undefined },
 					depends: () => {},
 					url: new URL('https://tools.flyindycenter.com/routing')
 				} as never) as Promise<{ signedIn: boolean; sample: boolean; watch: unknown }>;
@@ -2593,17 +2595,20 @@ describe("controllers' choices, shared", () => {
 	});
 	afterEach(() => void vi.useRealTimers());
 
-	const event = (session: Member) => ({
+	const event = (session: Member, view?: string) => ({
 		fetch: fetcher,
 		platform: { env },
 		locals: { session },
+		cookies: { get: () => view },
 		depends: () => {},
 		url: new URL('https://tools.flyindycenter.com/routing')
 	});
+	/** What the browser says of the airports its page isn't listing, for those lists. */
+	const view = (seat: string, hidden: string[] = []) => JSON.stringify({ seat, hidden });
 	/** The member's lists, a poll later than whatever came before. */
-	async function sees(who: Member) {
+	async function sees(who: Member, told?: string) {
 		vi.setSystemTime(Date.now() + 20_000);
-		const data = (await page.load(event(who) as never)) as {
+		const data = (await page.load(event(who, told) as never)) as {
 			watch: Awaited<ReturnType<typeof watch>>;
 		};
 		return data.watch;
@@ -3579,16 +3584,33 @@ describe("controllers' choices, shared", () => {
 		it('counts a valid flight, and traffic management, with no position', async () => {
 			file(GIVEN);
 			await recorded();
-			await sees(member('1000004', 'ZID_TMU'));
+			await sees(member('1000004', 'ZID_TMU'), view('pick'));
 			expect(await rows()).toMatchObject([{ listedAt: new Date(), listedPosition: null }]);
 		});
 
-		it('does not count one staffed below, which the page leaves out, but for an instructor', async () => {
+		it('does not count an airport traffic management turned off, or any before the browser says', async () => {
+			await recorded();
+			const tmu = member('1000004', 'ZID_TMU');
+			await sees(tmu);
+			await sees(tmu, view('pick', [FLIGHT.departure]));
+			// One left from another position says nothing of these lists.
+			await sees(tmu, view('all'));
+			await sees(tmu, 'not json');
+			expect(await rows()).toMatchObject([{ listedAt: null }]);
+			await sees(tmu, view('pick', ['KZZZ']));
+			expect(await rows()).toMatchObject([{ listedAt: new Date(), listedPosition: null }]);
+		});
+
+		it('does not count one staffed below, unless the page is showing those', async () => {
 			online = [controller('1000005', 'IND_TWR')];
 			await recorded();
 			await sees(approach);
+			await sees(approach, view('session', [FLIGHT.departure]));
+			const teacher = member('1000002', 'IND_APP', { role: 'Instructor' });
+			await sees(teacher);
+			await sees(teacher, view('session:instructor', [FLIGHT.departure]));
 			expect(await rows()).toMatchObject([{ listedAt: null }]);
-			await sees(member('1000002', 'IND_APP', { role: 'Instructor' }));
+			await sees(approach, view('session'));
 			expect(await rows()).toMatchObject([{ listedPosition: 'IND_APP' }]);
 		});
 

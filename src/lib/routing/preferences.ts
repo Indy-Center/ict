@@ -36,3 +36,34 @@ export const savedBelow = (instructor = false) =>
 export function saveBelow(on: boolean, instructor = false) {
 	localStorage.setItem(instructor ? TEACHING_BELOW_KEY : BELOW_KEY, on ? 'on' : 'off');
 }
+
+/**
+ * What the browser tells the server of the above, in a cookie: the airports whose flights this
+ * member's page isn't listing, so the shared record doesn't mark them as on a list (the user,
+ * 2026-12-28). `seat` says which lists it was worked out for, so one left from another position
+ * is never used.
+ */
+export const VIEW_COOKIE = 'ict-route-view';
+
+type Seated = { kind: string; instructor?: boolean };
+
+/** Which settings apply: they differ by the kind of lists, and for an instructor. */
+export const seatOf = (scope: Seated) => `${scope.kind}${scope.instructor ? ':instructor' : ''}`;
+
+export function shareView(scope: Seated, hidden: string[]) {
+	const value = encodeURIComponent(JSON.stringify({ seat: seatOf(scope), hidden }));
+	document.cookie = `${VIEW_COOKIE}=${value}; path=/routing; max-age=31536000; samesite=lax; secure`;
+}
+
+/** The airports not listed, or null when the cookie is missing, cut short or for another seat. */
+export function sharedView(cookie: string | undefined, scope: Seated): Set<string> | null {
+	try {
+		const view: unknown = JSON.parse(cookie ?? '');
+		if (typeof view !== 'object' || view === null) return null;
+		const { seat, hidden } = view as { seat?: unknown; hidden?: unknown };
+		if (seat !== seatOf(scope) || !Array.isArray(hidden)) return null;
+		return new Set(hidden.filter((code) => typeof code === 'string'));
+	} catch {
+		return null;
+	}
+}

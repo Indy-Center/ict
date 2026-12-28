@@ -11,7 +11,13 @@
 		unlockSound,
 		type Volume
 	} from '$lib/routing/alerts';
-	import { saveBelow, savedBelow, savedHidden, saveHidden } from '$lib/routing/preferences';
+	import {
+		saveBelow,
+		savedBelow,
+		savedHidden,
+		saveHidden,
+		shareView
+	} from '$lib/routing/preferences';
 	import { SWEATBOXES } from '$lib/routing/wording';
 	import type { ValidFlight, WatchedFlight } from '$lib/server/watch';
 	import { APP } from '$lib/tools';
@@ -62,6 +68,14 @@
 			return showBelow || (instructor && !choosesBelow) ? [] : scope.staffed;
 		}
 		return [];
+	});
+	/** True once the settings above are the ones the browser kept. */
+	let settled = $state(false);
+	// The server marks a flight as on a list only where this page lists it.
+	$effect(() => {
+		if (settled && scope && scope.kind !== 'offline' && scope.kind !== 'unused') {
+			shareView(scope, hidden);
+		}
 	});
 	/** The two lists as the server has them, every controller's choices made. */
 	const lists = $derived(data.watch ?? { flights: [], valid: [] });
@@ -131,6 +145,7 @@
 		turnedOff = savedHidden();
 		belowAsController = savedBelow();
 		belowAsInstructor = savedBelow(true);
+		settled = true;
 		unlockSound();
 		const poll = setInterval(() => invalidate('app:watch'), 15_000);
 		const flash = setInterval(() => (flashOn = flashing && !flashOn), 1000);

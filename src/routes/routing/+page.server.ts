@@ -7,6 +7,7 @@ import { NAVIGATIONS, SWEATBOXES } from '$lib/routing/wording';
 import { isAuditor } from '$lib/server/auditor';
 import { rowKey } from '$lib/server/choices';
 import { demoMember } from '$lib/server/demo';
+import { sharedView, VIEW_COOKIE } from '$lib/routing/preferences';
 import { markListed, saveChoice, type NewChoice } from '$lib/server/record';
 import { amendFlight, deleteFlights, fileFlight } from '$lib/server/sweatbox';
 import { watchAs, type RuledFlight, type Watch, type Watcher } from '$lib/server/watch';
@@ -42,10 +43,13 @@ const watchFor = ({ fetcher, env, session, now, feedKey }: ReturnType<typeof vis
 	watchAs(fetcher, env, session, now, feedKey);
 
 /** The member's lists, null when they can't be read; what is on them is marked as listed. */
-async function readLists(who: ReturnType<typeof visitor>): Promise<Watch | null> {
+async function readLists(
+	who: ReturnType<typeof visitor>,
+	view: string | undefined
+): Promise<Watch | null> {
 	try {
 		const { watch, watcher } = await watchFor(who);
-		if (watcher) await keepListed(watch, watcher, who);
+		if (watcher) await keepListed(watch, watcher, who, view);
 		return watch;
 	} catch (error) {
 		console.error('Watch unavailable', error);
@@ -55,17 +59,22 @@ async function readLists(who: ReturnType<typeof visitor>): Promise<Watch | null>
 
 /**
  * Records the first time a live flight is on a controller's page (ict 0015). Not one at an airport
- * staffed below the member, which the page leaves out unless they ask, in a setting only their
- * browser knows; an instructor's page always has those. Failing never costs the member their lists.
+ * the page isn't listing: one the member turned off, or one staffed below them that they haven't
+ * asked to see (the user, 2026-12-28). Those are settings their browser keeps, and it says which
+ * airports in a cookie, `view`. Until it has, for the lists the member has now, nothing is marked
+ * that a setting could leave out: a mark can't be taken back. Failing never costs the member their
+ * lists.
  */
 async function keepListed(
 	{ scope, flights, valid }: Watch,
 	{ universe, callsign, open }: Watcher,
-	{ env, now }: ReturnType<typeof visitor>
+	{ env, now }: ReturnType<typeof visitor>,
+	view: string | undefined
 ) {
 	if (!env?.DB || universe !== 'live') return;
-	const hidden =
-		'staffed' in scope && !scope.instructor ? new Set(scope.staffed) : new Set<string>();
+	const told = sharedView(view, scope);
+	if (!told && scope.kind === 'pick') return;
+	const hidden = told ?? new Set('staffed' in scope ? scope.staffed : []);
 	const ids = [...flights, ...valid].flatMap((flight) => {
 		const row = open.get(rowKey(flight));
 		return row && row.listedAt === null && !hidden.has(flight.departure) ? [row.id] : [];
@@ -93,7 +102,7 @@ export const load: PageServerLoad = async (event) => {
 		openAll: who.demo && event.url.searchParams.has('open'),
 		// Without the CMS, the routes are invented and the page says so.
 		sample: who.demo || event.platform?.env?.ROUTES_SOURCE !== 'cms',
-		watch: await readLists(who),
+		watch: await readLists(who, event.cookies.get(VIEW_COOKIE)),
 		auditLink: isAuditor(event) ? audit : undefined,
 		// For every member, on a position or not: it needs none.
 		searchLink: who.demo ? '/routing/search?demo' : '/routing/search'

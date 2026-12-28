@@ -34,6 +34,7 @@ async function show(query: string, rows: NewFlight[]) {
 }
 
 const at = (time: string) => new Date(time);
+const depends = () => {};
 
 /** Reroute needed and given: covered, on a list, with a choice and coordination. */
 const FULL: NewFlight = flight({
@@ -280,7 +281,8 @@ describe("the watch list's link to the audit", () => {
 	async function showRouting(query: string) {
 		const url = new URL(`https://tools.example/routing${query}`);
 		page.url = url as typeof page.url;
-		const event = { url, fetch, platform: undefined, locals: { session: null }, depends: () => {} };
+		const cookies = { get: () => undefined };
+		const event = { url, fetch, platform: undefined, locals: { session: null }, cookies, depends };
 		render(RoutingPage, { props: { data: await loadRouting(event as never) } } as never);
 		return within(screen.getByRole('region', { name: 'Settings' }));
 	}
@@ -312,7 +314,8 @@ describe("the watch list's link to the audit", () => {
 			fetch: offline,
 			platform: { env: {} },
 			locals: { session },
-			depends: () => {}
+			cookies: { get: () => undefined },
+			depends
 		} as never);
 		expect(data).toMatchObject({ signedIn: true });
 		expect((data as { auditLink?: string }).auditLink).toBe(link);

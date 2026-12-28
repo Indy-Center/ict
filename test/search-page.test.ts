@@ -66,7 +66,9 @@ describe('the link to the route search', () => {
 	it('is on /routing for a member on no position', async () => {
 		const url = new URL('https://tools.example/routing?demo=none');
 		page.url = url as typeof page.url;
-		const event = { url, fetch, platform: undefined, locals: { session: null }, depends: () => {} };
+		const cookies = { get: () => undefined };
+		const depends = () => {};
+		const event = { url, fetch, platform: undefined, locals: { session: null }, cookies, depends };
 		render(RoutingPage, { props: { data: await loadRouting(event as never) } } as never);
 		expect(screen.getByRole('link', { name: 'Route search' })).toHaveAttribute(
 			'href',
