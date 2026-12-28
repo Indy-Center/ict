@@ -172,6 +172,18 @@ describe('watch', () => {
 			}
 		});
 
+		it("is the instructor's own entry when a lesson's other positions carry their CID", async () => {
+			// A lesson's simulated controllers sign on with the instructor's CID, before the instructor.
+			const lesson = [on('IND_GND'), on('IND_TWR'), on('IND_APP', { role: 'Instructor' })];
+			expect((await seen({ sweatbox1: lesson })).scope).toMatchObject({
+				kind: 'session',
+				universe: 'sweatbox1',
+				instructor: true,
+				level: 'tracon',
+				callsigns: ['IND_APP']
+			});
+		});
+
 		it('lets the demo stand on a sweatbox, and be an instructor', async () => {
 			const { fetcher } = world({});
 			const onSweatbox = await demoWatch(fetcher, 'IND_CTR', 'sweatbox2', true);

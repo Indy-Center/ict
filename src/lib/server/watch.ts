@@ -80,6 +80,10 @@ function toWorked(position: OnlineController['positions'][number]) {
 /**
  * The universe the member is in, and their entry there. Live wins; only a member who isn't on it
  * is looked for on the sweatboxes, by CID. A feed that can't say counts as them not being on it.
+ *
+ * A lesson's simulated controllers are in a sweatbox's feed with the CID of the instructor who
+ * started it, so one CID can have many entries there (seen 2026-12-28: nine beside the
+ * instructor's own). The one with the Instructor role is the member; with none, the first.
  */
 async function findMember(
 	fetcher: typeof fetch,
@@ -92,7 +96,8 @@ async function findMember(
 	for (const universe of ['sweatbox1', 'sweatbox2'] as const) {
 		try {
 			const online = await readControllers(fetcher, universe, now, feedKey);
-			const self = online.find((c) => String(c.vatsimData.cid) === String(session.user.cid));
+			const mine = online.filter((c) => String(c.vatsimData.cid) === String(session.user.cid));
+			const self = mine.find((c) => c.role === 'Instructor') ?? mine[0];
 			if (self) return { universe, self };
 		} catch (error) {
 			console.error('Sweatbox controllers unavailable', error);
