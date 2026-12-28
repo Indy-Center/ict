@@ -50,7 +50,7 @@
 	let errors = $state<Record<string, string>>({});
 	let working = $state(false);
 
-	// Callsign first, each time the form opens: after a filing it is the one field emptied.
+	// Callsign first, each time the form opens.
 	$effect(() => {
 		if (!filing) return;
 		void tick().then(() =>
@@ -93,8 +93,8 @@
 				}
 				if (result.type === 'success') {
 					errors = {};
-					// The next flight is most often like this one: only what names it is cleared.
-					typed = { ...typed, callsign: '', route: '' };
+					// Every field, for the next flight (the user, 2026-12-28).
+					typed = { ...BLANK };
 					filing = false;
 					toast('success', `${callsign} filed on ${sweatbox}.`);
 				} else {

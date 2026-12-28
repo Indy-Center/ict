@@ -1348,7 +1348,7 @@ describe('route page', () => {
 			expect(screen.queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument();
 		});
 
-		it('files what was typed, closes the form, and keeps all but the callsign and route', async () => {
+		it('files what was typed, closes the form, and empties every field', async () => {
 			show({ scope: teaching, flights: [] });
 			await opened();
 			expect(field('Navigation')).toHaveValue('');
@@ -1380,10 +1380,7 @@ describe('route page', () => {
 			expect(sent).toEqual([{ address: to('file'), fields: Object.values(typed) }]);
 			await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 			await opened();
-			// The next flight is most often like the last: only what names it is emptied.
-			for (const [label, [, value]] of Object.entries(typed)) {
-				expect(field(label)).toHaveValue(['Callsign', 'Route'].includes(label) ? '' : value);
-			}
+			for (const label of Object.keys(typed)) expect(field(label)).toHaveValue('');
 			await waitFor(() => expect(field('Callsign')).toHaveFocus());
 		});
 
