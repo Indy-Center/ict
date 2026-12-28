@@ -110,7 +110,9 @@
 	 */
 	function wasMoved(f: WatchedFlight) {
 		const last = before.get(keyOf(f));
-		if (f.choice) return last?.choiceAt !== f.choice.at;
+		// One that wasn't here at the last read is news though it comes with a choice already on it
+		// (the user, 2026-12-28): it left the feed and came back, or the member changed position.
+		if (f.choice) return !!last && last.choiceAt !== f.choice.at;
 		return !!last?.choiceAt && f.choiceAt === null && last.filedRoute === f.filedRoute;
 	}
 	/**

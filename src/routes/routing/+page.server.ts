@@ -177,9 +177,15 @@ async function choose(
 
 type Offered = SettledRoute & { needsCoordination: boolean };
 
-/** The routes a row offers to give instead. */
+/**
+ * The routes a row offers to give instead. Among them, for a filed CDR awaiting coordination, the
+ * route that applies (the user, 2026-12-28): it is the rules' own, so nothing to coordinate.
+ */
 const offeredOn = ({ settlement, others }: Watch['flights'][number] | Watch['valid'][number]) => [
 	...(settlement.kind === 'issue' ? (settlement.alternatives ?? []) : []),
+	...(settlement.kind === 'issue' && settlement.issue === 'coordinate' && settlement.route
+		? [{ ...settlement.route, needsCoordination: false }]
+		: []),
 	...others
 ];
 

@@ -3,6 +3,7 @@
 	import { mdiAirplaneCheck } from '@mdi/js';
 	import type { Snippet } from 'svelte';
 	import { canReturn } from '$lib/routing/overrides';
+	import { routeName } from '$lib/routing/wording';
 	import type { ValidFlight } from '$lib/server/watch';
 	import Choice from './Choice.svelte';
 	import FlightRow from './FlightRow.svelte';
@@ -75,7 +76,13 @@
 						controller who wants otherwise assigns one of the routes under "More routes".
 					-->
 					{#if canReturn(flight.settlement)}
-						<Choice {flight} action="return" label="Assign ADAR route" />
+						<!-- Named as the route is, whatever its source: it was "Assign ADAR route" for all. -->
+						{@const applies = flight.settlement.route}
+						<Choice
+							{flight}
+							action="return"
+							label={applies ? `Assign ${routeName(applies)}` : 'Assign the route that applies'}
+						/>
 					{/if}
 				</FlightRow>
 			{/each}

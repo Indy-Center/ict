@@ -92,6 +92,11 @@ export type WatchedFlight = ListedFlight & {
 	 * Keeping the filed route then only takes that choice back, with nothing to coordinate.
 	 */
 	validAsFiled?: true;
+	/**
+	 * By the rules alone it filed a CDR still to be coordinated, and a controller gave it a route
+	 * instead: marking the CDR coordinated is still open to them, and replaces that route.
+	 */
+	cdrToCoordinate?: true;
 };
 
 /** One flight that needs nothing done, and why. */
@@ -430,17 +435,36 @@ export function settleDepartures(
 		};
 
 		// An event route that applies wins over everything, so no CDR is recognised (ict 0006).
-		const event = routes.some((candidate) => candidate.source === 'event');
-		const adrs = tryAdrs ? adrCandidates(flight, data.adrs, data.classes, { nav }) : [];
-		const candidates = [...routes, ...(event ? [] : cdrCandidates(flight, data.cdrs)), ...adrs];
-		const ruled = settle(flight, candidates, data.navCriteria);
+		/** The flight as the rules settle it, here or at another requested altitude. */
+		const settleAt = (at: typeof flight) => {
+			const fit = at === flight ? routes : routeCandidates(at, data.adars, data.classes, now);
+			const event = fit.some((candidate) => candidate.source === 'event');
+			const adrs = fit.length === 0 ? adrCandidates(at, data.adrs, data.classes, { nav }) : [];
+			const candidates = [...fit, ...(event ? [] : cdrCandidates(at, data.cdrs)), ...adrs];
+			return { adrs, candidates, ruled: settle(at, candidates, data.navCriteria) };
+		};
+		const { adrs, candidates, ruled } = settleAt(flight);
 		const row = open?.get(rowKey(base));
 		const { settlement, choice } = applyChoice(ruled, row, base.filedRoute, (route) =>
 			hasFiled(flight, route, routing)
 		);
-		/** By what the rules say, whatever was chosen since. */
-		const coordinate = (route: Parameters<typeof needsCoordination>[1]) =>
-			needsCoordination(ruled, route, candidates);
+		/**
+		 * By what the rules say, whatever was chosen since. A route for another requested altitude
+		 * is judged as if the flight had asked for it (the user, 2026-12-28): the altitude is the
+		 * pilot's to change, and by itself is nothing to coordinate.
+		 */
+		const coordinate = (
+			route: Exclude<Parameters<typeof needsCoordination>[1], 'filed'> & {
+				altitudes?: { lower: number; upper: number };
+			}
+		) => {
+			const { lower, upper } = route.altitudes ?? { lower: -Infinity, upper: Infinity };
+			if (flight.altitude >= lower && flight.altitude <= upper) {
+				return needsCoordination(ruled, route, candidates);
+			}
+			const there = settleAt({ ...flight, altitude: flight.altitude > upper ? upper : lower });
+			return needsCoordination(there.ruled, route, there.candidates);
+		};
 		// What the row gives already: the routes to give, on a flight that needs one.
 		const given =
 			settlement.kind === 'issue' ? [settlement.route, ...(settlement.alternatives ?? [])] : [];
@@ -482,7 +506,10 @@ export function settleDepartures(
 				})
 			},
 			...(choice?.kind === 'returned' ? { returned: true } : {}),
-			...(choice?.kind === 'assigned' && ruled.kind === 'valid' ? { validAsFiled: true } : {})
+			...(choice?.kind === 'assigned' && ruled.kind === 'valid' ? { validAsFiled: true } : {}),
+			...(choice?.kind === 'assigned' && ruled.kind === 'issue' && ruled.issue === 'coordinate'
+				? { cdrToCoordinate: true }
+				: {})
 		});
 	}
 

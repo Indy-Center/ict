@@ -1149,6 +1149,56 @@ describe('watch', () => {
 		expect(valid[0]).toMatchObject({ adrTried: false, settlement: { reason: 'no-route' } });
 	});
 
+	it('asks nothing to be coordinated for the route the flight would be given at another altitude', async () => {
+		const adar = (
+			id: string,
+			routeString: string,
+			lowerAltitude: number,
+			upperAltitude: number
+		) => ({
+			id,
+			source: 'adar',
+			routeString,
+			departures: ['KIND'],
+			arrivals: ['KMEM'],
+			lowerAltitude,
+			upperAltitude,
+			aircraftClasses: [],
+			navRequirements: [],
+			order: 1,
+			event: null
+		});
+		const adars = [
+			adar('SMPHIGH', '..SMPHA..SMPHB..', 18000, 60000),
+			adar('SMPLOW1', '..SMPLA..SMPLB..', 0, 17000),
+			// Behind SMPLOW1 at its own altitudes, so giving it is still coordinated.
+			{ ...adar('SMPLOW2', '..SMPLC..SMPLD..', 0, 17000), order: 2 }
+		];
+		const filed = plan({ arrival: 'KMEM', route: 'SMPXX SMPYY', altitude: '24000' });
+		const pilots = [{ callsign: 'TST1', flight_plan: filed, groundspeed: 0 }];
+		const cms = (async (url: string) => {
+			if (url.includes('vatsim')) return Response.json({ pilots, prefiles: [] });
+			if (url.endsWith('/nav-criteria')) return Response.json({ release: {}, criteria: [] });
+			if (url.endsWith('/adrs')) return Response.json({ release: {}, adrs: [] });
+			if (url.endsWith('/adars')) return Response.json({ adars });
+			if (url.endsWith('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [] });
+			const read = (url.split('/').pop() ?? '').split('?')[0];
+			if (read in EMPTY_NAV) return Response.json(EMPTY_NAV[read]);
+			return Response.json(url.endsWith('/positions') ? positions : []);
+		}) as typeof fetch;
+		vi.resetModules();
+		const fresh = await import('../src/lib/server/watch');
+		const session = { activeSession: controller('1', 'IND_TMU') } as never;
+		const { flights } = await fresh.watch(cms, CMS_ENV, session, now, 'other-altitude');
+		expect(flights[0].settlement.route?.id).toBe('SMPHIGH');
+		expect(
+			flights[0].others.map((route) => [route.id, route.notes, route.needsCoordination])
+		).toEqual([
+			['SMPLOW1', ['Update the requested altitude: 17,000 ft or below.'], false],
+			['SMPLOW2', ['Update the requested altitude: 17,000 ft or below.'], true]
+		]);
+	});
+
 	it('settles a flight on a filed CDR by the CDR, though an ADR fits it', async () => {
 		const cdr = {
 			code: 'SMPINME1',
@@ -2695,6 +2745,22 @@ describe("controllers' choices, shared", () => {
 		expect(flights[0].settlement.issue).toBe('coordinate');
 		expect(flights[0]).not.toHaveProperty('choice');
 		expect(await rows()).toMatchObject([{ choiceKind: null, choiceCid: null, choiceAt: null }]);
+	});
+
+	it('assigns a filed CDR the route that applies, unasked, and can still mark it coordinated', async () => {
+		const filed = COORDINATED_CDR.route;
+		file(filed);
+		const applies = (await sees(ground)).flights[0].settlement.route!;
+		const { source, id, text: route } = applies;
+		// The rules' own route for the flight: nothing to confirm.
+		expect(await act('assign', ground, { source, id, route }, filed)).toBeUndefined();
+		expect((await sees(approach)).flights[0]).toMatchObject({
+			settlement: { issue: 'reroute', route: { id } },
+			choice: { kind: 'assigned' },
+			cdrToCoordinate: true
+		});
+		expect(await act('coordinated', approach, {}, filed)).toBeUndefined();
+		expect((await sees(ground)).valid[0].settlement.reason).toBe('cdr-coordinated');
 	});
 
 	it('tells a choice that stopped applying from one taken back, for the chime', async () => {

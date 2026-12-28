@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Badge, Chip, EmptyState, Icon, Panel } from '@indy-center/centerline-svelte';
 	import { mdiAirplaneAlert } from '@mdi/js';
-	import { SWEATBOXES } from '$lib/routing/wording';
+	import { routeName, SWEATBOXES } from '$lib/routing/wording';
 	import type { Snippet } from 'svelte';
 	import type { Watch, WatchedFlight } from '$lib/server/watch';
 	import Choice from './Choice.svelte';
@@ -105,7 +105,18 @@
 								</p>
 							{/if}
 						{/snippet}
-						<Choice {flight} action="coordinated" label="Coordinated with traffic management" />
+						<div class="flex flex-wrap gap-2">
+							<Choice {flight} action="coordinated" label="Coordinated with traffic management" />
+							{#if route}
+								<!-- The rules' own route for the flight, so giving it is nothing to coordinate. -->
+								<Choice
+									{flight}
+									action="assign"
+									label="Assign {routeName(route)}"
+									route={{ ...route, name: routeName(route), needsCoordination: false }}
+								/>
+							{/if}
+						</div>
 					</FlightRow>
 				{:else}
 					{@const { route, note, alternatives } = flight.settlement}
@@ -135,6 +146,9 @@
 								route a controller gave, and there is nothing to coordinate.
 							-->
 							<Choice {flight} action="undo" label="Keep the pilot's filed route" />
+						{:else if flight.cdrToCoordinate}
+							<!-- Given a route in place of its filed CDR: the CDR can still be coordinated. -->
+							<Choice {flight} action="coordinated" label="Coordinated with traffic management" />
 						{:else}
 							<Choice {flight} action="keep" label="Keep the pilot's filed route" />
 						{/if}

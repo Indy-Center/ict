@@ -942,12 +942,32 @@ describe('route page', () => {
 			]);
 		});
 
+		it('assigns a filed CDR the route that applies, without a question', async () => {
+			show({ scope: all, flights: [coordinate] });
+			const { source, id, text } = coordinate.settlement.route!;
+			// Beside "Coordinated", and named as the route is.
+			const assign = within(attention()).getByRole('button', { name: /^Assign ADAR .* to TST9$/ });
+			await fireEvent.click(assign);
+			await reloaded();
+			expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+			expect(sent).toEqual([
+				{ address: to('assign'), fields: { ...plan, source, id, route: text } }
+			]);
+		});
+
+		it('offers a flight given a route in place of its CDR the coordination still', () => {
+			show({ scope: all, flights: [{ ...flagged, ...by('assigned'), cdrToCoordinate: true }] });
+			expect(box(coordinated)).toBeInTheDocument();
+			expect(button("Keep the pilot's filed route")).not.toBeInTheDocument();
+		});
+
 		it.each([
 			['a CDR coordinated', { flights: [coordinate] }, () => box(coordinated), 'coordinated'],
 			[
 				'a CDR returned to the ADAR route',
 				{ flights: [], valid: [{ ...onCdr(), callsign: 'TST9', filedRoute: 'SMPXX' }] },
-				() => button('Assign ADAR route')!,
+				// Named as the route that applies is.
+				() => within(validPanel()).getByRole('button', { name: /^Assign ADAR / }),
 				'return'
 			],
 			[
@@ -1019,7 +1039,7 @@ describe('route page', () => {
 				within(within(attention()).getByText(callsign).closest('details')!).getByText('Choice')
 					.nextElementSibling;
 			expect(who('TST8')).toHaveTextContent('Assigned by IND_GND, 1402Z');
-			expect(who('TST9')).toHaveTextContent('Returned to the route that applies, 1402Z');
+			expect(who('TST9')).toHaveTextContent('Assigned the route that applies, 1402Z');
 		});
 
 		it('keeps no choice in the browser, and reads none from it', () => {
@@ -1041,7 +1061,9 @@ describe('route page', () => {
 		it('offers no way back when no other route applies', () => {
 			show({ scope: all, flights: [], valid: [onCdr(null)] });
 			expect(within(validPanel()).getByText('CDR SMPINDO2')).toBeInTheDocument();
-			expect(button('Assign ADAR route')).not.toBeInTheDocument();
+			expect(
+				within(validPanel()).queryByRole('button', { name: /^Assign/ })
+			).not.toBeInTheDocument();
 		});
 
 		describe('the chime', () => {
@@ -1141,6 +1163,16 @@ describe('route page', () => {
 				await page.rerender(propsFor(staffed));
 				await tick();
 				await page.rerender(propsFor({ scope: all, flights }));
+				await wait();
+				expect(chime).toHaveBeenCalledOnce();
+			});
+
+			it('sounds for a flight not on the last lists that comes with a choice already on it', async () => {
+				vi.useFakeTimers();
+				// It left the feed and came back, or the member changed position.
+				const page = show({ scope: all, flights: [] });
+				await tick();
+				await page.rerender(propsFor({ scope: all, flights: [{ ...flagged, ...by('assigned') }] }));
 				await wait();
 				expect(chime).toHaveBeenCalledOnce();
 			});

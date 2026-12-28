@@ -46,7 +46,7 @@
 		return {
 			keep: `${callsign} kept on its filed route.`,
 			coordinated: `${callsign} marked coordinated.`,
-			return: `${callsign} returned to the route that applies.`,
+			return: `${callsign} assigned the route that applies.`,
 			// Only ever a flight going back to the route it filed, a CDR or not.
 			undo: `${callsign} kept on its filed route.`,
 			assign: `${route?.name} assigned to ${callsign}.`

@@ -90,7 +90,8 @@
 	const CHOSE: Record<NonNullable<WatchedFlight['choice']>['kind'], string> = {
 		'kept-filed': 'Kept as filed',
 		coordinated: 'Coordinated',
-		returned: 'Returned to the route that applies',
+		// As its button says it, "Assign <route>": it read "Returned to the route that applies".
+		returned: 'Assigned the route that applies',
 		assigned: 'Assigned'
 	};
 

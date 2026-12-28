@@ -11,7 +11,7 @@
 	const CHOICE: Record<NonNullable<AuditFlight['choiceKind']>, string> = {
 		'kept-filed': 'Kept as filed',
 		coordinated: 'Coordinated',
-		returned: 'Returned to the route that applies',
+		returned: 'Gave the route that applies',
 		assigned: 'Gave another route'
 	};
 	const LEVEL = { cab: 'tower cab', tracon: 'TRACON', center: 'center' };
