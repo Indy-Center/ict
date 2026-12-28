@@ -1,8 +1,8 @@
 /*
- * One flight, settled from everything ICT holds: which sources' routes are its candidates, then
- * `settle`. The only place the sources are put together for a flight to be settled, whoever asks:
- * the watch list, the shared record, or a controller's choice being checked. The rules about a
- * candidate stay in `settle`; the two here are about which candidates there are.
+ * One flight, settled from everything ICT holds: every source's candidates are gathered, then
+ * `settle` rules on them. The only place the sources are put together, whoever asks: the watch
+ * list, the shared record, the list of other routes, or a controller's choice being checked. No
+ * rule lives here.
  */
 import { adrCandidates } from './adr';
 import { routeCandidates, type Candidate } from './candidate';
@@ -10,7 +10,7 @@ import { cdrCandidates } from './cdr';
 import { toFlight, type Flight, type VatsimFlightPlan } from './flight';
 import type { NavIndex } from './path';
 import type { NavCriteria } from './pbn';
-import { judgeCandidate, needsCoordination, settle, type Settlement } from './settle';
+import { flyable, hasRoute, needsCoordination, rule, type Settlement } from './settle';
 import type { Adar, Adr, AircraftClass, Cdr } from './types';
 
 /** What a flight is settled from. */
@@ -31,9 +31,9 @@ export type Known = {
 export type SettledFlight = {
 	/** What the rules alone say, before any controller's choice. */
 	ruled: Settlement;
-	/** Every candidate it was settled from. */
+	/** The routes it was settled among: those it can fly, of the tier that applies. */
 	candidates: Candidate[];
-	/** The ADRs among them: none unless they were tried. */
+	/** Every ADR that matched it, flyable or not: none unless they were tried. */
 	adrs: Candidate[];
 	/** True when no route the plan allows fits the flight, so ADRs were looked at. */
 	adrsTried: boolean;
@@ -55,36 +55,53 @@ export function ifrFlight(callsign: string, plan: VatsimFlightPlan): Flight | nu
 	return 'problem' in made ? null : made.flight;
 }
 
-/**
- * Whether ADRs are tried, given the CMS's routes that fit the flight: only as the last resort,
- * when none of them is one the flight can be given (ict 0010). A route the plan rules out
- * doesn't count (the user, 2026-12-28): a flight whose only ADAR needs RNAV 1 it can't fly gets
- * the ADR that fits. A route the plan leaves unsure counts, since RNAV 1 is assumed.
- */
-function lacksRoute(flight: Flight, routes: Candidate[], known: Known): boolean {
-	return routes.every(
-		(route) => judgeCandidate(flight, route, known.navCriteria).state === 'ruled-out'
-	);
+/** How the candidates are gathered. */
+type Gathering = {
+	/** Keep the routes for another requested altitude: for the list of other routes. */
+	anyAltitude?: boolean;
+	/** Every ADR that matches, whether or not a route fits: for the list of other routes. */
+	everyAdr?: boolean;
+};
+
+/** The CMS's routes that fit the flight, and the CDRs for its airports: every source but ADRs. */
+function routesAndCdrs(flight: Flight, known: Known, now: Date, anyAltitude = false) {
+	return [
+		...routeCandidates(flight, known.adars, known.classes, now, { anyAltitude }),
+		...cdrCandidates(flight, known.cdrs)
+	];
 }
 
 /**
- * Whether ADRs are tried for the flight: when no ADAR, manual or RMT route its plan allows fits
- * it, a manual route with an event's window included. An ADR never competes with one (ict 0010).
+ * Whether ADRs are tried for the flight: only as the last resort, when no ADAR, manual or RMT
+ * route it can fly fits it, a manual route with an event's window included (ict 0010, 0029). A
+ * route the plan rules out isn't one; a route it leaves unsure is, RNAV 1 being assumed.
  */
 export function triesAdrs(flight: Flight, known: Known, now: Date): boolean {
-	return lacksRoute(flight, routeCandidates(flight, known.adars, known.classes, now), known);
+	return !hasRoute(flyable(flight, routesAndCdrs(flight, known, now), known.navCriteria).routes);
+}
+
+/**
+ * Every source's candidates for the flight. Which of them the flight can fly, and which applies,
+ * is `settle`'s to say; ADRs are left out here when a route fits only because matching them is
+ * the costly part, and `settle` wouldn't look at them.
+ */
+export function gather(flight: Flight, known: Known, now: Date, how: Gathering = {}) {
+	const routes = routesAndCdrs(flight, known, now, how.anyAltitude);
+	const adrsTried = !hasRoute(flyable(flight, routes, known.navCriteria).routes);
+	const adrs =
+		how.everyAdr || adrsTried
+			? adrCandidates(flight, known.adrs, known.classes, {
+					anyAltitude: how.anyAltitude,
+					nav: known.nav
+				})
+			: [];
+	return { candidates: [...routes, ...adrs], adrs, adrsTried };
 }
 
 export function settleFlight(flight: Flight, known: Known, now: Date): SettledFlight {
-	const routes = routeCandidates(flight, known.adars, known.classes, now);
-	const adrsTried = lacksRoute(flight, routes, known);
-	const adrs = adrsTried
-		? adrCandidates(flight, known.adrs, known.classes, { nav: known.nav })
-		: [];
-	// An event route that applies wins over everything, so no CDR is recognised (ict 0006).
-	const event = routes.some((candidate) => candidate.source === 'event');
-	const candidates = [...routes, ...(event ? [] : cdrCandidates(flight, known.cdrs)), ...adrs];
-	return { ruled: settle(flight, candidates, known.navCriteria), candidates, adrs, adrsTried };
+	const { candidates, adrs, adrsTried } = gather(flight, known, now);
+	const { settlement, among } = rule(flight, candidates, known.navCriteria);
+	return { ruled: settlement, candidates: among, adrs, adrsTried };
 }
 
 /** A route a controller might give, as `needsCoordination` reads one, with its altitudes if any. */

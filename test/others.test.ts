@@ -47,7 +47,7 @@ function others(
 	};
 	// Settled as the watch list settles a flight.
 	const { ruled, candidates } = settleFlight(of, all, now);
-	return otherRoutes(of, all, DEFAULT_NAV_CRITERIA, now, shown, (candidate) =>
+	return otherRoutes(of, all, now, shown, (candidate) =>
 		needsCoordination(ruled, candidate, candidates)
 	);
 }
@@ -145,15 +145,18 @@ describe('the other routes for a flight', () => {
 
 		it('is yes for everything but the event routes in their window', () => {
 			const adars = [
+				given,
 				route('E1', '..SMPEA.', { event }),
 				route('E2', '..SMPEB.', { event }),
 				route('E3', '..SMPEC.', { event, order: 2 })
 			];
 			const found = flags({ adars, cdrs: [cdr('CDR1', 'SMPCA')], adrs });
+			// The ADAR route is still offered, behind the event's.
 			expect(found).toEqual({
 				E1: false,
 				E2: false,
 				E3: true,
+				A1: true,
 				CDR1: true,
 				ADR1: true,
 				ADR2: true

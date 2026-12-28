@@ -44,92 +44,171 @@ type Judged = {
 	ruledOut: { criteria: string; reason: string }[];
 };
 
+/** A route the plan allows. */
+export type Able = {
+	candidate: Candidate;
+	/** The plan neither shows what the route needs nor rules it out: RNAV 1 is assumed. */
+	assumed: boolean;
+};
+
 /**
- * The rules, and the only place they live (ict 0014, 0016, 0018): the filed route is looked at
- * first and stands unless the plan rules it out or allows a better one, a tie settled only by the
- * rank's last number being no better. A plan that neither shows RNAV 1 nor rules it out is taken
- * to have it, and the route is marked `assumed` (the user, 2026-12-26; before, the pilot was
- * asked).
+ * The first step, and the only place a route is dropped for equipment (the user, 2026-12-28):
+ * the candidates the flight can fly, best ranked first, with those its plan rules out set apart.
+ * Everything after this works from `routes` and never asks about equipment again; `ruledOut` is
+ * kept only to say why a filed route isn't one. A plan that neither shows RNAV 1 nor rules it out
+ * is taken to have it, and the route is `assumed` (the user, 2026-12-26).
  */
+export function flyable(
+	flight: Flight,
+	candidates: Candidate[],
+	criteria: NavCriteria[]
+): { routes: Able[]; ruledOut: Judged[] } {
+	const judged = [...candidates]
+		.sort((a, b) => compareRanks(a.rank, b.rank))
+		.map((candidate) => judgeCandidate(flight, candidate, criteria));
+	return {
+		routes: judged
+			.filter(({ state }) => state !== 'ruled-out')
+			.map(({ candidate, state }) => ({ candidate, assumed: state === 'unsure' })),
+		ruledOut: judged.filter(({ state }) => state === 'ruled-out')
+	};
+}
+
+/**
+ * The order a route is looked for in, each tier only when the one before has nothing the flight
+ * can fly (ict 0010, 0029): an event route in its window, then ADAR, manual and RMT routes, then
+ * ADRs. A CDR is in none: it is never given, and is accepted when filed beside any tier but an
+ * event's (ict 0006, 0013).
+ */
+const TIERS: Candidate['source'][][] = [['event'], ['adar', 'manual', 'rmt'], ['adr']];
+const EVENT_TIER = 0;
+
+const tierOf = (source: Candidate['source']) => TIERS.findIndex((tier) => tier.includes(source));
+
+/** True when one of these is a route of the tiers before the ADRs. */
+export function hasRoute(routes: Able[]): boolean {
+	return routes.some(({ candidate }) => ![-1, TIERS.length - 1].includes(tierOf(candidate.source)));
+}
+
+/**
+ * The second step: of the routes the flight can fly, those of the first tier that has one, with
+ * the CDRs that tier allows. A route that hides the rest (a silent ADR, ict 0020) ends the list.
+ * `tier` is the tier's place, or one past the last when no tier has a route.
+ */
+function cascade(routes: Able[]): { among: Able[]; tier: number } {
+	const found = TIERS.findIndex((tier) =>
+		routes.some(({ candidate }) => tier.includes(candidate.source))
+	);
+	const tier = found === -1 ? TIERS.length : found;
+	const kept = routes.filter(({ candidate: { source } }) =>
+		source === 'cdr' ? tier !== EVENT_TIER : tierOf(source) === tier
+	);
+	const last = kept.findIndex(({ candidate }) => candidate.hidesRest);
+	return { among: last === -1 ? kept : kept.slice(0, last + 1), tier };
+}
+
+/**
+ * The rules, and the only place they live (ict 0014, 0016, 0018), in three steps: the routes the
+ * flight can fly (`flyable`), those of the first tier that has one (`cascade`), then the filed
+ * route against them: it stands unless a better one applies, a tie settled only by the rank's
+ * last number being no better. `among` is what the flight was settled among, for
+ * `needsCoordination`.
+ */
+export function rule(
+	flight: Flight,
+	candidates: Candidate[],
+	criteria: NavCriteria[]
+): { settlement: Settlement; among: Candidate[] } {
+	const path = routeTokens(flight.filedRoute, flight.departure, flight.arrival);
+	const toRoute = ({ candidate, assumed }: Able): SettledRoute => ({
+		id: candidate.id,
+		source: candidate.source,
+		text: candidate.amendTo(path),
+		label: candidate.label,
+		...(assumed ? { assumed: true } : {}),
+		...(candidate.byLine ? { byLine: true } : {})
+	});
+
+	const { routes, ruledOut } = flyable(flight, candidates, criteria);
+	const { among, tier } = cascade(routes);
+	const settled = (settlement: Settlement) => ({
+		settlement,
+		among: among.map(({ candidate }) => candidate)
+	});
+
+	// The filed text can fit several: the best ranked makes it right, whatever ranks above
+	// (ict 0016, 0020).
+	const filed = among.find(({ candidate }) => candidate.filedBy(path));
+	const assignable = among.filter(({ candidate }) => candidate.assignable);
+	const best = assignable.at(0);
+	const route = best ? toRoute(best) : null;
+	const others = assignable.filter(
+		(other) => best && other !== best && arePeers(other.candidate, best.candidate)
+	);
+	const alternatives = others.length > 0 ? { alternatives: others.map(toRoute) } : {};
+
+	if (filed) {
+		const { needsCoordination, assignable: givable } = filed.candidate;
+		if (needsCoordination) {
+			return settled({
+				kind: 'issue',
+				issue: 'coordinate',
+				filed: toRoute(filed),
+				route,
+				note: null
+			});
+		}
+		if (
+			givable &&
+			best &&
+			among.indexOf(best) < among.indexOf(filed) &&
+			!arePeers(best.candidate, filed.candidate)
+		) {
+			return settled({
+				kind: 'issue',
+				issue: 'reroute',
+				filed: toRoute(filed),
+				route,
+				...alternatives,
+				note: null
+			});
+		}
+		return settled({
+			kind: 'valid',
+			reason: givable ? 'as-filed' : 'accepted',
+			filed: toRoute(filed),
+			route
+		});
+	}
+
+	// What was filed may be a route the plan rules out: it is named, and the row says why. Not one
+	// of a tier behind the one that applies, which was never looked at, nor a silent ADR, which
+	// any route files and which counts as if it weren't there (the user, 2026-12-25).
+	const refused = ruledOut.find(
+		({ candidate }) =>
+			!candidate.hidesRest &&
+			(candidate.source === 'cdr' ? tier !== EVENT_TIER : tierOf(candidate.source) <= tier) &&
+			candidate.filedBy(path)
+	);
+	const named = refused ? toRoute({ candidate: refused.candidate, assumed: false }) : null;
+	// Nothing to give: leave the flight alone.
+	if (!best) return settled({ kind: 'valid', reason: 'no-route', filed: named, route: null });
+	return settled({
+		kind: 'issue',
+		issue: 'reroute',
+		filed: named,
+		route,
+		...alternatives,
+		note: refused ? ruledOutNote(refused) : null
+	});
+}
+
 export function settle(
 	flight: Flight,
 	candidates: Candidate[],
 	criteria: NavCriteria[]
 ): Settlement {
-	const path = routeTokens(flight.filedRoute, flight.departure, flight.arrival);
-	const toRoute = ({ candidate, state }: Judged): SettledRoute => ({
-		id: candidate.id,
-		source: candidate.source,
-		text: candidate.amendTo(path),
-		label: candidate.label,
-		...(state === 'unsure' ? { assumed: true } : {}),
-		...(candidate.byLine ? { byLine: true } : {})
-	});
-	const describe = (from: Judged | undefined) => (from ? toRoute(from) : null);
-
-	const ranked = [...candidates]
-		.sort((a, b) => compareRanks(a.rank, b.rank))
-		.map((candidate) => judgeCandidate(flight, candidate, criteria))
-		.filter(({ candidate, state }) => !(candidate.hidesRest && state === 'ruled-out'));
-	const last = ranked.findIndex(({ candidate }) => candidate.hidesRest);
-	const judged = last === -1 ? ranked : ranked.slice(0, last + 1);
-	// The filed text can fit several: one the plan allows makes it right, whatever ranks above
-	// (ict 0016, 0020).
-	const filedAs = judged.filter(({ candidate }) => candidate.filedBy(path));
-	const filed = filedAs.find(({ state }) => state !== 'ruled-out') ?? filedAs[0];
-	const assignable = judged.filter(({ candidate }) => candidate.assignable);
-	// The best the plan doesn't rule out: what it leaves unsure is assumed.
-	const best = assignable.find(({ state }) => state !== 'ruled-out');
-	const route = describe(best);
-	const others = assignable.filter(
-		(other) =>
-			best &&
-			other !== best &&
-			other.state !== 'ruled-out' &&
-			arePeers(other.candidate, best.candidate)
-	);
-	const alternatives = others.length > 0 ? { alternatives: others.map(toRoute) } : {};
-
-	if (filed && filed.state !== 'ruled-out') {
-		const { needsCoordination, assignable: givable } = filed.candidate;
-		if (needsCoordination) {
-			return { kind: 'issue', issue: 'coordinate', filed: describe(filed), route, note: null };
-		}
-		if (
-			givable &&
-			best &&
-			judged.indexOf(best) < judged.indexOf(filed) &&
-			!arePeers(best.candidate, filed.candidate)
-		) {
-			return {
-				kind: 'issue',
-				issue: 'reroute',
-				filed: describe(filed),
-				route,
-				...alternatives,
-				note: null
-			};
-		}
-		return {
-			kind: 'valid',
-			reason: givable ? 'as-filed' : 'accepted',
-			filed: describe(filed),
-			route
-		};
-	}
-
-	// Nothing to give: leave the flight alone.
-	if (!best) {
-		return { kind: 'valid', reason: 'no-route', filed: describe(filed), route: null };
-	}
-	return {
-		kind: 'issue',
-		issue: 'reroute',
-		filed: describe(filed),
-		route,
-		...alternatives,
-		note: filed ? ruledOutNote(filed) : null
-	};
+	return rule(flight, candidates, criteria).settlement;
 }
 
 /**
@@ -175,11 +254,7 @@ export function compareRanks(a: number[], b: number[]): number {
 }
 
 /** The worst of what the plan says about each requirement; none means shown. */
-export function judgeCandidate(
-	flight: Flight,
-	candidate: Candidate,
-	criteria: NavCriteria[]
-): Judged {
+function judgeCandidate(flight: Flight, candidate: Candidate, criteria: NavCriteria[]): Judged {
 	let state: NavState = 'shown';
 	const ruledOut: Judged['ruledOut'] = [];
 	for (const name of candidate.requirements) {

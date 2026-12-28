@@ -101,12 +101,12 @@ describe('routeCandidates', () => {
 		expect(ids([route('A', { aircraftClasses: ['NONE'] })])).toEqual([]);
 	});
 
-	it('leaves only event routes while one that fits is in its window', () => {
-		expect(ids([route('A'), route('E', { order: null, event: on })])).toEqual(['E']);
+	it('has an event route only inside its window, beside the others: settle picks', () => {
+		expect(ids([route('A'), route('E', { order: null, event: on })])).toEqual(['A', 'E']);
 		expect(ids([route('A'), route('E', { order: null, event: over })])).toEqual(['A']);
 	});
 
-	it("keeps the other routes when the event's doesn't fit the flight", () => {
+	it("leaves out an event route that doesn't fit the flight", () => {
 		const low = route('E', { order: null, event: on, upperAltitude: 17000 });
 		expect(ids([route('A'), low])).toEqual(['A']);
 	});

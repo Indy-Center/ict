@@ -345,7 +345,7 @@ export function settleDepartures(
 			settlement.kind === 'issue' ? [settlement.route, ...(settlement.alternatives ?? [])] : [];
 		const shown = given.flatMap((route) => route?.text ?? []);
 		const filed = settlement.filed ? [settlement.filed.text] : [];
-		const all = otherRoutes(flight, known, data.navCriteria, now, filed, coordinate);
+		const all = otherRoutes(flight, known, now, filed, coordinate);
 		const listed = {
 			...base,
 			aircraftType: flight.aircraftType,

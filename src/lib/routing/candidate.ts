@@ -25,10 +25,7 @@ export type Candidate = {
 	label: string | null;
 	/** An ADR that matched by a crossing line; one without it matched by a transition fix. */
 	byLine?: true;
-	/**
-	 * True for a route that hides every one ranked behind it, unless the plan rules it out: then
-	 * it's as if it weren't there (a silent ADR, ict 0020).
-	 */
+	/** True for a route that hides every one ranked behind it (a silent ADR, ict 0020). */
 	hidesRest?: boolean;
 	/** The requested altitudes it applies to, in feet. Absent for a route with no range (a CDR). */
 	altitudes?: { lower: number; upper: number };
@@ -76,8 +73,8 @@ function tier(route: Adar): number {
 
 /**
  * The candidates among the CMS's routes: those for the flight's airports, altitude and aircraft
- * class. While an event route that fits is in its window, only event routes. Equipment isn't
- * looked at here.
+ * class, an event route only inside its window. Equipment isn't looked at here, nor which of
+ * them applies: `settle` does both.
  */
 export function routeCandidates(
 	flight: Flight,
@@ -96,10 +93,9 @@ export function routeCandidates(
 				(flight.altitude >= route.lowerAltitude && flight.altitude <= route.upperAltitude)) &&
 			fitsClasses(route.aircraftClasses, flight, byCode)
 	);
-	const events = fitting.filter((route) => route.event);
 
 	return (
-		(events.length > 0 ? events : fitting)
+		fitting
 			// By id, so a route's place in the list is the last number of its rank.
 			.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 			.map((route, place) => {

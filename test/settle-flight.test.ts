@@ -75,7 +75,8 @@ describe('the ADRs for a flight', () => {
 		const settled = settleFlight(flight({ route: 'SMPXX SMPYY', ...noRnav1 }), held, now);
 		expect(settled.adrsTried).toBe(true);
 		expect(settled.adrs).toMatchObject([{ id: 'D1' }]);
-		expect(sources(settled)).toEqual(['adar A', 'adr D1']);
+		// Settled among what it can fly: the ADAR isn't one of them.
+		expect(sources(settled)).toEqual(['adr D1']);
 		expect(settled.ruled).toMatchObject({ issue: 'reroute', route: { id: 'D1', source: 'adr' } });
 	});
 
@@ -205,6 +206,15 @@ describe('a filed CDR', () => {
 		const settled = settleFlight(onCdr, known({ adars: [event], cdrs: [coded] }), new Date(at));
 		expect(sources(settled)).toEqual(['cdr SMPAAAA1']);
 		expect(settled.ruled).toMatchObject({ ...accepted, route: null });
+	});
+
+	it("is recognised while the event's route is one the plan rules out, as if it weren't there", () => {
+		const needy = { ...event, ...rnavDeparture };
+		const held = known({ adars: [needy, adar('A')], cdrs: [coded] });
+		const settled = settleFlight(flight({ route: 'SMPFA SMPFB', ...noRnav1 }), held, now);
+		expect(sources(settled)).toEqual(['adar A', 'cdr SMPAAAA1']);
+		expect(settled.adrsTried).toBe(false);
+		expect(settled.ruled).toMatchObject({ ...accepted, route: { id: 'A', source: 'adar' } });
 	});
 
 	it("is recognised while the event's route doesn't fit the flight", () => {
