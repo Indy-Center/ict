@@ -105,7 +105,9 @@ describe('route page', () => {
 		expect(within(row.querySelector('summary')!).getByText('Reroute')).toBeInTheDocument();
 		expect(within(row).getByRole('button', { name: "Copy TST9's new route" })).toBeInTheDocument();
 		// On a line of its own under the callsign and chips, whatever the width.
-		expect(screen.getByText('Amend route to SMPAA SMPAB')).toHaveClass('w-full');
+		expect(
+			screen.getByText('SMPAA SMPAB', { selector: 'summary .font-mono' }).closest('.w-full')
+		).not.toBeNull();
 		// The route is a link to the whole of it in SkyVector.
 		expect(screen.getByRole('link', { name: 'SMPAA SMPAB (opens in a new tab)' })).toHaveAttribute(
 			'href',
@@ -142,7 +144,7 @@ describe('route page', () => {
 			within(screen.getByText(callsign).closest('details')!.querySelector('summary')!);
 		// The open row's Navigation says it's assumed; the line doesn't.
 		expect(line('TST9').queryByText('RNAV 1 assumed')).not.toBeInTheDocument();
-		expect(screen.getByText('Amend route to SMPRA SMPRR1')).toBeInTheDocument();
+		expect(line('TST9').getByText('SMPRA SMPRR1')).toBeInTheDocument();
 		expect(line('TST8').queryByText('RNAV 1 assumed')).not.toBeInTheDocument();
 		expect(screen.queryByRole('button', { name: /Pilot confirms/ })).not.toBeInTheDocument();
 		expect(screen.queryByText(/if the pilot confirms|if RNAV 1/)).not.toBeInTheDocument();
@@ -184,6 +186,17 @@ describe('route page', () => {
 			expect(within(row).queryByRole('button', { name: /command/ })).not.toBeInTheDocument();
 		}
 	);
+
+	it("has the route and its remark, and no words, on a closed reroute row's action line", () => {
+		// Filed through SMPAB, which the route to give ends on.
+		const flight = { ...flagged, filedRoute: 'SMPXX SMPAB' };
+		show({ scope: { kind: 'all', staffed: [] }, flights: [flight] });
+		const summary = screen.getByText('TST9').closest('summary')!;
+		const line = within(summary).getByText('SMPAA SMPAB').closest('.w-full')!;
+		expect(line).toHaveTextContent(/^SMPAA SMPAB · FRC\/SMPAB$/);
+		// The route is cut short when it's long; the remark never is.
+		expect(within(summary).getByText('FRC/SMPAB')).toHaveClass('shrink-0');
+	});
 
 	it('gives FRC alone when none of the filed route is kept', () => {
 		show({ scope: { kind: 'all', staffed: [] }, flights: [flagged] });
@@ -236,15 +249,15 @@ describe('route page', () => {
 		await tick();
 		expect([...item.querySelectorAll('button')].filter((b) => !b.closest('details'))).toEqual([]);
 		// The action line stays: the line pressed is the same open as closed.
-		expect(
-			within(row.querySelector('summary')!).getByText('Amend route to SMPAA SMPAB')
-		).toBeInTheDocument();
+		expect(within(row.querySelector('summary')!).getByText('SMPAA SMPAB')).toBeInTheDocument();
 	});
 
 	it('says above the route to amend to why the filed route was ruled out', () => {
 		const note = 'Filed a route needing RNAV 1, but the plan shows an invented reason.';
 		show({ scope: { kind: 'all', staffed: [] }, flights: [settledAs({ note })] });
-		const above = screen.getByText(note).compareDocumentPosition(screen.getByText('Remarks'));
+		const above = screen
+			.getByText(note)
+			.compareDocumentPosition(screen.getByText('Remarks', { selector: 'dt' }));
 		expect(above & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 	});
 
@@ -269,8 +282,8 @@ describe('route page', () => {
 		expect(within(row).getByText('CDR SMPINDO2')).toBeInTheDocument();
 		// Its action line, on the closed row's second line as a reroute's is.
 		expect(
-			within(row).getByText('Coordinate the filed route, or amend route to SMPAA SMPAB')
-		).toHaveClass('w-full');
+			within(row).getByText('Coordinate the filed route, or amend to').parentElement
+		).toHaveTextContent(/^Coordinate the filed route, or amend to SMPAA SMPAB · FRC$/);
 		// The route the line says to amend to can be copied beside it (the user, 2026-12-27).
 		expect(names(besideRow('TST9'))).toEqual(["Copy TST9's new route"]);
 	});
@@ -747,7 +760,9 @@ describe('route page', () => {
 		/** The row gives this ADR everywhere: chip, line, route and copy buttons. */
 		async function expectGiven({ id, text }: { id: string; text: string }) {
 			expect(within(item()).getByText(/^ADR /)).toHaveTextContent(`ADR ${id}`);
-			expect(within(item()).getByText(`Amend route to ${text}`)).toBeInTheDocument();
+			expect(
+				within(item()).getByText(text, { selector: 'summary .font-mono' })
+			).toBeInTheDocument();
 			expect(inRow().getByText(text, { selector: 'p a' })).toBeInTheDocument();
 			// None of `SMPXX` is kept, so the remark is FRC alone.
 			expect(await copies()).toEqual([text, 'FRC', text]);
@@ -784,7 +799,7 @@ describe('route page', () => {
 					.map((button) => button.getAttribute('aria-label'))
 			).toEqual(['Assign ADR SMPADR2 to TST9', 'Assign ADR SMPADR3 to TST9']);
 			expect(within(list).getByText(second.text)).toBeInTheDocument();
-			const below = list.compareDocumentPosition(screen.getByText('Remarks'));
+			const below = list.compareDocumentPosition(screen.getByText('Remarks', { selector: 'dt' }));
 			expect(below & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 			expect(inRow().queryByRole('radio')).not.toBeInTheDocument();
 		});

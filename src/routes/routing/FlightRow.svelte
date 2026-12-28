@@ -67,7 +67,10 @@
 		alternatives?: Offered[];
 		/** Words about the flight that aren't a route, each a badge: "Kept as filed". */
 		tags?: string[];
-		/** The action line: what to do for the flight, on the closed row's second line. */
+		/**
+		 * The action line's words, on the closed row's second line, before the route to give and its
+		 * remark, which a flight with a `status` has there without any.
+		 */
 		actionLine?: string;
 		/** Whether the route to give can be copied beside the closed row. */
 		copyClosed?: boolean;
@@ -189,8 +192,26 @@
 					Beside the chips it was there or not by the width left over, so no two rows read alike.
 					It stays when the row is open (the user, 2026-12-27), so the line pressed doesn't change.
 				-->
-				{#if actionLine}
-					<span class="w-full min-w-0 truncate text-sm">{actionLine}</span>
+				{#if status && (actionLine || amend)}
+					<!--
+						The route to give and its strip remark, with no words naming either (the user,
+						2026-12-28: what to do with them is plain, and the labels cluttered the row). Where
+						both don't fit the remark goes under the route, which is cut short only at the row's
+						whole width; the remark never is.
+					-->
+					<span class="flex w-full min-w-0 flex-wrap items-baseline gap-x-2 text-sm">
+						<span class="max-w-full min-w-0 truncate">
+							{actionLine}
+							{#if amend}<span class="font-mono">{amend.text}</span>{/if}
+						</span>
+						{#if given}
+							<!-- A dot between the two (the user, 2026-12-28), which stays with the remark. -->
+							<span class="text-muted-foreground shrink-0 font-mono">
+								<span aria-hidden="true">·</span>
+								{given}
+							</span>
+						{/if}
+					</span>
 				{/if}
 			</span>
 		{/snippet}

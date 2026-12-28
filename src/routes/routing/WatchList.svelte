@@ -85,7 +85,7 @@
 						named={filed}
 						amend={route}
 						actionLine={route
-							? `Coordinate the filed route, or amend route to ${route.text}`
+							? 'Coordinate the filed route, or amend to'
 							: 'Coordinate the filed route'}
 						copyClosed
 						bind:open={
@@ -125,7 +125,6 @@
 						status="reroute"
 						amend={route}
 						{alternatives}
-						actionLine={route ? `Amend route to ${route.text}` : undefined}
 						copyClosed
 						bind:open={
 							() => openRows[flight.callsign] ?? openAll,
