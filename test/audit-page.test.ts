@@ -13,15 +13,6 @@ import { flight, localD1 } from './local-d1';
 vi.mock('$app/state', () => ({ page: { url: new URL('https://tools.example/') } }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), invalidate: vi.fn() }));
 
-// jsdom has no ResizeObserver, which Centerline's Table watches its width with.
-vi.stubGlobal(
-	'ResizeObserver',
-	class {
-		observe() {}
-		disconnect() {}
-	}
-);
-
 // Invented flights throughout.
 const NOW = new Date('2026-12-27T18:00:00Z');
 const auditor = { session: { user: { cid: '1000001' }, roles: ['training:admin'] } };

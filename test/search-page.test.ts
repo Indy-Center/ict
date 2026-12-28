@@ -10,15 +10,6 @@ import SearchPage from '../src/routes/routing/search/+page.svelte';
 vi.mock('$app/state', () => ({ page: { url: new URL('https://tools.example/') } }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), invalidate: vi.fn() }));
 
-// jsdom has no ResizeObserver, which Centerline's Table watches its width with.
-vi.stubGlobal(
-	'ResizeObserver',
-	class {
-		observe() {}
-		disconnect() {}
-	}
-);
-
 /** Opens the search at this address, on the invented sample routes. */
 async function shown(query: string) {
 	const url = new URL(`https://tools.example/routing/search${query}`);

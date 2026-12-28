@@ -91,6 +91,12 @@
 	const others = $derived(flight.others ?? []);
 
 	let mapOpen = $state(false);
+
+	/** The size of what's after the line, so an open row's line can leave room for it. */
+	let endWidth = $state(0);
+	let endHeight = $state(0);
+	/** Open, what's after the line sits over the line's end, not in a column beside the drawer. */
+	const lifted = $derived(open && !!end);
 	/** A route for the map, named as a chip names it. */
 	const mapped = (route: SettledRoute) => ({ label: routeName(route), text: route.text });
 	/** What the map draws after the filed route: the route to give. */
@@ -146,14 +152,18 @@
 {/snippet}
 
 <!-- A row with a button at its end gets room above and below it: the button is as tall as a line. -->
-<li class={['flex items-center gap-2 px-4', end && 'py-2']}>
+<li class={['relative flex items-center gap-2 px-4', end && 'py-2']}>
 	<Disclosure class="min-w-0 flex-1" bind:open>
 		{#snippet summary()}
 			<!--
 				No width of its own, then all of its parent's: Disclosure's wrapper would otherwise grow
 				to the whole of a truncated line.
 			-->
-			<span class="flex w-0 min-w-full flex-wrap items-center gap-x-3 gap-y-1">
+			<span
+				class="flex w-0 min-w-full flex-wrap items-center gap-x-3 gap-y-1"
+				style:padding-right={lifted ? `${endWidth + 8}px` : undefined}
+				style:min-height={lifted ? `${endHeight}px` : undefined}
+			>
 				<span class="font-mono font-semibold">{flight.callsign}</span>
 				<span class="text-muted-foreground font-mono text-sm">
 					{flight.departure}–{flight.arrival}
@@ -272,6 +282,17 @@
 	{#if amend && copyClosed && !open}
 		<CopyButton text={amend.text} label="{flight.callsign}'s new route" class="shrink-0" />
 	{/if}
-	<!-- Beside the line, not the middle of what it opened to. -->
-	{#if end}<div class={['shrink-0', open && 'self-start']}>{@render end()}</div>{/if}
+	<!--
+		Beside the line. Open, it is lifted over the line's end, which leaves room for it: as a
+		column of the row it took its width from everything the row opened to (the user, 2026-12-27).
+	-->
+	{#if end}
+		<div
+			class={['shrink-0', open && 'absolute top-2 right-4']}
+			bind:clientWidth={endWidth}
+			bind:clientHeight={endHeight}
+		>
+			{@render end()}
+		</div>
+	{/if}
 </li>
