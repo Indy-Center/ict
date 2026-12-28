@@ -102,7 +102,8 @@ describe('route page', () => {
 		const row = screen.getByText('TST9').closest('details')!;
 		expect(within(row.querySelector('summary')!).getByText('Reroute')).toBeInTheDocument();
 		expect(within(row).getByRole('button', { name: "Copy TST9's new route" })).toBeInTheDocument();
-		expect(screen.getByText('Amend route to SMPAA SMPAB')).toBeInTheDocument();
+		// On a line of its own under the callsign and chips, whatever the width.
+		expect(screen.getByText('Amend route to SMPAA SMPAB')).toHaveClass('w-full');
 		// The route is a link to the whole of it in SkyVector.
 		expect(screen.getByRole('link', { name: 'SMPAA SMPAB' })).toHaveAttribute(
 			'href',
@@ -260,8 +261,12 @@ describe('route page', () => {
 		expect(within(row).getByText('SMPAA SMPAB', { selector: 'p a' })).toBeInTheDocument();
 		// The chip names the CDR the flight is on, not the route offered in its place.
 		expect(within(row).getByText('CDR SMPINDO2')).toBeInTheDocument();
-		// The closed row names no route, so there's none to copy beside it.
-		expect(besideRow('TST9')).toEqual([]);
+		// Its action line, on the closed row's second line as a reroute's is.
+		expect(
+			within(row).getByText('Coordinate the filed route, or amend route to SMPAA SMPAB')
+		).toHaveClass('w-full');
+		// The route the line says to amend to can be copied beside it (the user, 2026-12-27).
+		expect(names(besideRow('TST9'))).toEqual(["Copy TST9's new route"]);
 	});
 
 	it('offers no route on a coordination CDR when none applies', () => {
@@ -269,6 +274,7 @@ describe('route page', () => {
 		const row = screen.getByText('TST9').closest('li')!;
 		expect(within(row).getByText('CDR: coordinate')).toBeInTheDocument();
 		expect(within(row).queryByText(/Or amend to/)).not.toBeInTheDocument();
+		expect(within(row).getByText('Coordinate the filed route')).toBeInTheDocument();
 		expect(within(row).queryByText(/Messages window/)).not.toBeInTheDocument();
 		expect(within(row).queryByRole('button', { name: /Copy/ })).not.toBeInTheDocument();
 	});

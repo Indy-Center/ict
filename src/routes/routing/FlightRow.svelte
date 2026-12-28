@@ -31,7 +31,7 @@
 		amend = null,
 		alternatives = [],
 		tags = [],
-		line,
+		actionLine,
 		copyClosed = false,
 		before,
 		end,
@@ -60,8 +60,8 @@
 		alternatives?: Offered[];
 		/** Words about the flight that aren't a route, each a badge: "Kept as filed". */
 		tags?: string[];
-		/** What the closed row says after its chips. */
-		line?: string;
+		/** The action line: what to do for the flight, on the closed row's second line. */
+		actionLine?: string;
 		/** Whether the route to give can be copied beside the closed row. */
 		copyClosed?: boolean;
 		/** Above the rows: why. */
@@ -165,7 +165,13 @@
 				{#each tags as tag (tag)}
 					<Badge variant="gray" size="sm" pill>{tag}</Badge>
 				{/each}
-				{#if line && !open}<span class="min-w-0 truncate text-sm">{line}</span>{/if}
+				<!--
+					The action line: always a line of its own, the row's second (the user, 2026-12-27).
+					Beside the chips it was there or not by the width left over, so no two rows read alike.
+				-->
+				{#if actionLine && !open}
+					<span class="w-full min-w-0 truncate text-sm">{actionLine}</span>
+				{/if}
 			</span>
 		{/snippet}
 
