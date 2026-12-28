@@ -51,6 +51,15 @@ export const NAVIGATIONS = [
 ] as const;
 export type Navigation = (typeof NAVIGATIONS)[number];
 
+/**
+ * For a `CopyButton` at the right end of a row (the user, 2026-12-27): "Copied" shows to the
+ * button's left, so the button stays where it was pressed. Centerline's puts the message on the
+ * right and has no option for it; this turns its two parts round and moves the message's gap to
+ * the other side. A deviation from Centerline the user approved, to go once it has the option.
+ */
+export const COPIED_ON_LEFT =
+	'flex-row-reverse [&>[role=status]>span]:ms-0 [&>[role=status]>span]:me-2';
+
 /** Where the whole of a route opens in SkyVector (the user, 2026-12-26). */
 export const skyVectorUrl = (departure: string, route: string, arrival: string) =>
 	`https://skyvector.com/?fpl=${encodeURIComponent(`${departure} ${route} ${arrival}`)}`;

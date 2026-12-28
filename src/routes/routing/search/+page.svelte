@@ -18,7 +18,7 @@
 	import { page } from '$app/state';
 	import { formatAltitude } from '$lib/routing/flight';
 	import { NAVIGATIONS, SOURCES, type FoundRoute, type Navigation } from '$lib/routing/search';
-	import { routeName, skyVectorUrl } from '$lib/routing/wording';
+	import { COPIED_ON_LEFT, routeName, skyVectorUrl } from '$lib/routing/wording';
 	import { APP } from '$lib/tools';
 
 	/*
@@ -223,7 +223,11 @@
 												{route.route}
 											{/if}
 										</p>
-										<CopyButton text={route.route} label={name} class="shrink-0" />
+										<CopyButton
+											text={route.route}
+											label={name}
+											class={['shrink-0', COPIED_ON_LEFT]}
+										/>
 									</div>
 								{:else}
 									None

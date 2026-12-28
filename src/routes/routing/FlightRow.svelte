@@ -13,7 +13,13 @@
 	import { remark } from '$lib/routing/remark';
 	import { shownRoute } from '$lib/routing/route-text';
 	import type { SettledRoute } from '$lib/routing/settle';
-	import { navigationAssumed, navigationName, routeName, skyVectorUrl } from '$lib/routing/wording';
+	import {
+		COPIED_ON_LEFT,
+		navigationAssumed,
+		navigationName,
+		routeName,
+		skyVectorUrl
+	} from '$lib/routing/wording';
 	import type { WatchedFlight } from '$lib/server/watch';
 	import Choice from './Choice.svelte';
 	import RouteMap from './RouteMap.svelte';
@@ -144,7 +150,7 @@
 				{/each}
 			</div>
 			<div class="flex items-center gap-2">
-				<CopyButton text={route.text} label="{name} for {flight.callsign}" />
+				<CopyButton text={route.text} label="{name} for {flight.callsign}" class={COPIED_ON_LEFT} />
 				<Choice {flight} action="assign" label="Assign" route={{ ...route, name }} />
 			</div>
 		</li>
@@ -205,14 +211,18 @@
 							<p class="min-w-0 flex-1 font-mono font-semibold break-words">
 								{@render onSkyVector(amend.text)}
 							</p>
-							<CopyButton text={amend.text} label="{flight.callsign}'s new route" />
+							<CopyButton
+								text={amend.text}
+								label="{flight.callsign}'s new route"
+								class={COPIED_ON_LEFT}
+							/>
 						</dd>
 					</div>
 					<div>
 						<dt>Remarks</dt>
 						<dd class="flex items-center gap-2">
 							<p class="min-w-0 flex-1 font-mono font-semibold break-words">{given}</p>
-							<CopyButton text={given} label="{flight.callsign}'s remarks" />
+							<CopyButton text={given} label="{flight.callsign}'s remarks" class={COPIED_ON_LEFT} />
 						</dd>
 					</div>
 				{/if}
@@ -280,7 +290,11 @@
 	</Disclosure>
 	<!-- The route the line names, without opening the row. -->
 	{#if amend && copyClosed && !open}
-		<CopyButton text={amend.text} label="{flight.callsign}'s new route" class="shrink-0" />
+		<CopyButton
+			text={amend.text}
+			label="{flight.callsign}'s new route"
+			class={['shrink-0', COPIED_ON_LEFT]}
+		/>
 	{/if}
 	<!--
 		Beside the line. Open, it is lifted over the line's end, which leaves room for it: as a
