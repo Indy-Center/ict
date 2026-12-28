@@ -6,8 +6,12 @@
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import type { NewFlight } from '$lib/server/db/schema';
+
+// Not a value import: on Node 22 `builtinModules` leaves `node:sqlite` out, so under jsdom Vite
+// tries to bundle it and fails.
+const sqliteModule = process.getBuiltinModule('node:sqlite');
 
 const MIGRATIONS = join(process.cwd(), 'drizzle', 'migrations');
 const MAX_PARAMETERS = 100;
@@ -75,7 +79,7 @@ export const flight = (changes: Partial<NewFlight> = {}): NewFlight => ({
 });
 
 export function localD1(): D1Database {
-	const sqlite = new DatabaseSync(':memory:');
+	const sqlite = new sqliteModule.DatabaseSync(':memory:');
 	const files = readdirSync(MIGRATIONS).filter((name) => name.endsWith('.sql'));
 	for (const file of files.sort()) sqlite.exec(readFileSync(join(MIGRATIONS, file), 'utf8'));
 
