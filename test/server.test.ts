@@ -616,8 +616,16 @@ describe('watch', () => {
 			const url = new URL('https://tools.flyindycenter.com/routing/map?from=KIND&to=KMEM');
 			url.searchParams.append('route', 'SMPHX SMPHZ SMPYY');
 			url.searchParams.append('route', 'SMPHA SMPHB SMPHZ SMPYY');
-			const response = await GET({ url, fetch, platform: { env: CMS_ENV } } as never);
-			const { lines } = (await response.json()) as RouteMapData;
+			const as = async (roles: string[]) => {
+				const locals = { session: { roles } };
+				const response = await GET({ url, fetch, platform: { env: CMS_ENV }, locals } as never);
+				return (await response.json()) as RouteMapData;
+			};
+			// Staff's only: anyone else is sent no lines, and so has no switch for them.
+			const member = await as(['training:mentor']);
+			expect(member.lines).toEqual([]);
+			expect(member.routes).toHaveLength(2);
+			const { lines } = await as(['training:admin']);
 
 			expect(lines.map(({ id, adr }) => [id, adr])).toEqual([
 				['DL901', 'SMPADR40'],
@@ -767,6 +775,7 @@ describe('watch', () => {
 					const response = await GET({
 						url,
 						fetch: fetcher,
+						locals: { session: { roles: [] } },
 						platform: { env: CMS_ENV }
 					} as never);
 					return (await response.json()) as RouteMapData;
@@ -985,7 +994,7 @@ describe('watch', () => {
 			const { GET } = await import('../src/routes/routing/map/+server');
 			const url = new URL(`https://tools.flyindycenter.com/routing/map?from=KIND&to=${to}`);
 			url.searchParams.append('route', 'SMPHX SMPOA SMPOB');
-			const locals = { session: { activeSession: controller('1', 'IND_TMU') } };
+			const locals = { session: { roles: [], activeSession: controller('1', 'IND_TMU') } };
 			const response = await GET({ url, fetch, locals, platform: { env: CMS_ENV } } as never);
 			const { routes } = (await response.json()) as RouteMapData;
 			return routes[0].points.map((point) => [point.name, point.inView]);

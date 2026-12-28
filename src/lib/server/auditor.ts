@@ -1,7 +1,10 @@
 import { dev } from '$app/environment';
 import { error } from '@sveltejs/kit';
 
-/** The role that may open the routing audit, for now. */
+/**
+ * The role that may open the routing audit, for now. The route map's crossing lines are for the
+ * same members (the user, 2026-12-27).
+ */
 const AUDIT_ROLE = 'training:admin';
 
 type Visitor = { locals: App.Locals; url: URL };

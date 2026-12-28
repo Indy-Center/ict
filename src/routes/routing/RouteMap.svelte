@@ -75,7 +75,10 @@
 		const query = new URLSearchParams({ from: departure, to: arrival });
 		for (const { text } of drawable) query.append('route', text);
 		// The dev demo page has no session: its address says so, and so must this one.
-		if (new URLSearchParams(location.search).has('demo')) query.set('demo', '');
+		const page = new URLSearchParams(location.search);
+		if (page.has('demo')) query.set('demo', '');
+		// And who the demo's member is: `&auditor` stands in for the role that sees crossing lines.
+		if (page.has('demo') && page.has('auditor')) query.set('auditor', '');
 		return `/routing/map?${query}`;
 	});
 
