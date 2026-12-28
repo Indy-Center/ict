@@ -10,7 +10,7 @@ import { cdrCandidates } from './cdr';
 import { toFlight, type Flight, type VatsimFlightPlan } from './flight';
 import type { NavIndex } from './path';
 import type { NavCriteria } from './pbn';
-import { needsCoordination, settle, type Settlement } from './settle';
+import { judgeCandidate, needsCoordination, settle, type Settlement } from './settle';
 import type { Adar, Adr, AircraftClass, Cdr } from './types';
 
 /** What a flight is settled from. */
@@ -35,31 +35,49 @@ export type SettledFlight = {
 	candidates: Candidate[];
 	/** The ADRs among them: none unless they were tried. */
 	adrs: Candidate[];
-	/** True when no route fits the flight, so ADRs were looked at. */
+	/** True when no route the plan allows fits the flight, so ADRs were looked at. */
 	adrsTried: boolean;
 };
 
 /**
- * The flight a filed plan is of, null for one there's nothing to check: not IFR, or a plan VATSIM
- * shouldn't have let through, with no airports or no altitude.
+ * Flight rules that depart IFR: `I`, and `Y`, which is IFR first and VFR later (the user,
+ * 2026-12-28). `Z` departs VFR, so it isn't one, nor is a plan that gives no rules.
+ */
+const DEPARTS_IFR = ['I', 'Y'];
+
+/**
+ * The flight a filed plan is of, null for one there's nothing to check: one that doesn't depart
+ * IFR, or a plan VATSIM shouldn't have let through, with no airports or no altitude.
  */
 export function ifrFlight(callsign: string, plan: VatsimFlightPlan): Flight | null {
-	if (plan.flight_rules.toUpperCase() !== 'I') return null;
+	if (!DEPARTS_IFR.includes(plan.flight_rules.toUpperCase())) return null;
 	const made = toFlight(callsign, plan);
 	return 'problem' in made ? null : made.flight;
 }
 
 /**
- * Whether ADRs are tried for the flight: only as the last resort, when no event, ADAR, manual or
- * RMT route fits it. An ADR never competes with one (ict 0010).
+ * Whether ADRs are tried, given the CMS's routes that fit the flight: only as the last resort,
+ * when none of them is one the flight can be given (ict 0010). A route the plan rules out
+ * doesn't count (the user, 2026-12-28): a flight whose only ADAR needs RNAV 1 it can't fly gets
+ * the ADR that fits. A route the plan leaves unsure counts, since RNAV 1 is assumed.
+ */
+function lacksRoute(flight: Flight, routes: Candidate[], known: Known): boolean {
+	return routes.every(
+		(route) => judgeCandidate(flight, route, known.navCriteria).state === 'ruled-out'
+	);
+}
+
+/**
+ * Whether ADRs are tried for the flight: when no ADAR, manual or RMT route its plan allows fits
+ * it, a manual route with an event's window included. An ADR never competes with one (ict 0010).
  */
 export function triesAdrs(flight: Flight, known: Known, now: Date): boolean {
-	return routeCandidates(flight, known.adars, known.classes, now).length === 0;
+	return lacksRoute(flight, routeCandidates(flight, known.adars, known.classes, now), known);
 }
 
 export function settleFlight(flight: Flight, known: Known, now: Date): SettledFlight {
 	const routes = routeCandidates(flight, known.adars, known.classes, now);
-	const adrsTried = routes.length === 0;
+	const adrsTried = lacksRoute(flight, routes, known);
 	const adrs = adrsTried
 		? adrCandidates(flight, known.adrs, known.classes, { nav: known.nav })
 		: [];

@@ -70,14 +70,28 @@ describe('the ADRs for a flight', () => {
 		expect(settled.ruled).toMatchObject({ issue: 'reroute', route: { id: 'A', source: 'adar' } });
 	});
 
-	it("doesn't try them when the route that fits is one the plan rules out", () => {
+	it('tries them when the plan rules out every route that fits, and gives the ADR', () => {
 		const held = known({ adars: [adar('A', rnavDeparture)], adrs: [departure] });
 		const settled = settleFlight(flight({ route: 'SMPXX SMPYY', ...noRnav1 }), held, now);
+		expect(settled.adrsTried).toBe(true);
+		expect(settled.adrs).toMatchObject([{ id: 'D1' }]);
+		expect(sources(settled)).toEqual(['adar A', 'adr D1']);
+		expect(settled.ruled).toMatchObject({ issue: 'reroute', route: { id: 'D1', source: 'adr' } });
+	});
+
+	it("doesn't try them while a route the plan allows fits beside one it rules out", () => {
+		const held = known({ adars: [adar('A', rnavDeparture), adar('B')], adrs: [departure] });
+		const settled = settleFlight(flight({ route: 'SMPXX SMPYY', ...noRnav1 }), held, now);
 		expect(settled.adrsTried).toBe(false);
-		expect(settled.adrs).toEqual([]);
-		expect(sources(settled)).toEqual(['adar A']);
-		// Nothing is left to give: the ADR that would fit is never looked at.
-		expect(settled.ruled).toMatchObject({ kind: 'valid', reason: 'no-route', route: null });
+		expect(settled.ruled).toMatchObject({ issue: 'reroute', route: { id: 'B', source: 'adar' } });
+	});
+
+	it("doesn't try them for a route the plan leaves unsure, since RNAV 1 is assumed", () => {
+		const held = known({ adars: [adar('A', rnavDeparture)], adrs: [departure] });
+		const unsure = flight({ route: 'SMPXX SMPYY', aircraft_faa: 'B738/G', remarks: '' });
+		const settled = settleFlight(unsure, held, now);
+		expect(settled.adrsTried).toBe(false);
+		expect(settled.ruled).toMatchObject({ route: { id: 'A', assumed: true } });
 	});
 
 	it('finds one by a fix inside a filed airway, from the navigation data it is given', () => {
@@ -107,6 +121,11 @@ describe('the ADRs for a flight', () => {
 		[
 			'the route that fits needs what the plan rules out',
 			known({ adars: [adar('A', rnavDeparture)] }),
+			true
+		],
+		[
+			'a route the plan allows fits beside one it rules out',
+			known({ adars: [adar('A', rnavDeparture), adar('B')] }),
 			false
 		],
 		['an event route fits inside its window', known({ adars: [adar('E', { event: on })] }), false],
@@ -236,9 +255,12 @@ describe('the flight of a filed plan', () => {
 		expect(ifrFlight('TST1', plan({ arrival: ' ' }))).toBeNull();
 	});
 
-	// As the code stands: `toFlight` turns away only V, and this turns away everything but I.
-	it('is null for a plan whose rules are neither I nor V, such as Y or Z', () => {
-		expect(ifrFlight('TST1', plan({ flight_rules: 'Y' }))).toBeNull();
+	it('is the flight of a plan filed Y, which departs IFR', () => {
+		expect(ifrFlight('TST1', plan({ flight_rules: 'Y' }))).toMatchObject({ callsign: 'TST1' });
+		expect(ifrFlight('TST1', plan({ flight_rules: 'y' }))).not.toBeNull();
+	});
+
+	it('is null for a plan filed Z, which departs VFR, and for one with no rules', () => {
 		expect(ifrFlight('TST1', plan({ flight_rules: 'Z' }))).toBeNull();
 		expect(ifrFlight('TST1', plan({ flight_rules: '' }))).toBeNull();
 	});
