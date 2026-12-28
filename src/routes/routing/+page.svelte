@@ -16,6 +16,7 @@
 	import type { ValidFlight, WatchedFlight } from '$lib/server/watch';
 	import { APP } from '$lib/tools';
 	import Settings from './Settings.svelte';
+	import SweatboxAmend from './SweatboxAmend.svelte';
 	import SweatboxDelete from './SweatboxDelete.svelte';
 	import SweatboxFlights from './SweatboxFlights.svelte';
 	import ValidList from './ValidList.svelte';
@@ -150,9 +151,18 @@
 	<title>{title}</title>
 </svelte:head>
 
-<!-- An instructor's Delete, on each flight's line of either list. -->
+<!-- An instructor's buttons, on each flight's line of either list: Amended beside a route to give. -->
 {#snippet deleteFlight(flight: Listed)}
-	{#if teachingOn}<SweatboxDelete sweatbox={teachingOn} flights={[flight]} />{/if}
+	{#if teachingOn}
+		{@const { settlement } = flight}
+		<!-- One above the other on a phone: side by side they leave the flight's line no room. -->
+		<div class="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
+			{#if settlement.kind === 'issue' && settlement.issue === 'reroute' && settlement.route}
+				<SweatboxAmend {flight} />
+			{/if}
+			<SweatboxDelete sweatbox={teachingOn} flights={[flight]} />
+		</div>
+	{/if}
 {/snippet}
 
 <div class="mx-auto max-w-6xl space-y-6 px-4 py-8">

@@ -8,7 +8,7 @@ import { isAuditor } from '$lib/server/auditor';
 import { rowKey } from '$lib/server/choices';
 import { demoMember } from '$lib/server/demo';
 import { markListed, saveChoice, type NewChoice } from '$lib/server/record';
-import { deleteFlights, fileFlight } from '$lib/server/sweatbox';
+import { amendFlight, deleteFlights, fileFlight } from '$lib/server/sweatbox';
 import { watchAs, type RuledFlight, type Watch, type Watcher } from '$lib/server/watch';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -311,6 +311,22 @@ export const actions: Actions = {
 			const message = `${callsign} is already filed on ${SWEATBOXES[universe]}.`;
 			return fail(409, { errors: { callsign: message } });
 		}
+	},
+	/**
+	 * The flight the form names (`flight`, a `rowKey`) was amended to the route it is to be given:
+	 * its plan now reads that route. A sweatbox has no pilot to refile and no feed to show it.
+	 */
+	amend: async (event) => {
+		const seat = await instructing(event);
+		if (!seat) return notInstructing();
+		const key = String((await event.request.formData()).get('flight') ?? '');
+		const flight = seat.listed.find((listed) => rowKey(listed) === key);
+		if (!flight) return fail(403, { message: "That flight isn't on your list." });
+		const { settlement } = flight;
+		if (settlement.kind !== 'issue' || settlement.issue !== 'reroute' || !settlement.route) {
+			return fail(409, { message: `${flight.callsign} has no route to amend to.` });
+		}
+		await amendFlight(seat.DB, seat.universe, flight, settlement.route.text);
 	},
 	delete: (event) => end(event, ({ DB, universe }, named) => deleteFlights(DB, universe, named))
 };

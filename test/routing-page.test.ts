@@ -1300,6 +1300,16 @@ describe('route page', () => {
 			).toEqual(['New flight', 'Delete all']);
 		});
 
+		it('puts Amended beside a route to give, and nowhere else, and says so without asking', async () => {
+			show({ scope: teaching, flights: [coordinate, flagged], valid: [valid] });
+			expect(screen.getAllByRole('button', { name: /amended$/ })).toHaveLength(1);
+			const row = screen.getByText('TST9').closest('li')!;
+			await fireEvent.click(within(row).getByRole('button', { name: 'TST9 amended' }));
+			await reloaded();
+			expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+			expect(sent).toEqual([{ address: to('amend'), fields: [['flight', 'TST9|KIND|KORD']] }]);
+		});
+
 		it('leaves out a flight the page leaves out', async () => {
 			const scope = { kind: 'pick', airports: ['KIND'], ...seat };
 			show({ scope, flights: [flagged] });

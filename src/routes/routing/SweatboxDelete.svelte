@@ -77,7 +77,7 @@
 		type="submit"
 		size="sm"
 		variant="danger"
-		class={all ? 'w-full' : ''}
+		class={all ? 'w-full' : 'w-full sm:w-auto'}
 		busy={working}
 		busyLabel="Deleting"
 		aria-label={all ? undefined : `Delete ${callsign}`}

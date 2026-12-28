@@ -100,6 +100,31 @@ export async function fileFlight(
 
 type Named = Pick<FlightRow, 'callsign' | 'departure' | 'arrival'>;
 
+/**
+ * Puts a sweatbox flight on this route, as a pilot's plan reads once it is amended: nothing else
+ * ever changes what one filed. The first route it had is kept.
+ */
+export async function amendFlight(
+	d1: D1Database,
+	universe: Sweatbox,
+	{ callsign, departure, arrival }: Named,
+	route: string
+): Promise<void> {
+	await database(d1)
+		.update(flights)
+		.set({ lastRoute: route })
+		.where(
+			and(
+				eq(flights.universe, universe),
+				eq(flights.callsign, callsign),
+				eq(flights.departure, departure),
+				eq(flights.arrival, arrival),
+				isNull(flights.departedAt),
+				isNull(flights.leftAt)
+			)
+		);
+}
+
 /** Deletes these flights' open rows, all at once. One that has none by now is passed over. */
 export async function deleteFlights(
 	d1: D1Database,

@@ -3151,7 +3151,7 @@ describe("controllers' choices, shared", () => {
 				return send('file', who, form);
 			};
 			/** Deletes these, each named by its callsign and airports. */
-			const end = (name: 'delete', who: Member, ...named: string[]) => {
+			const end = (name: 'delete' | 'amend', who: Member, ...named: string[]) => {
 				const form = new FormData();
 				for (const flight of named) form.append('flight', flight);
 				return send(name, who, form);
@@ -3339,6 +3339,68 @@ describe("controllers' choices, shared", () => {
 					expect(await rows()).toEqual([]);
 				}
 			);
+
+			describe('amended', () => {
+				const TST1 = 'TST1|KIND|KORD';
+				/** The flight as this member's lists have it. */
+				const listed = async (who: Member) => {
+					const { flights, valid } = await sees(who);
+					return [...flights, ...valid][0];
+				};
+
+				it('puts the flight on the route it was to be given, for everyone there', async () => {
+					await typed('sweatbox1');
+					const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
+					const student = on('sweatbox1', '1000022', 'IND_GND');
+					expect(await listed(student)).toMatchObject({
+						settlement: { issue: 'reroute', route: { text: GIVEN } }
+					});
+					expect(await end('amend', teacher, TST1)).toBeUndefined();
+					for (const who of [teacher, student]) {
+						expect(await listed(who)).toMatchObject({
+							filedRoute: GIVEN,
+							settlement: { kind: 'valid' }
+						});
+					}
+					// What it first filed is kept.
+					expect(await rows()).toMatchObject([{ firstRoute: FILED, lastRoute: GIVEN }]);
+				});
+
+				it('puts it on a route a student assigned, each time one is', async () => {
+					await typed('sweatbox1');
+					const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
+					const student = on('sweatbox1', '1000022', 'IND_GND');
+					let filed = FILED;
+					for (const route of [ADR, CDR]) {
+						// The second time, from "Valid".
+						expect(await act('assign', student, { ...route, ...confirmed }, filed)).toBeUndefined();
+						expect(await listed(student)).toMatchObject({
+							settlement: { issue: 'reroute', route: { id: route.id } }
+						});
+						expect(await end('amend', teacher, TST1)).toBeUndefined();
+						expect(await listed(student)).toMatchObject({
+							filedRoute: route.route,
+							settlement: { kind: 'valid', reason: 'assigned' }
+						});
+						filed = route.route;
+					}
+				});
+
+				it('is refused for anyone but an instructor, and for a flight with no route to give', async () => {
+					await typed('sweatbox1');
+					const student = on('sweatbox1', '1000022', 'IND_GND');
+					const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
+					expect(await end('amend', student, TST1)).toMatchObject(NOT_INSTRUCTOR);
+					expect(await end('amend', teacher, 'TST9|KIND|KORD')).toMatchObject(NOT_LISTED);
+					expect(await end('amend', teacher, TST1)).toBeUndefined();
+					// Now valid: there is nothing to amend it to.
+					expect(await end('amend', teacher, TST1)).toMatchObject({
+						status: 409,
+						data: { message: 'TST1 has no route to amend to.' }
+					});
+					expect(await rows()).toMatchObject([{ lastRoute: GIVEN }]);
+				});
+			});
 
 			it('deletes one from every list there', async () => {
 				const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
