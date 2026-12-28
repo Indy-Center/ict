@@ -202,7 +202,7 @@ npm run build
 npm test
 ```
 
-`.github/workflows/ci.yml` runs the same four on every pull request to `main` or `next`, and before every deploy.
+`.github/workflows/ci.yml` runs the same four on every pull request to `main` or `next`, and before every deploy. It runs them on Node 22, so check there too, not only on a newer Node (the installed packages need 22.22.2 or later).
 
 ## Deployment
 
