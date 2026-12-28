@@ -6,6 +6,7 @@ import { flightId } from '$lib/routing/identity';
 import type { RuledFlight } from '$lib/routing/listed';
 import { isOnRoute, isSamePath, routeTokens } from '$lib/routing/route-text';
 import type { SettledRoute } from '$lib/routing/settle';
+import { ifrFlight, settleFlight } from '$lib/routing/settle-flight';
 import { database } from './db';
 import {
 	flights,
@@ -19,14 +20,7 @@ import { leftoverPrefiles } from './leftover';
 import { openIn, openRowOf } from './open-rows';
 import { readFeedNow, type FeedFlight } from './vatsim';
 import { readControllers } from './vnas';
-import {
-	controlling,
-	readRouting,
-	settleDepartures,
-	settleWithFarFixes,
-	TAXI_SPEED,
-	type Routing
-} from './watch';
+import { controlling, readRouting, settleWithFarFixes, TAXI_SPEED, type Routing } from './watch';
 
 const MINUTE = 60 * 1000;
 /** "Last seen" alone is written this often: a write a flight a minute is past D1's daily limit. */
@@ -261,11 +255,11 @@ function resultOf(row: FlightRow, entry: Filed, routing: Routing, now: Date): Fl
 	if (chosen) return 'amended';
 	if (row.assignedRoute === null) return 'other';
 
-	// The rules say which route it filed, as if it were still on the ground at its airport: an ADR
-	// is only the start of one, which its text alone doesn't show.
-	const parked = { ...entry, groundspeed: 0, position: undefined };
-	const settled = settleDepartures([parked], new Set([row.departure]), routing, now, new Set());
-	const filed = [...settled.flights, ...settled.valid][0]?.settlement.filed;
+	// The rules say which route it filed: an ADR is only the start of one, which its text alone
+	// doesn't show.
+	const flight = ifrFlight(entry.callsign, entry.plan);
+	const known = { ...routing.data, nav: routing.nav };
+	const filed = flight && settleFlight(flight, known, now).ruled.filed;
 	if (filed?.source === row.assignedSource && filed?.id === row.assignedId) return 'amended';
 
 	// The rules may name another it fits, or no longer have this one, as when an event ends.

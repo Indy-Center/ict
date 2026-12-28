@@ -9,11 +9,7 @@ import {
 	type Coverage,
 	type Staffing
 } from '$lib/routing/coverage';
-import { adrCandidates } from '$lib/routing/adr';
-import { routeCandidates } from '$lib/routing/candidate';
-import { cdrCandidates } from '$lib/routing/cdr';
 import { nauticalMiles } from '$lib/routing/crossing';
-import { toFlight } from '$lib/routing/flight';
 import { flightId, rowKey } from '$lib/routing/identity';
 import type {
 	ListedFlight,
@@ -30,7 +26,7 @@ import { otherRoutes } from '$lib/routing/others';
 import { namesToLookUp, type NavIndex } from '$lib/routing/path';
 import { judge, type NavCriteria, type NavFlightPlan, type NavState } from '$lib/routing/pbn';
 import { routeTokens } from '$lib/routing/route-text';
-import { needsCoordination, settle } from '$lib/routing/settle';
+import { coordinationOf, ifrFlight, settleFlight, triesAdrs } from '$lib/routing/settle-flight';
 import { applyChoice, hasFiled, openFlights, type OpenFlights } from './choices';
 import { database } from './db';
 import { leftoverPrefiles } from './leftover';
@@ -185,30 +181,24 @@ export async function readRouting(
 	return { data, nav, lookUp, coverage, ...(partial ? { partial } : {}) };
 }
 
-/** A flight that belongs on one of the lists, with the routes that fit it; null for any other. */
+/** A flight that belongs on one of the lists; null for any other. */
 function considered(
 	entry: FeedFlight,
 	airports: Set<string>,
-	{ data, nav }: Routing,
-	now: Date,
+	{ nav }: Routing,
 	leftover: ReadonlySet<string>
 ) {
 	if (entry.groundspeed === null && leftover.has(entry.callsign)) return null;
 	const plan = entry.plan;
-	if (!plan || plan.flight_rules.toUpperCase() !== 'I') return null;
+	if (!plan) return null;
 	const { departure, arrival } = flightId(entry.callsign, plan);
 	if (!airports.has(departure)) return null;
 	if (entry.groundspeed !== null && entry.groundspeed > TAXI_SPEED) return null;
 	// Only where both positions are known: a prefile has none, and it is listed without one.
 	const airport = nav.airports.get(departure);
 	if (entry.position && airport && nauticalMiles(entry.position, airport) > AT_AIRPORT) return null;
-	const made = toFlight(entry.callsign, plan);
-	// VFR, or a plan VATSIM shouldn't have let through: nothing to check.
-	if ('problem' in made) return null;
-	const { flight } = made;
-	const routes = routeCandidates(flight, data.adars, data.classes, now);
-	// The last resort, only when no route fits: an ADR never competes with one (ict 0010).
-	return { plan, departure, arrival, flight, routes, tryAdrs: routes.length === 0 };
+	const flight = ifrFlight(entry.callsign, plan);
+	return flight && { plan, departure, arrival, flight };
 }
 
 /** A flight whose far fixes can't be read is held back until it has been in the feed this long. */
@@ -266,9 +256,10 @@ export async function settleWithFarFixes(
 	firstSeen.set(universe, seenAt);
 
 	const { nav } = routing;
+	const known = { ...routing.data, nav };
 	const asking = entries.flatMap((entry) => {
-		const found = considered(entry, airports, routing, now, leftover);
-		if (!found?.tryAdrs) return [];
+		const found = considered(entry, airports, routing, leftover);
+		if (!found || !triesAdrs(found.flight, known, now)) return [];
 		const { filedRoute, departure, arrival } = found.flight;
 		const tokens = routeTokens(filedRoute, departure, arrival);
 		const names = namesToLookUp(tokens, nav);
@@ -323,12 +314,13 @@ export function settleDepartures(
 	open?: OpenFlights
 ): Lists {
 	const { data, nav } = routing;
+	const known = { ...data, nav };
 	const flights: WatchedFlight[] = [];
 	const valid: ValidFlight[] = [];
 	for (const entry of entries) {
-		const found = considered(entry, airports, routing, now, leftover);
+		const found = considered(entry, airports, routing, leftover);
 		if (!found) continue;
-		const { plan, departure, arrival, flight, routes, tryAdrs } = found;
+		const { plan, departure, arrival, flight } = found;
 
 		const base = {
 			callsign: entry.callsign,
@@ -340,50 +332,26 @@ export function settleDepartures(
 			navBasis: navBasis(plan, data.navCriteria)
 		};
 
-		// An event route that applies wins over everything, so no CDR is recognised (ict 0006).
-		/** The flight as the rules settle it, here or at another requested altitude. */
-		const settleAt = (at: typeof flight) => {
-			const fit = at === flight ? routes : routeCandidates(at, data.adars, data.classes, now);
-			const event = fit.some((candidate) => candidate.source === 'event');
-			const adrs = fit.length === 0 ? adrCandidates(at, data.adrs, data.classes, { nav }) : [];
-			const candidates = [...fit, ...(event ? [] : cdrCandidates(at, data.cdrs)), ...adrs];
-			return { adrs, candidates, ruled: settle(at, candidates, data.navCriteria) };
-		};
-		const { adrs, candidates, ruled } = settleAt(flight);
+		const settled = settleFlight(flight, known, now);
+		const { adrs, ruled, adrsTried } = settled;
 		const row = open?.get(rowKey(base));
 		const { settlement, choice } = applyChoice(ruled, row, base.filedRoute, (route) =>
 			hasFiled(flight, route, routing)
 		);
-		/**
-		 * By what the rules say, whatever was chosen since. A route for another requested altitude
-		 * is judged as if the flight had asked for it (the user, 2026-12-28): the altitude is the
-		 * pilot's to change, and by itself is nothing to coordinate.
-		 */
-		const coordinate = (
-			route: Exclude<Parameters<typeof needsCoordination>[1], 'filed'> & {
-				altitudes?: { lower: number; upper: number };
-			}
-		) => {
-			const { lower, upper } = route.altitudes ?? { lower: -Infinity, upper: Infinity };
-			if (flight.altitude >= lower && flight.altitude <= upper) {
-				return needsCoordination(ruled, route, candidates);
-			}
-			const there = settleAt({ ...flight, altitude: flight.altitude > upper ? upper : lower });
-			return needsCoordination(there.ruled, route, there.candidates);
-		};
+		// By what the rules say, whatever was chosen since.
+		const coordinate = coordinationOf(flight, known, now, settled);
 		// What the row gives already: the routes to give, on a flight that needs one.
 		const given =
 			settlement.kind === 'issue' ? [settlement.route, ...(settlement.alternatives ?? [])] : [];
 		const shown = given.flatMap((route) => route?.text ?? []);
 		const filed = settlement.filed ? [settlement.filed.text] : [];
-		const known = { ...data, nav };
 		const all = otherRoutes(flight, known, data.navCriteria, now, filed, coordinate);
 		const listed = {
 			...base,
 			aircraftType: flight.aircraftType,
 			altitude: flight.altitude,
 			others: all.filter(({ text }) => !shown.includes(text)),
-			adrTried: tryAdrs && data.adrs.some((adr) => adr.airports.includes(departure)),
+			adrTried: adrsTried && data.adrs.some((adr) => adr.airports.includes(departure)),
 			...(choice ? { choice } : {}),
 			...(row ? { choiceAt: row.choiceAt?.toISOString() ?? null } : {})
 		};
