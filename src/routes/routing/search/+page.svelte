@@ -18,7 +18,7 @@
 	import { page } from '$app/state';
 	import { formatAltitude } from '$lib/routing/flight';
 	import { NAVIGATIONS, SOURCES, type FoundRoute, type Navigation } from '$lib/routing/search';
-	import { COPIED_ON_LEFT, routeName, skyVectorUrl } from '$lib/routing/wording';
+	import { COPIED_ON_LEFT, NEW_TAB, routeName, skyVectorUrl } from '$lib/routing/wording';
 	import { APP } from '$lib/tools';
 
 	/*
@@ -216,7 +216,13 @@
 									<div class="flex min-w-48 items-start gap-2">
 										<p class="min-w-0 flex-1 font-mono break-words">
 											{#if link}
-												<Link href={link} title="Open in SkyVector" target="_blank" rel="noopener">
+												<Link
+													href={link}
+													title="Open in SkyVector"
+													aria-label={NEW_TAB(route.route)}
+													target="_blank"
+													rel="noopener"
+												>
 													{route.route}
 												</Link>
 											{:else}

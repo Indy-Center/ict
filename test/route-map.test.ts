@@ -211,10 +211,9 @@ describe('route map', () => {
 		expect(picked()).toEqual(['CDR SMPCODE1']);
 		expect(drawn(await drawing())).toEqual(['SMPQA', 'SMPQB', 'SMPTA', 'SMPTB']);
 		expect(colorOf(await drawing())).toBe(given);
-		expect(within(mapBox()).getByRole('link', { name: CODED })).toHaveAttribute(
-			'href',
-			'https://skyvector.com/?fpl=KIND%20SMPTA%20SMPTB%20KORD'
-		);
+		expect(
+			within(mapBox()).getByRole('link', { name: `${CODED} (opens in a new tab)` })
+		).toHaveAttribute('href', 'https://skyvector.com/?fpl=KIND%20SMPTA%20SMPTB%20KORD');
 		// The row still gives the route it gave.
 		expect(within(rowOf().querySelector('dl')!).getByText(GIVEN)).toBeInTheDocument();
 		expect(within(rowOf().querySelector('summary')!).getByText('ADAR T')).toBeInTheDocument();
@@ -238,7 +237,9 @@ describe('route map', () => {
 		await drawing();
 		await choose(option('ADAR T'));
 		await waitFor(() => expect(key()).toEqual(['Filed', `ADAR T ${GIVEN}`]));
-		expect(within(mapBox()).getByRole('link', { name: GIVEN })).toBeInTheDocument();
+		expect(
+			within(mapBox()).getByRole('link', { name: `${GIVEN} (opens in a new tab)` })
+		).toBeInTheDocument();
 		expect(asked).toHaveLength(1);
 		// A pick that fails after it goes back to it.
 		answer.next = Promise.reject(new Error('offline'));

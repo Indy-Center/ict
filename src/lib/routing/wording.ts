@@ -60,6 +60,12 @@ export type Navigation = (typeof NAVIGATIONS)[number];
 export const COPIED_ON_LEFT =
 	'flex-row-reverse [&>[role=status]>span]:ms-0 [&>[role=status]>span]:me-2';
 
+/**
+ * A new-tab link's name for a screen reader, as its `aria-label`. Not hidden text inside the link:
+ * that would be copied with a route selected from the page.
+ */
+export const NEW_TAB = (text: string) => `${text} (opens in a new tab)`;
+
 /** Where the whole of a route opens in SkyVector (the user, 2026-12-26). */
 export const skyVectorUrl = (departure: string, route: string, arrival: string) =>
 	`https://skyvector.com/?fpl=${encodeURIComponent(`${departure} ${route} ${arrival}`)}`;

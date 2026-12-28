@@ -17,6 +17,7 @@
 		COPIED_ON_LEFT,
 		navigationAssumed,
 		navigationName,
+		NEW_TAB,
 		routeName,
 		skyVectorUrl
 	} from '$lib/routing/wording';
@@ -124,6 +125,7 @@
 		target="_blank"
 		rel="noopener"
 		title="Open in SkyVector"
+		aria-label={NEW_TAB(text)}
 	>
 		{text}
 	</Link>

@@ -2,7 +2,13 @@
 	import { Badge, Chip, DescriptionList, Link, Time } from '@indy-center/centerline-svelte';
 	import { formatAltitude, parseAltitude } from '$lib/routing/flight';
 	import { shownRoute } from '$lib/routing/route-text';
-	import { navigationAssumed, navigationName, routeName, skyVectorUrl } from '$lib/routing/wording';
+	import {
+		navigationAssumed,
+		navigationName,
+		NEW_TAB,
+		routeName,
+		skyVectorUrl
+	} from '$lib/routing/wording';
 	import type { AuditFlight } from '$lib/server/audit';
 
 	/* Everything the audit shows of one flight, for its open row (ict 0015). */
@@ -46,6 +52,7 @@
 				target="_blank"
 				rel="noopener"
 				title="Open in SkyVector"
+				aria-label={NEW_TAB(text)}
 			>
 				{text}
 			</Link>

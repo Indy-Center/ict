@@ -128,13 +128,15 @@ describe('the audit page', () => {
 			)
 		});
 		// Every route's text opens the whole of it in SkyVector.
-		const link = screen.getByRole('link', { name: 'SMPXX1 SMPAA SMPZZ' });
+		// Named for a screen reader as a link that opens a new tab.
+		const link = screen.getByRole('link', { name: 'SMPXX1 SMPAA SMPZZ (opens in a new tab)' });
+		expect(link).toHaveTextContent(/^\s*SMPXX1 SMPAA SMPZZ\s*$/);
 		expect(link).toHaveAttribute(
 			'href',
 			'https://skyvector.com/?fpl=KIND%20SMPXX1%20SMPAA%20SMPZZ%20KCVG'
 		);
 		for (const route of ['SMPAA SMPAB', 'SMPAC SMPAD']) {
-			for (const each of screen.getAllByRole('link', { name: route })) {
+			for (const each of screen.getAllByRole('link', { name: `${route} (opens in a new tab)` })) {
 				expect(each).toHaveAttribute('href', expect.stringContaining('skyvector.com'));
 			}
 		}
@@ -218,8 +220,13 @@ describe('the audit page', () => {
 	});
 
 	it('shows the filters in force, and sends them in the address', async () => {
-		const query = '?from=2026-12-01&to=2026-12-27&departure=KIND&result=other&group=listed';
+		const query =
+			'?from=2026-12-01&to=2026-12-27&departure=KIND&result=other&group=listed&reroute=needed';
 		await show(`${query}&page=1`, [FULL]);
+		const flag = screen.getByRole('checkbox', { name: 'Only flights that needed a reroute' });
+		expect(flag).toBeChecked();
+		expect(flag).toHaveAttribute('name', 'reroute');
+		expect(flag).toHaveAttribute('value', 'needed');
 		expect(screen.getByLabelText(/^First seen from/)).toHaveValue('2026-12-01');
 		expect(screen.getByLabelText(/^First seen to/)).toHaveValue('2026-12-27');
 		expect(screen.getByLabelText('Departure')).toHaveValue('KIND');

@@ -37,7 +37,8 @@ describe('the route search page', () => {
 
 	it('opens a route in SkyVector: an ADR from its departure, a route of several airports once one is searched for', async () => {
 		const sky = (text: string) => `https://skyvector.com/?fpl=${encodeURIComponent(text)}`;
-		const link = (name: string) => screen.queryByRole('link', { name });
+		const link = (route: string) =>
+			screen.queryByRole('link', { name: `${route} (opens in a new tab)` });
 		const { unmount } = await shown('?demo&departure=KIND');
 		// No arrival to end at.
 		expect(link('SMPDP7 SMPGA')).toHaveAttribute('href', sky('KIND SMPDP7 SMPGA'));
