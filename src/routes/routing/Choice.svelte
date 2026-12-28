@@ -5,7 +5,7 @@
 	import { page } from '$app/state';
 	import { shownRoute } from '$lib/routing/route-text';
 	import type { SettledRoute } from '$lib/routing/settle';
-	import type { WatchedFlight } from '$lib/server/watch';
+	import type { WatchedFlight } from '$lib/routing/listed';
 
 	/*
 	 * One choice a controller can make about a flight, saved for everyone by the page's form action of

@@ -21,7 +21,7 @@
 		routeName,
 		skyVectorUrl
 	} from '$lib/routing/wording';
-	import type { WatchedFlight } from '$lib/server/watch';
+	import type { WatchedFlight } from '$lib/routing/listed';
 	import Choice from './Choice.svelte';
 	import RouteMap from './RouteMap.svelte';
 

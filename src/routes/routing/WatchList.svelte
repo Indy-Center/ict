@@ -3,7 +3,7 @@
 	import { mdiAirplaneAlert } from '@mdi/js';
 	import { routeName, SWEATBOXES } from '$lib/routing/wording';
 	import type { Snippet } from 'svelte';
-	import type { Watch, WatchedFlight } from '$lib/server/watch';
+	import type { Watch, WatchedFlight } from '$lib/routing/listed';
 	import Choice from './Choice.svelte';
 	import FlightRow from './FlightRow.svelte';
 

@@ -3,7 +3,7 @@ import type { Navigation } from '$lib/routing/wording';
 import { database } from './db';
 import { flights, type FlightRow } from './db/schema';
 import type { FeedIndex } from './vatsim';
-import type { Universe } from './vnas';
+import type { Universe } from '$lib/routing/listed';
 
 type Sweatbox = Exclude<Universe, 'live'>;
 

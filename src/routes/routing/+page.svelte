@@ -19,7 +19,7 @@
 		shareView
 	} from '$lib/routing/preferences';
 	import { SWEATBOXES } from '$lib/routing/wording';
-	import type { ValidFlight, WatchedFlight } from '$lib/server/watch';
+	import type { ValidFlight, WatchedFlight } from '$lib/routing/listed';
 	import { APP } from '$lib/tools';
 	import Settings from './Settings.svelte';
 	import SweatboxAmend from './SweatboxAmend.svelte';

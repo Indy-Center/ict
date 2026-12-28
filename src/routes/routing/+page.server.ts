@@ -1,6 +1,7 @@
 import { dev } from '$app/environment';
 import { fail, type RequestEvent } from '@sveltejs/kit';
 import { parseAltitude } from '$lib/routing/flight';
+import type { RuledFlight, Watch } from '$lib/routing/listed';
 import { canReturn } from '$lib/routing/overrides';
 import { needsCoordination, type SettledRoute } from '$lib/routing/settle';
 import { NAVIGATIONS, SWEATBOXES } from '$lib/routing/wording';
@@ -10,7 +11,7 @@ import { demoMember } from '$lib/server/demo';
 import { sharedView, VIEW_COOKIE } from '$lib/routing/preferences';
 import { markListed, saveChoice, type NewChoice } from '$lib/server/record';
 import { amendFlight, deleteFlights, fileFlight } from '$lib/server/sweatbox';
-import { watchAs, type RuledFlight, type Watch, type Watcher } from '$lib/server/watch';
+import { watchAs, type Watcher } from '$lib/server/watch';
 import type { Actions, PageServerLoad } from './$types';
 
 type Visit = Pick<RequestEvent, 'fetch' | 'platform' | 'locals' | 'url'>;

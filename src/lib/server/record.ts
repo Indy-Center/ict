@@ -2,6 +2,7 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { coveredBy, type Staffing } from '$lib/routing/coverage';
 import type { VatsimFlightPlan } from '$lib/routing/flight';
+import type { RuledFlight } from '$lib/routing/listed';
 import { isOnRoute, isSamePath, routeTokens } from '$lib/routing/route-text';
 import type { SettledRoute } from '$lib/routing/settle';
 import { database } from './db';
@@ -22,8 +23,7 @@ import {
 	settleDepartures,
 	settleWithFarFixes,
 	TAXI_SPEED,
-	type Routing,
-	type RuledFlight
+	type Routing
 } from './watch';
 
 const MINUTE = 60 * 1000;

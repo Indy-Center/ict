@@ -4,7 +4,7 @@
 	import type { Snippet } from 'svelte';
 	import { canReturn } from '$lib/routing/overrides';
 	import { routeName } from '$lib/routing/wording';
-	import type { ValidFlight } from '$lib/server/watch';
+	import type { ValidFlight } from '$lib/routing/listed';
 	import Choice from './Choice.svelte';
 	import FlightRow from './FlightRow.svelte';
 

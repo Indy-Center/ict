@@ -1,37 +1,20 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import { adrCandidates } from '$lib/routing/adr';
 import type { Flight } from '$lib/routing/flight';
+import type { FinalSettlement, MadeChoice, Universe } from '$lib/routing/listed';
 import { canReturn } from '$lib/routing/overrides';
+import type { NavIndex } from '$lib/routing/path';
 import { isOnRoute, routeTokens } from '$lib/routing/route-text';
 import type { SettledRoute, Settlement } from '$lib/routing/settle';
 import type { Database } from './db';
-import { flights, type ChoiceKind, type FlightRow, type Universe } from './db/schema';
-import type { Routing } from './watch';
+import { flights, type FlightRow } from './db/schema';
+import type { RouteData } from './routes-api';
 
 /*
  * What controllers decided about a flight, the same for everyone who sees it (ict 0014, 0015): keep
  * the filed route, a CDR is coordinated, return a filed CDR to the route that applies, or give
  * another route. It's kept on the flight's row, and applied here before any list is sent.
  */
-
-type ValidSettlement = Extract<Settlement, { kind: 'valid' }>;
-type Issue = Extract<Settlement, { kind: 'issue' }>;
-
-/** A settlement once a choice is applied: a flight can also be valid by a controller's word. */
-export type FinalSettlement =
-	| (Omit<ValidSettlement, 'reason'> & {
-			reason: ValidSettlement['reason'] | 'kept-filed' | 'cdr-coordinated' | 'assigned';
-	  })
-	| Issue;
-
-/** A choice as the page is sent it. Who made it is their position: their CID stays here. */
-export type MadeChoice = {
-	kind: ChoiceKind;
-	/** The callsign they were working, null for none. */
-	position: string | null;
-	/** ISO 8601, in UTC. */
-	at: string;
-};
 
 const COLUMNS = {
 	id: flights.id,
@@ -114,7 +97,11 @@ export function applyChoice(
 }
 
 /** Whether the flight filed this route, compared as `settle` compares one with a candidate. */
-export function hasFiled(flight: Flight, route: SettledRoute, { data, nav }: Routing): boolean {
+export function hasFiled(
+	flight: Flight,
+	route: SettledRoute,
+	{ data, nav }: { data: Pick<RouteData, 'adrs' | 'classes'>; nav: NavIndex }
+): boolean {
 	const tokens = (text: string) => routeTokens(text, flight.departure, flight.arrival);
 	const filed = tokens(flight.filedRoute);
 	if (isOnRoute(filed, tokens(route.text), route.source)) return true;

@@ -16,7 +16,7 @@
 	import { invalidate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { NAVIGATIONS } from '$lib/routing/wording';
-	import type { ValidFlight, WatchedFlight } from '$lib/server/watch';
+	import type { ValidFlight, WatchedFlight } from '$lib/routing/listed';
 	import SweatboxDelete from './SweatboxDelete.svelte';
 
 	/*

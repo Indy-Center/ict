@@ -2,7 +2,7 @@
  * How the watch list and the routing audit name a route, a flight's navigation, a map link and a
  * sweatbox.
  */
-import type { NavBasis } from '$lib/server/watch';
+import type { NavBasis } from './listed';
 import type { SettledRoute } from './settle';
 
 /** Each universe's name on the page: none for the live network. */

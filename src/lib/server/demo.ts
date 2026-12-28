@@ -1,7 +1,7 @@
 import type { SessionContext } from '@indy-center/identity';
 import type { Feeds } from './record';
-import type { Universe } from './vnas';
-import { watch, type Watch } from './watch';
+import type { Universe, Watch } from '$lib/routing/listed';
+import { watch } from './watch';
 
 /*
  * Dev only (`npm run dev`, `/routing?demo`): invented flights, one per case the two lists

@@ -3,7 +3,7 @@
 	import { enhance } from '$app/forms';
 	import { invalidate } from '$app/navigation';
 	import { page } from '$app/state';
-	import type { WatchedFlight } from '$lib/server/watch';
+	import type { WatchedFlight } from '$lib/routing/listed';
 
 	/*
 	 * An instructor's button on a sweatbox flight with a route to give: the flight was amended to

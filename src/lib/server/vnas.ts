@@ -1,16 +1,16 @@
 import type { OnlineController } from '@indy-center/identity';
+import type { Universe } from '$lib/routing/listed';
 import { cached } from './cache';
 
 /**
  * vNAS's controller feeds: everyone controlling, with the positions they're working. One for each
  * universe, the live network and the two sweatboxes for training. Nothing crosses between them.
  */
-const CONTROLLER_FEEDS = {
+const CONTROLLER_FEEDS: Record<Universe, string> = {
 	live: 'https://live.env.vnas.vatsim.net/data-feed/controllers.json',
 	sweatbox1: 'https://sweatbox1.env.vnas.vatsim.net/data-feed/controllers.json',
 	sweatbox2: 'https://sweatbox2.env.vnas.vatsim.net/data-feed/controllers.json'
 };
-export type Universe = keyof typeof CONTROLLER_FEEDS;
 
 const FEED_TTL = 15 * 1000;
 

@@ -14,20 +14,23 @@ import { routeCandidates } from '$lib/routing/candidate';
 import { cdrCandidates } from '$lib/routing/cdr';
 import { nauticalMiles } from '$lib/routing/crossing';
 import { toFlight } from '$lib/routing/flight';
-import { otherRoutes, type OtherRoute } from '$lib/routing/others';
+import type {
+	ListedFlight,
+	Lists,
+	NavBasis,
+	RuledLists,
+	Seat,
+	Universe,
+	ValidFlight,
+	Watch,
+	WatchedFlight
+} from '$lib/routing/listed';
+import { otherRoutes } from '$lib/routing/others';
 import { namesToLookUp, type NavIndex } from '$lib/routing/path';
 import { judge, type NavCriteria, type NavFlightPlan, type NavState } from '$lib/routing/pbn';
 import { routeTokens } from '$lib/routing/route-text';
-import { needsCoordination, settle, type SettledRoute, type Settlement } from '$lib/routing/settle';
-import {
-	applyChoice,
-	hasFiled,
-	openFlights,
-	rowKey,
-	type FinalSettlement,
-	type MadeChoice,
-	type OpenFlights
-} from './choices';
+import { needsCoordination, settle } from '$lib/routing/settle';
+import { applyChoice, hasFiled, openFlights, rowKey, type OpenFlights } from './choices';
 import { database } from './db';
 import { leftoverPrefiles } from './leftover';
 import {
@@ -41,7 +44,7 @@ import {
 } from './routes-api';
 import { sweatboxFeed } from './sweatbox';
 import { readFeed, type FeedFlight, type FeedIndex } from './vatsim';
-import { readControllers, type Universe } from './vnas';
+import { readControllers } from './vnas';
 
 /** Faster than this on the ground means the flight is moving: it's past clearance. */
 export const TAXI_SPEED = 50;
@@ -51,105 +54,6 @@ export const TAXI_SPEED = 50;
  * departure (the user, 2026-12-28): it has landed somewhere and is still connected.
  */
 const AT_AIRPORT = 5;
-
-/** What the page shows about any flight, whichever list it's in. */
-type ListedFlight = {
-	callsign: string;
-	departure: string;
-	arrival: string;
-	aircraftType: string;
-	/** Feet. */
-	altitude: number;
-	filedRoute: string;
-	/** `prefile` hasn't connected yet; `ground` is connected and not yet moving. */
-	status: 'prefile' | 'ground';
-	navBasis: NavBasis;
-	/** Other routes the controller could give, best first, for the row's "More routes". */
-	others: OtherRoute[];
-	/** No route fits, so ERAM's departure routes were looked at, with some for this airport. */
-	adrTried: boolean;
-	/** The controller's choice the row shows, and who made it. Absent while none applies. */
-	choice?: MadeChoice;
-	/**
-	 * When the choice kept for the flight was made, one that doesn't apply included: null once it's
-	 * taken back or when there never was one, absent when the flight has no row, or none could be
-	 * read. It changes only when a controller acts, which the page's chime goes by (ict 0015).
-	 */
-	choiceAt?: string | null;
-};
-
-type Issue = Extract<Settlement, { kind: 'issue' }>;
-
-/** One flight that needs the controller. */
-export type WatchedFlight = ListedFlight & {
-	settlement: Omit<Issue, 'alternatives'> & {
-		alternatives?: (SettledRoute & Pick<OtherRoute, 'needsCoordination'>)[];
-	};
-	/** It's here because a controller put it back. */
-	returned?: true;
-	/**
-	 * By the rules alone its filed route is fine: it's here because a controller gave it another.
-	 * Keeping the filed route then only takes that choice back, with nothing to coordinate.
-	 */
-	validAsFiled?: true;
-	/**
-	 * By the rules alone it filed a CDR still to be coordinated, and a controller gave it a route
-	 * instead: marking the CDR coordinated is still open to them, and replaces that route.
-	 */
-	cdrToCoordinate?: true;
-};
-
-/** One flight that needs nothing done, and why. */
-export type ValidFlight = ListedFlight & {
-	settlement: Extract<FinalSettlement, { kind: 'valid' }>;
-	/** Reason `no-route`, though ADRs matched: the plan rules out every one. Absent otherwise. */
-	adrsRuledOut?: true;
-};
-
-type Lists = { flights: WatchedFlight[]; valid: ValidFlight[] };
-
-/** A flight as the rules alone settle it, before any controller's choice. */
-export type RuledFlight =
-	| WatchedFlight
-	| (Omit<ValidFlight, 'settlement'> & { settlement: Extract<Settlement, { kind: 'valid' }> });
-type RuledLists = { flights: WatchedFlight[]; valid: Exclude<RuledFlight, WatchedFlight>[] };
-
-/** What the plan says of RNAV 1, by phase: a pilot can decline one and not the other. */
-/** What the plan shows of each criteria; point-to-point is only ever shown or ruled out. */
-export type NavBasis = { departure: NavState; arrival: NavState; pointToPoint: NavState };
-
-/** Where the member is on: which universe, and whether they're instructing there. */
-type Seat = { universe: Universe; instructor: boolean };
-
-export type Watch = {
-	/**
-	 * Whose airports. `session`: a cab's or TRACON's own. `all`: a center's, all of Indy Center.
-	 * `pick`: a position that's no cab, TRACON or center (traffic management), so the page lets
-	 * them choose. `offline`: the member isn't on a position, so there's nothing to show.
-	 * `unused`: a ramp, or a position outside Indy Center, which has no use for the tool.
-	 *
-	 * `staffed` are the airports among them staffed at a level below. Both lists have their flights
-	 * too: the page leaves them out unless the member asks to see them, or is an instructor.
-	 */
-	scope:
-		| (Seat & {
-				kind: 'session';
-				level: 'cab' | 'tracon';
-				callsigns: string[];
-				airports: string[];
-				staffed: string[];
-		  })
-		| (Seat & { kind: 'all'; staffed: string[] })
-		| (Seat & { kind: 'pick'; airports: string[] })
-		| { kind: 'unused'; reason: 'ramp' | 'outside'; callsign: string }
-		| { kind: 'offline' };
-	/** Both lists have the controllers' choices made already, the same for everyone (ict 0015). */
-	flights: WatchedFlight[];
-	/** Every other flight considered: each is in exactly one of the two lists (ict 0014). */
-	valid: ValidFlight[];
-	/** When the CDR list was last uploaded; null before that, or when it can't be read. */
-	cdrFile: RouteData['cdrFile'];
-};
 
 /** For a member with no airports to watch. */
 const NOTHING = { flights: [], valid: [], cdrFile: { uploadedAt: null } };

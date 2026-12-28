@@ -2,11 +2,11 @@ import { sql, type InferInsertModel, type InferSelectModel } from 'drizzle-orm';
 import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import type { Candidate } from '$lib/routing/candidate';
 import type { Level } from '$lib/routing/coverage';
+import type { ChoiceKind, Universe } from '$lib/routing/listed';
 import type { NavState } from '$lib/routing/pbn';
 import type { Settlement } from '$lib/routing/settle';
 
-/** The live network and VATSIM's two sweatboxes. Nothing crosses from one to another. */
-export type Universe = 'live' | 'sweatbox1' | 'sweatbox2';
+export type { ChoiceKind, Universe };
 
 /** `feed`: VATSIM's. `typed`: filed by an instructor. `scenario`: from a sweatbox scenario. */
 export type FlightOrigin = 'feed' | 'typed' | 'scenario';
@@ -15,9 +15,6 @@ export type FlightOrigin = 'feed' | 'typed' | 'scenario';
 export type SettlementReason =
 	| Extract<Settlement, { kind: 'valid' }>['reason']
 	| Extract<Settlement, { kind: 'issue' }>['issue'];
-
-/** What a controller decided about a flight. `assigned`: gave it another route that applies. */
-export type ChoiceKind = 'kept-filed' | 'coordinated' | 'returned' | 'assigned';
 
 /** The level that covered the airport; `unknown` when vNAS couldn't say. */
 export type DepartureCoverage = Level | 'none' | 'unknown';
