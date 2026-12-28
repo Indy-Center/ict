@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button, confirmAction, toast } from '@indy-center/centerline-svelte';
+	import { tick } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { invalidate } from '$app/navigation';
 	import { page } from '$app/state';
@@ -30,7 +31,8 @@
 	const callsign = $derived(flights[0]?.callsign);
 
 	function question() {
-		if (!all) {
+		// One flight is named, whichever button it is: "Delete the 1 flight" read oddly.
+		if (!all || flights.length === 1) {
 			return {
 				title: `Delete ${callsign}?`,
 				message: `It will be removed for everyone on ${sweatbox}.`,
@@ -38,10 +40,7 @@
 			};
 		}
 		return {
-			title:
-				flights.length === 1
-					? 'Delete the 1 flight on your list?'
-					: `Delete all ${flights.length} flights on your list?`,
+			title: `Delete all ${flights.length} flights on your list?`,
 			message: `Each will be removed for everyone on ${sweatbox}.`,
 			confirmLabel: 'Delete all'
 		};
@@ -53,11 +52,18 @@
 	method="POST"
 	action="?/delete{page.url.search.replace('?', '&')}"
 	class={all ? '' : 'shrink-0'}
-	use:enhance={async ({ cancel }) => {
+	use:enhance={async ({ cancel, formElement }) => {
 		// Read before asking: a refresh meanwhile can change the list under the question.
-		const done = all ? 'Flights deleted.' : `${callsign} deleted.`;
+		const done = all && flights.length > 1 ? 'Flights deleted.' : `${callsign} deleted.`;
 		if (!(await confirmAction({ ...question(), danger: true }))) return cancel();
 		working = true;
+		// Where focus goes once the button is gone with its flight, so it isn't dropped to the page:
+		// the row after, else the one before, else "New flight".
+		const row = formElement.closest('li');
+		const near = () =>
+			(row?.nextElementSibling ?? row?.previousElementSibling)?.querySelector('summary') ??
+			document.querySelector<HTMLElement>('[data-sweatbox-new]');
+		const next = near();
 		return async ({ result }) => {
 			working = false;
 			if (result.type === 'success') toast('success', done);
@@ -67,6 +73,11 @@
 			}
 			// After a refusal too: the list may be out of date.
 			await invalidate('app:watch');
+			await tick();
+			if (!formElement.isConnected && document.activeElement === document.body) {
+				const to = next?.isConnected ? next : near();
+				(to instanceof HTMLElement ? to : null)?.focus();
+			}
 		};
 	}}
 >

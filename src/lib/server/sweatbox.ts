@@ -46,7 +46,6 @@ export type TypedFlight = Pick<FlightRow, 'callsign' | 'departure' | 'arrival' |
 	aircraftType: string;
 	navigation: Navigation;
 	route: string;
-	remarks: string;
 };
 
 /** The equipment, FAA suffix and PBN/ codes `judge` reads as each navigation. */
@@ -70,10 +69,9 @@ export async function fileFlight(
 	cid: string,
 	now: Date
 ): Promise<boolean> {
-	const { callsign, departure, arrival, altitude, aircraftType, route, remarks } = typed;
+	const { callsign, departure, arrival, altitude, aircraftType, route } = typed;
+	// The plan's remarks are the filled PBN/ alone: the form has no Remarks (the user, 2026-12-28).
 	const { equipment, suffix, pbn } = FILED_AS[typed.navigation];
-	// Only a plan's first PBN/ is read, so the instructor's own takes the place of the filled one.
-	const filled = /(^|\s)PBN\/\S/i.test(remarks) ? '' : pbn;
 	const saved = await database(d1)
 		.insert(flights)
 		.values({
@@ -89,7 +87,7 @@ export async function fileFlight(
 			aircraftFaa: `${aircraftType}/${suffix}`,
 			aircraftShort: aircraftType,
 			altitude,
-			remarks: [filled, remarks].filter(Boolean).join(' '),
+			remarks: pbn,
 			firstSeenAt: now,
 			lastSeenAt: now
 		})

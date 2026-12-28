@@ -19,7 +19,8 @@ vi.mock('$app/forms', () => ({
 			event.preventDefault();
 			const formData = new FormData(form);
 			let cancelled = false;
-			const answered = await submit({ formData, cancel: () => (cancelled = true) });
+			const cancel = () => (cancelled = true);
+			const answered = await submit({ formData, formElement: form, cancel });
 			if (cancelled) return;
 			const init = { method: 'POST', body: formData };
 			const result = await fetch(form.getAttribute('action')!, init)
@@ -105,7 +106,7 @@ describe('route page', () => {
 		// On a line of its own under the callsign and chips, whatever the width.
 		expect(screen.getByText('Amend route to SMPAA SMPAB')).toHaveClass('w-full');
 		// The route is a link to the whole of it in SkyVector.
-		expect(screen.getByRole('link', { name: 'SMPAA SMPAB' })).toHaveAttribute(
+		expect(screen.getByRole('link', { name: 'SMPAA SMPAB (opens in a new tab)' })).toHaveAttribute(
 			'href',
 			'https://skyvector.com/?fpl=KIND%20SMPAA%20SMPAB%20KORD'
 		);
@@ -1346,7 +1347,7 @@ describe('route page', () => {
 			expect(screen.queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument();
 		});
 
-		it('files what was typed, then closes the form, empties it and reloads', async () => {
+		it('files what was typed, closes the form, and keeps all but the callsign and route', async () => {
 			show({ scope: teaching, flights: [] });
 			await opened();
 			expect(field('Navigation')).toHaveValue('');
@@ -1364,20 +1365,34 @@ describe('route page', () => {
 				Arrival: ['arrival', 'KORD'],
 				Altitude: ['altitude', 'FL240'],
 				Navigation: ['navigation', 'Conventional'],
-				Route: ['route', 'SMPXX'],
-				Remarks: ['remarks', 'SMP']
+				Route: ['route', 'SMPXX']
 			};
+			expect(form().queryByLabelText(/^Remarks/)).not.toBeInTheDocument();
+			await waitFor(() => expect(field('Callsign')).toHaveFocus());
 			for (const [label, [, value]] of Object.entries(typed)) {
 				if (label === 'Navigation') await fireEvent.change(field(label), { target: { value } });
 				else await fireEvent.input(field(label), { target: { value } });
-				expect(field(label).hasAttribute('required')).toBe(label !== 'Remarks');
+				expect(field(label)).toBeRequired();
 			}
 			await fireEvent.click(button('File flight'));
 			await reloaded();
 			expect(sent).toEqual([{ address: to('file'), fields: Object.values(typed) }]);
 			await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 			await opened();
-			for (const label of Object.keys(typed)) expect(field(label)).toHaveValue('');
+			// The next flight is most often like the last: only what names it is emptied.
+			for (const [label, [, value]] of Object.entries(typed)) {
+				expect(field(label)).toHaveValue(['Callsign', 'Route'].includes(label) ? '' : value);
+			}
+			await waitFor(() => expect(field('Callsign')).toHaveFocus());
+		});
+
+		it('names the flight when Delete all has only one to delete', async () => {
+			show({ scope: teaching, flights: [flagged] });
+			await fireEvent.click(button('Delete all'));
+			const asked = await screen.findByRole('alertdialog');
+			expect(asked).toHaveAccessibleName('Delete TST9?');
+			await fireEvent.click(within(asked).getByRole('button', { name: 'Cancel' }));
+			await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
 		});
 
 		it('says each refusal on its field, goes to the first, and keeps what was typed', async () => {

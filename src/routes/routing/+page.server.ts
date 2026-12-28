@@ -189,6 +189,9 @@ const offeredOn = ({ settlement, others }: Watch['flights'][number] | Watch['val
 	...others
 ];
 
+/** The most characters the form takes in a field: `SweatboxFlights.svelte` stops typing there. */
+const LONGEST = { callsign: 10, departure: 4, arrival: 4, altitude: 7, route: 1000 } as const;
+
 /** The form's fields that must be filled, as a refusal names them. */
 const REQUIRED = {
 	callsign: 'callsign',
@@ -299,6 +302,11 @@ export const actions: Actions = {
 			if (!field(name)) errors[name] = `Enter the ${words}.`;
 		}
 		if (!navigation) errors.navigation = `Enter the ${REQUIRED.navigation}.`;
+		for (const [name, most] of Object.entries(LONGEST)) {
+			if (field(name).length > most) {
+				errors[name] = `Keep the ${REQUIRED[name as keyof typeof LONGEST]} to ${most} characters.`;
+			}
+		}
 		if (field('altitude') && parseAltitude(field('altitude')) === null) {
 			errors.altitude = 'Enter an altitude in feet or as a flight level.';
 		}
@@ -327,8 +335,7 @@ export const actions: Actions = {
 			arrival: icao(field('arrival')),
 			altitude: field('altitude'),
 			navigation,
-			route: spaced(field('route')),
-			remarks: spaced(field('remarks'))
+			route: spaced(field('route'))
 		};
 		if (feed.has(callsign) || !(await fileFlight(DB, universe, typed, cid, now))) {
 			const message = `${callsign} is already filed on ${SWEATBOXES[universe]}.`;

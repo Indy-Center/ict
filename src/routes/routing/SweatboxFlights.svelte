@@ -41,8 +41,7 @@
 		arrival: '',
 		altitude: '',
 		navigation: '',
-		route: '',
-		remarks: ''
+		route: ''
 	};
 	let filing = $state(false);
 	/** The flight being typed, kept when the form is closed without filing it. */
@@ -50,12 +49,20 @@
 	/** The last filing's refusals, by field. */
 	let errors = $state<Record<string, string>>({});
 	let working = $state(false);
+
+	// Callsign first, each time the form opens: after a filing it is the one field emptied.
+	$effect(() => {
+		if (!filing) return;
+		void tick().then(() =>
+			document.querySelector<HTMLElement>('#sweatbox-file [name="callsign"]')?.focus()
+		);
+	});
 </script>
 
 <Panel title="Sweatbox flights" level={2}>
 	{#snippet icon()}<Icon path={mdiAirplanePlus} />{/snippet}
 	<div class="space-y-3">
-		<Button class="w-full" onclick={() => (filing = true)}>New flight</Button>
+		<Button class="w-full" data-sweatbox-new onclick={() => (filing = true)}>New flight</Button>
 		{#if flights.length > 0}
 			<SweatboxDelete {sweatbox} {flights} all />
 		{/if}
@@ -86,7 +93,8 @@
 				}
 				if (result.type === 'success') {
 					errors = {};
-					typed = { ...BLANK };
+					// The next flight is most often like this one: only what names it is cleared.
+					typed = { ...typed, callsign: '', route: '' };
 					filing = false;
 					toast('success', `${callsign} filed on ${sweatbox}.`);
 				} else {
@@ -105,6 +113,7 @@
 					{...control}
 					name="callsign"
 					bind:value={typed.callsign}
+					maxlength={10}
 					autocomplete="off"
 					autocapitalize="characters"
 				/>
@@ -133,6 +142,7 @@
 					{...control}
 					name="departure"
 					bind:value={typed.departure}
+					maxlength={4}
 					autocomplete="off"
 					autocapitalize="characters"
 				/>
@@ -144,6 +154,7 @@
 					{...control}
 					name="arrival"
 					bind:value={typed.arrival}
+					maxlength={4}
 					autocomplete="off"
 					autocapitalize="characters"
 				/>
@@ -160,6 +171,7 @@
 					{...control}
 					name="altitude"
 					bind:value={typed.altitude}
+					maxlength={7}
 					autocomplete="off"
 					autocapitalize="characters"
 				/>
@@ -186,22 +198,8 @@
 					{...control}
 					name="route"
 					bind:value={typed.route}
+					maxlength={1000}
 					rows={3}
-					autocapitalize="characters"
-				/>
-			{/snippet}
-		</Field>
-		<Field
-			label="Remarks"
-			hint="A PBN/ here replaces the one Navigation fills in."
-			class="sm:col-span-2"
-		>
-			{#snippet children(control)}
-				<Textarea
-					{...control}
-					name="remarks"
-					bind:value={typed.remarks}
-					rows={2}
 					autocapitalize="characters"
 				/>
 			{/snippet}

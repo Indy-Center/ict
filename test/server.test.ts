@@ -3253,8 +3253,7 @@ describe("controllers' choices, shared", () => {
 				arrival: 'KORD',
 				altitude: '24000',
 				navigation: 'RNAV 1',
-				route: FILED,
-				remarks: ''
+				route: FILED
 			};
 			const NOT_INSTRUCTOR = {
 				status: 403,
@@ -3269,7 +3268,7 @@ describe("controllers' choices, shared", () => {
 					request: { formData: async () => form }
 				} as never);
 			/** Files what the form holds, but for these fields. */
-			const fileAs = (who: Member, changes: Partial<typeof FORM> = {}) => {
+			const fileAs = (who: Member, changes: Partial<typeof FORM> & Record<string, string> = {}) => {
 				const form = new FormData();
 				for (const [key, value] of Object.entries({ ...FORM, ...changes })) form.set(key, value);
 				return send('file', who, form);
@@ -3347,29 +3346,28 @@ describe("controllers' choices, shared", () => {
 			])('files %s, which the row reads back', async (navigation, states, words, assumed) => {
 				const { navigationAssumed, navigationName } = await import('../src/lib/routing/wording');
 				const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
-				await fileAs(teacher, { navigation, remarks: 'STUDENT TRAINING' });
+				// Remarks sent by anything but the form, which has none, are dropped.
+				await fileAs(teacher, { navigation, remarks: 'PBN/D1 STUDENT TRAINING' });
 				const { flights, valid } = await sees(teacher);
 				const [{ navBasis }] = [...flights, ...valid];
 				const [departure, arrival, pointToPoint] = states;
 				expect(navBasis).toEqual({ departure, arrival, pointToPoint });
 				expect(navigationName(navBasis)).toBe(words);
 				expect(navigationAssumed(navBasis)).toBe(assumed);
-				expect((await rows())[0].remarks).toMatch(/STUDENT TRAINING$/);
+				expect((await rows())[0].remarks).not.toMatch(/STUDENT/);
 			});
 
 			it.each([
-				['Point-to-point', 'PBN/D1', ['shown', 'shown', 'shown']],
-				['RNAV 1 (assumed)', 'pbn/a1d1 /V/', ['shown', 'shown', 'shown']],
-				['RNAV 1', 'DOF/261227 PBN/A1C1', ['ruled-out', 'ruled-out', 'shown']],
-				['RNAV 1', 'NAV/RNVD0', ['ruled-out', 'shown', 'shown']]
-			])('lets remarks over %s say %s', async (navigation, remarks, states) => {
+				['callsign', 'SMP12345678', 'Keep the callsign to 10 characters.'],
+				['arrival', 'KORDX', 'Keep the arrival to 4 characters.'],
+				['route', 'SMPAA '.repeat(200), 'Keep the route to 1000 characters.']
+			])('refuses a %s that is too long', async (name, value, message) => {
 				const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
-				await fileAs(teacher, { navigation, remarks });
-				const { flights, valid } = await sees(teacher);
-				const [departure, arrival, pointToPoint] = states;
-				expect([...flights, ...valid]).toMatchObject([
-					{ navBasis: { departure, arrival, pointToPoint } }
-				]);
+				expect(await fileAs(teacher, { [name]: value })).toMatchObject({
+					status: 400,
+					data: { errors: { [name]: message } }
+				});
+				expect(await rows()).toEqual([]);
 			});
 
 			it.each([
