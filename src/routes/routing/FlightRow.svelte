@@ -32,7 +32,6 @@
 		alternatives = [],
 		tags = [],
 		line,
-		copyable = false,
 		copyClosed = false,
 		before,
 		end,
@@ -63,8 +62,6 @@
 		tags?: string[];
 		/** What the closed row says after its chips. */
 		line?: string;
-		/** Show the route the flight is on, to copy: a silent ADR's, which the plan doesn't have. */
-		copyable?: boolean;
 		/** Whether the route to give can be copied beside the closed row. */
 		copyClosed?: boolean;
 		/** Above the rows: why. */
@@ -96,8 +93,8 @@
 	let mapOpen = $state(false);
 	/** A route for the map, named as a chip names it. */
 	const mapped = (route: SettledRoute) => ({ label: routeName(route), text: route.text });
-	/** What the map draws after the filed route: the route to give or a silent ADR's. */
-	const secondRoute = $derived(amend ?? (copyable ? named : null));
+	/** What the map draws after the filed route: the route to give. */
+	const secondRoute = $derived(amend);
 
 	/** The filed route without DCT and speed and level groups, as it's shown and linked. */
 	const filedShown = $derived(shownRoute(flight.filedRoute));
@@ -127,6 +124,10 @@
 			<div class="min-w-0 flex-1 basis-48 space-y-1">
 				<div class="flex flex-wrap items-center gap-2">
 					<Chip>{name}</Chip>
+					<!-- A badge beside the name, not a line under the route (the user, 2026-12-27). -->
+					{#if route.needsCoordination}
+						<Badge variant="yellow" size="sm" pill>Needs coordination</Badge>
+					{/if}
 					{#if route.assumed}
 						<Badge variant="gray" size="sm" pill>RNAV 1 assumed</Badge>
 					{/if}
@@ -196,16 +197,6 @@
 						<dd class="flex items-center gap-2">
 							<p class="min-w-0 flex-1 font-mono font-semibold break-words">{given}</p>
 							<CopyButton text={given} label="{flight.callsign}'s remarks" />
-						</dd>
-					</div>
-				{:else if copyable && named}
-					<div>
-						<dt>ADR route</dt>
-						<dd class="flex items-center gap-2">
-							<p class="min-w-0 flex-1 font-mono font-semibold break-words">
-								{@render onSkyVector(named.text)}
-							</p>
-							<CopyButton text={named.text} label="{flight.callsign}'s route" />
 						</dd>
 					</div>
 				{/if}

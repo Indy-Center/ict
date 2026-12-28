@@ -22,9 +22,6 @@ export type OtherRoute = SettledRoute & {
 	needsCoordination: boolean;
 };
 
-/** The note on a route whose `needsCoordination` is true. */
-export const COORDINATE = 'Coordinate with traffic management.';
-
 type Known = {
 	adars: Adar[];
 	cdrs: Cdr[];
@@ -72,8 +69,8 @@ export function otherRoutes(
 		} else if (altitudes && flight.altitude < altitudes.lower) {
 			notes.push(`Update the requested altitude: ${formatAltitude(altitudes.lower)} or above.`);
 		}
+		// The row says it with a badge beside the route's name, so it isn't a note.
 		const needsCoordination = coordinate(candidate);
-		if (needsCoordination) notes.push(COORDINATE);
 		others.push({
 			id: candidate.id,
 			source: candidate.source,

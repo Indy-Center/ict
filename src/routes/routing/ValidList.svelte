@@ -27,16 +27,16 @@
 	 * What the row says beside the route's chip. The chip names the route the flight is on; these
 	 * are the words that aren't a route. The only place a reason becomes words.
 	 */
-	function tags({ settlement: { reason, filed } }: ValidFlight): string[] {
+	function tags({ settlement: { reason } }: ValidFlight): string[] {
 		switch (reason) {
 			case 'as-filed':
 			// Nothing applies, or the plan rules out every ADR that matched: a row with no chip says
 			// so (the user, 2026-12-27).
 			case 'no-route':
 				return [];
-			// Taken when filed and never given: a CDR, or a silent ADR (ict 0020).
+			// Taken when filed and never given: a CDR, which its chip names.
 			case 'accepted':
-				return filed?.source === 'adr' ? ['Silent'] : [];
+				return [];
 			case 'kept-filed':
 				return ['Kept as filed'];
 			case 'cdr-coordinated':
@@ -63,25 +63,21 @@
 			{#each flights as flight (flight.callsign)}
 				{@const { reason, filed } = flight.settlement}
 				{@const undo = UNDO[reason]}
+				<!--
+					A silent ADR, which ERAM applies for its own track, leaves the controller nothing to
+					do, so the row says nothing of it (the user, 2026-12-27): no chip, as a flight nothing
+					applies to has none.
+				-->
 				{@const silent = reason === 'accepted' && filed?.source === 'adr'}
 				<FlightRow
 					{flight}
-					named={filed}
+					named={silent ? null : filed}
 					tags={tags(flight)}
-					copyable={silent}
 					bind:open={
 						() => openRows[flight.callsign] ?? openAll, (open) => (openRows[flight.callsign] = open)
 					}
 				>
 					{#snippet end()}{@render rowEnd?.(flight)}{/snippet}
-					{#snippet before()}
-						{#if silent}
-							<p class="text-sm">
-								ERAM applies this route for its own track. There is no clearance change; amending
-								the plan is optional.
-							</p>
-						{/if}
-					{/snippet}
 					{#if undo}
 						<Choice {flight} action="undo" label={undo} />
 					{:else if canReturn(flight.settlement)}

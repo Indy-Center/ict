@@ -195,7 +195,7 @@ describe('route page', () => {
 				source: 'adar',
 				label: null,
 				text: 'SMPLA SMPLB',
-				notes: ['Coordinate with traffic management.'],
+				notes: [],
 				needsCoordination: true
 			},
 			{
@@ -203,15 +203,16 @@ describe('route page', () => {
 				source: 'cdr',
 				label: 'SMPINDO2',
 				text: 'SMPFC SMPFD',
-				notes: ['Coordinate with traffic management.'],
+				notes: [],
 				needsCoordination: true
 			}
 		];
 		show({ scope: { kind: 'all', staffed: [] }, flights: [{ ...flagged, others }] });
 		const more = screen.getByText('More routes (2)').closest('details')!;
 		expect(within(more).getByText('ADAR LOW')).toBeInTheDocument();
-		// On every route that needs it, not only a CDR.
-		expect(within(more).getAllByText('Coordinate with traffic management.')).toHaveLength(2);
+		// A badge beside the name of every route that needs it, not only a CDR, and no line for it.
+		expect(within(more).getAllByText('Needs coordination')).toHaveLength(2);
+		expect(within(more).queryByText(/Coordinate with traffic management/)).not.toBeInTheDocument();
 		const copied = vi.fn().mockResolvedValue(undefined);
 		Object.assign(navigator, { clipboard: { writeText: copied } });
 		await fireEvent.click(within(more).getByRole('button', { name: 'Copy CDR SMPINDO2 for TST9' }));
@@ -630,22 +631,17 @@ describe('route page', () => {
 				expect(within(row).getByText('ADR SMPADR6 · line DL902')).toBeInTheDocument();
 			});
 
-			it('names a silent ADR, and opens to its route with no amendment asked for', async () => {
+			it('says nothing of a silent ADR: a valid row with no chip, badge, note or route of its own', () => {
 				show({ scope: all, flights: [], valid: [silent] });
-				expect(within(row('TST5')).getByText('ADR SMPADR9')).toBeInTheDocument();
-				expect(within(row('TST5')).getByText('Silent')).toBeInTheDocument();
-				const details = row('TST5').querySelector('details')!;
-				const note = within(details).getByText(
-					'ERAM applies this route for its own track. There is no clearance change; amending the plan is optional.'
-				);
-				const route = within(details).getByText('SMPKA SMPKB SMPYY');
-				expect(note.compareDocumentPosition(route) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-				const copied = vi.fn().mockResolvedValue(undefined);
-				Object.assign(navigator, { clipboard: { writeText: copied } });
-				// The only button: no CRC steps, and no way back, which is a CDR's.
-				await fireEvent.click(within(details).getByRole('button'));
-				expect(copied).toHaveBeenCalledExactlyOnceWith('SMPKA SMPKB SMPYY');
-				expect(within(details).queryByText(/Messages window|^\.fp|^\.am/)).not.toBeInTheDocument();
+				const line = row('TST5');
+				expect(within(line).queryByText(/SMPADR9/)).not.toBeInTheDocument();
+				expect(within(line).queryByText('Silent')).not.toBeInTheDocument();
+				expect(within(line).queryByText(/ERAM applies/)).not.toBeInTheDocument();
+				expect(within(line).queryByText('ADR route')).not.toBeInTheDocument();
+				// The ADR's own route, which the plan doesn't have, is nowhere; the filed one is.
+				expect(within(line).queryByText('SMPKA SMPKB SMPYY')).not.toBeInTheDocument();
+				expect(within(line).getByText('SMPXX SMPKB SMPYY')).toBeInTheDocument();
+				expect(within(line).queryByRole('button', { name: /Copy/ })).toBeNull();
 			});
 
 			it("has no silent ADR's words on a CDR row", () => {
@@ -828,7 +824,7 @@ describe('route page', () => {
 			source: 'adar',
 			label: null,
 			text: 'SMPLA SMPLB',
-			notes: needsCoordination ? ['Coordinate with traffic management.'] : [],
+			notes: [],
 			needsCoordination
 		});
 

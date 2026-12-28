@@ -102,7 +102,6 @@ function others(
 		needsCoordination(settlement, candidate, candidates)
 	);
 }
-const COORDINATE = 'Coordinate with traffic management.';
 
 describe('the other routes for a flight', () => {
 	it('lists every route and CDR for the airports and every ADR that fits, best first', () => {
@@ -133,7 +132,8 @@ describe('the other routes for a flight', () => {
 				source: 'adr',
 				label: 'ADR1',
 				text: 'SMPD1 SMPYY',
-				notes: [COORDINATE],
+				// Never a note: the row has a badge for it.
+				notes: [],
 				needsCoordination: true
 			}
 		]);
@@ -151,15 +151,12 @@ describe('the other routes for a flight', () => {
 	it('keeps a route for another altitude, saying which to request', () => {
 		const routes = [route('LOW', '..SMPAA.', { lowerAltitude: 0, upperAltitude: 23000 })];
 		expect(others(flight(), { adars: routes })[0].notes).toEqual([
-			'Update the requested altitude: FL230 or below.',
-			// Not the route given: none is, at this altitude.
-			COORDINATE
+			'Update the requested altitude: FL230 or below.'
 		]);
 		expect(others(flight({ altitude: 23000 }), { adars: routes })[0].notes).toEqual([]);
 		const high = [route('HIGH', '..SMPAA.', { lowerAltitude: 36000 })];
 		expect(others(flight(), { adars: high })[0].notes).toEqual([
-			'Update the requested altitude: FL360 or above.',
-			COORDINATE
+			'Update the requested altitude: FL360 or above.'
 		]);
 	});
 
@@ -168,12 +165,9 @@ describe('the other routes for a flight', () => {
 		const given = route('A1', '..SMPAA.');
 		const adrs = [adr('ADR1'), adr('ADR2', { order: 2, routeString: '.SMPD2.SMPYY..' })];
 
-		/** Each route's flag, by id, once its note is seen to say the same. */
+		/** Each route's flag, by id. */
 		function flags(known: Parameters<typeof others>[1]) {
 			const found = others(flight(), known);
-			for (const { notes, needsCoordination } of found) {
-				expect(notes.includes(COORDINATE)).toBe(needsCoordination);
-			}
 			return Object.fromEntries(found.map((o) => [o.id, o.needsCoordination]));
 		}
 
@@ -245,7 +239,7 @@ describe('the other routes for a flight', () => {
 		it('offers an RNAV aircraft the conventional routes too', () => {
 			expect(others(flight(), { adars: routes }).map(({ id, notes }) => [id, notes])).toEqual([
 				['RNAV', []],
-				['CONV', [COORDINATE]]
+				['CONV', []]
 			]);
 		});
 

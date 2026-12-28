@@ -376,7 +376,7 @@ describe('watch', () => {
 						source: 'adar',
 						text: 'SMPAA SMPAC SMPAD SMPAC2',
 						label: null,
-						notes: ['Coordinate with traffic management.'],
+						notes: [],
 						needsCoordination: true
 					},
 					{
@@ -384,7 +384,7 @@ describe('watch', () => {
 						source: 'cdr',
 						text: 'SMPFC SMPFD',
 						label: 'SMPINDO2',
-						notes: ['Coordinate with traffic management.'],
+						notes: [],
 						needsCoordination: true
 					}
 				],

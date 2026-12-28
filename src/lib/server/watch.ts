@@ -13,7 +13,7 @@ import { adrCandidates } from '$lib/routing/adr';
 import { routeCandidates } from '$lib/routing/candidate';
 import { cdrCandidates } from '$lib/routing/cdr';
 import { toFlight } from '$lib/routing/flight';
-import { COORDINATE, otherRoutes, type OtherRoute } from '$lib/routing/others';
+import { otherRoutes, type OtherRoute } from '$lib/routing/others';
 import { namesToLookUp, type NavIndex } from '$lib/routing/path';
 import { judge, type NavCriteria, type NavFlightPlan, type NavState } from '$lib/routing/pbn';
 import { routeTokens } from '$lib/routing/route-text';
@@ -443,7 +443,7 @@ export function settleDepartures(
 		if (choice?.kind === 'assigned') {
 			// The coordination is confirmed by now; an altitude to request is still to do.
 			const steps = all.find(({ text }) => text === issue.route?.text)?.notes ?? [];
-			const notes = [issue.note, ...steps.filter((step) => step !== COORDINATE)];
+			const notes = [issue.note, ...steps];
 			issue.note = notes.filter(Boolean).join(' ') || null;
 		}
 		flights.push({
