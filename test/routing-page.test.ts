@@ -787,15 +787,16 @@ describe('route page', () => {
 			expect(inRow().queryByRole('radio')).not.toBeInTheDocument();
 		});
 
-		it('gives the route a controller assigned everywhere on the row, and offers to undo it', async () => {
+		it('gives the route a controller assigned everywhere on the row, with no undo', async () => {
 			const at = '2026-12-27T14:02:00.000Z';
 			const choice = { kind: 'assigned', position: 'IND_GND', at };
 			const note = 'Update the requested altitude: FL230 or below.';
 			show(watching({ ...settledAs({ route: second, note }), choice }));
 			await expectGiven(second);
 			expect(inRow().getByText(note)).toBeInTheDocument();
-			expect(inRow().getByRole('button', { name: 'Undo assignment' })).toBeInTheDocument();
-			expect(inRow().queryByRole('button', { name: /^Keep/ })).not.toBeInTheDocument();
+			// A choice is changed by making another: the filed route can still be kept.
+			expect(inRow().queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
+			expect(inRow().getByRole('button', { name: /^Keep/ })).toBeInTheDocument();
 		});
 	});
 
@@ -956,27 +957,10 @@ describe('route page', () => {
 				'undo'
 			],
 			[
-				'a kept route given up',
-				{ flights: [], valid: [fine('kept-filed', 'kept-filed')] },
-				() => box('Undo kept as filed'),
-				'undo'
-			],
-			[
-				'a coordination taken back',
-				{ flights: [], valid: [fine('cdr-coordinated', 'coordinated', filed)] },
-				() => box('Undo coordinated'),
-				'undo'
-			],
-			[
-				'an assignment undone',
-				{ flights: [{ ...flagged, ...by('assigned') }] },
-				() => button('Undo assignment')!,
-				'undo'
-			],
-			[
-				'an assignment undone once filed',
-				{ flights: [], valid: [fine('assigned', 'assigned')] },
-				() => button('Undo assignment')!,
+				// Fine as filed by the rules, so only the route a controller gave is taken back.
+				'the filed route kept on a flight given another, though its own was fine',
+				{ flights: [{ ...flagged, ...by('assigned'), validAsFiled: true }] },
+				() => button("Keep the pilot's filed route")!,
 				'undo'
 			]
 		])('saves %s without a question', async (_, lists, control, action) => {
@@ -1014,16 +998,17 @@ describe('route page', () => {
 		});
 
 		it.each([
-			['kept-filed', 'Kept as filed', 'Kept as filed by IND_GND, 1402Z', 'Undo kept as filed'],
-			['cdr-coordinated', 'Coordinated', 'Coordinated by IND_GND, 1402Z', 'Undo coordinated'],
-			['assigned', 'Assigned', 'Assigned by IND_GND, 1402Z', 'Undo assignment']
-		])('badges a flight valid as %s, and says whose choice it was', (reason, badge, who, undo) => {
+			['kept-filed', 'Kept as filed', 'Kept as filed by IND_GND, 1402Z'],
+			['cdr-coordinated', 'Coordinated', 'Coordinated by IND_GND, 1402Z'],
+			['assigned', 'Assigned', 'Assigned by IND_GND, 1402Z']
+		])('badges a flight valid as %s, and says whose choice it was', (reason, badge, who) => {
 			const kind = reason === 'cdr-coordinated' ? 'coordinated' : reason;
 			show({ scope: all, flights: [], valid: [fine(reason, kind, filed)] });
 			const row = within(validPanel()).getByText('TST9').closest('details')!;
 			expect(within(row.querySelector('summary')!).getByText(badge)).toBeInTheDocument();
 			expect(within(row).getByText('Choice').nextElementSibling).toHaveTextContent(who);
-			expect(within(row).getByRole('button', { name: undo })).toBeInTheDocument();
+			// No Undo (the user, 2026-12-28): another route is assigned from "More routes".
+			expect(within(row).queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
 		});
 
 		it('says whose choice put a flight in Needs attention, position or not', () => {

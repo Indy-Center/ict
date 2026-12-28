@@ -45,13 +45,6 @@
 				return ['Assigned'];
 		}
 	}
-
-	/** The button that takes back the choice that put the flight here, named as its badge is. */
-	const UNDO: Partial<Record<ValidFlight['settlement']['reason'], string>> = {
-		'kept-filed': 'Undo kept as filed',
-		'cdr-coordinated': 'Undo coordinated',
-		assigned: 'Undo assignment'
-	};
 </script>
 
 <Panel title="Valid ({flights.length})" level={2} flush>
@@ -62,7 +55,6 @@
 		<ul class="divide-border divide-y">
 			{#each flights as flight (flight.callsign)}
 				{@const { reason, filed } = flight.settlement}
-				{@const undo = UNDO[reason]}
 				<!--
 					A silent ADR, which ERAM applies for its own track, leaves the controller nothing to
 					do, so the row says nothing of it (the user, 2026-12-27): no chip, as a flight nothing
@@ -78,9 +70,11 @@
 					}
 				>
 					{#snippet end()}{@render rowEnd?.(flight)}{/snippet}
-					{#if undo}
-						<Choice {flight} action="undo" label={undo} />
-					{:else if canReturn(flight.settlement)}
+					<!--
+						No Undo for a kept, coordinated or assigned flight (the user, 2026-12-28): a
+						controller who wants otherwise assigns one of the routes under "More routes".
+					-->
+					{#if canReturn(flight.settlement)}
 						<Choice {flight} action="return" label="Assign ADAR route" />
 					{/if}
 				</FlightRow>

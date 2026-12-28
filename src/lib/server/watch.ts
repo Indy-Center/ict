@@ -87,6 +87,11 @@ export type WatchedFlight = ListedFlight & {
 	};
 	/** It's here because a controller put it back. */
 	returned?: true;
+	/**
+	 * By the rules alone its filed route is fine: it's here because a controller gave it another.
+	 * Keeping the filed route then only takes that choice back, with nothing to coordinate.
+	 */
+	validAsFiled?: true;
 };
 
 /** One flight that needs nothing done, and why. */
@@ -476,7 +481,8 @@ export function settleDepartures(
 					}))
 				})
 			},
-			...(choice?.kind === 'returned' ? { returned: true } : {})
+			...(choice?.kind === 'returned' ? { returned: true } : {}),
+			...(choice?.kind === 'assigned' && ruled.kind === 'valid' ? { validAsFiled: true } : {})
 		});
 	}
 

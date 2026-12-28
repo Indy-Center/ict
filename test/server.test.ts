@@ -2852,6 +2852,10 @@ describe("controllers' choices, shared", () => {
 			for (const who of [ground, approach]) {
 				expect((await sees(who)).flights[0].settlement.route?.id).toBe(CDR.id);
 			}
+			// Only where the rules were happy with the filed route does keeping it need no question.
+			expect((await sees(ground)).flights[0].validAsFiled).toBe(
+				reason === 'as-filed' ? true : undefined
+			);
 			await act('undo', ground, {}, filed);
 			const { flights, valid } = await sees(approach);
 			// Back to what the rules say: the choice before this one is gone.

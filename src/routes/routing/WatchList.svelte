@@ -128,8 +128,13 @@
 						<!-- A returned flight was accepted on its CDR, so it goes back to that. -->
 						{#if flight.returned}
 							<Choice {flight} action="undo" label="Accept CDR {flight.settlement.filed?.label}" />
-						{:else if flight.choice?.kind === 'assigned'}
-							<Choice {flight} action="undo" label="Undo assignment" />
+						{:else if flight.validAsFiled}
+							<!--
+								No Undo buttons (the user, 2026-12-28): a choice is changed by making another.
+								Here the filed route is fine by the rules, so keeping it only takes back the
+								route a controller gave, and there is nothing to coordinate.
+							-->
+							<Choice {flight} action="undo" label="Keep the pilot's filed route" />
 						{:else}
 							<Choice {flight} action="keep" label="Keep the pilot's filed route" />
 						{/if}
