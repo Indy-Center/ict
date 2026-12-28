@@ -58,6 +58,21 @@
 		goto(`${PATH}?${there}`, { keepFocus: true });
 	}
 
+	/** The one airport to draw a route from or to: its only one, or the one searched for. */
+	const one = (airports: string[], searched?: string) =>
+		airports.length === 1 ? airports[0] : airports.find((airport) => airport === searched);
+
+	/**
+	 * Where a route opens in SkyVector, or nothing when its airports can't be told. An ADR has no
+	 * arrival, so it is drawn from its departure as far as it goes (the user, 2026-12-27).
+	 */
+	function skyVector(route: FoundRoute): string | null {
+		const departure = one(route.departures, data.filters.departure);
+		const arrival = route.arrivals.length ? one(route.arrivals, data.filters.arrival) : '';
+		if (departure === undefined || arrival === undefined) return null;
+		return skyVectorUrl(departure, route.route, arrival).replace(/%20$/, '');
+	}
+
 	/** 99,900 ft is the sources' "no upper limit". */
 	function altitudes({ altitudes }: FoundRoute): string {
 		if (!altitudes) return 'Any';
@@ -197,15 +212,11 @@
 							<td class="font-mono">{route.arrivals.join(' ') || 'Any'}</td>
 							<td>
 								{#if route.route}
+									{@const link = skyVector(route)}
 									<div class="flex min-w-48 items-start gap-2">
 										<p class="min-w-0 flex-1 font-mono break-words">
-											{#if route.departures.length === 1 && route.arrivals.length === 1}
-												<Link
-													href={skyVectorUrl(route.departures[0], route.route, route.arrivals[0])}
-													title="Open in SkyVector"
-													target="_blank"
-													rel="noopener"
-												>
+											{#if link}
+												<Link href={link} title="Open in SkyVector" target="_blank" rel="noopener">
 													{route.route}
 												</Link>
 											{:else}

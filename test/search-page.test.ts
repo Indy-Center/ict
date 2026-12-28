@@ -20,13 +20,13 @@ vi.stubGlobal(
 );
 
 /** Opens the search at this address, on the invented sample routes. */
-async function show(query: string) {
+async function shown(query: string) {
 	const url = new URL(`https://tools.example/routing/search${query}`);
 	page.url = url as typeof page.url;
 	const data = (await load({ url, fetch, platform: undefined } as never))!;
-	render(SearchPage, { props: { data } } as never);
-	return data;
+	return { data, ...render(SearchPage, { props: { data } } as never) };
 }
+const show = async (query: string) => (await shown(query)).data;
 
 describe('the route search page', () => {
 	it('lists the routes found, each named as a row names a route, and says they are samples', async () => {
@@ -42,6 +42,20 @@ describe('the route search page', () => {
 			'href',
 			'/routing?demo='
 		);
+	});
+
+	it('opens a route in SkyVector: an ADR from its departure, a route of several airports once one is searched for', async () => {
+		const sky = (text: string) => `https://skyvector.com/?fpl=${encodeURIComponent(text)}`;
+		const link = (name: string) => screen.queryByRole('link', { name });
+		const { unmount } = await shown('?demo&departure=KIND');
+		// No arrival to end at.
+		expect(link('SMPDP7 SMPGA')).toHaveAttribute('href', sky('KIND SMPDP7 SMPGA'));
+		// It serves two arrivals, and the search names neither.
+		expect(screen.getByText('SMPAA SMPAB SMPAR1')).toBeInTheDocument();
+		expect(link('SMPAA SMPAB SMPAR1')).not.toBeInTheDocument();
+		unmount();
+		await shown('?demo&departure=KIND&arrival=MDW');
+		expect(link('SMPAA SMPAB SMPAR1')).toHaveAttribute('href', sky('KIND SMPAA SMPAB SMPAR1 KMDW'));
 	});
 
 	it('fills the form from the address, and says when nothing fits', async () => {
