@@ -73,6 +73,10 @@ type Sky = {
 	/** What each feed answers instead, when a test needs it to fail. */
 	vatsim?: () => Response;
 	vnas?: () => Response;
+	/** What the CMS answers for an address, where it isn't the facilities. */
+	cms?: (url: string) => Response | undefined;
+	/** The job from a Worker that has read nothing yet, in place of this file's. */
+	job?: typeof recordDepartures;
 };
 
 let env: App.Platform['env'];
@@ -99,13 +103,12 @@ async function run(at: number, { pilots = [], prefiles = [], online = [], ...fai
 			const feed = { updatedAt: now.toISOString(), controllers: online };
 			return failing.vnas?.() ?? Response.json(feed);
 		}
-		return Response.json(FACILITIES);
+		return failing.cms?.(url) ?? Response.json(FACILITIES);
 	}) as typeof fetch;
 	// Feeds are kept a while by key, so each run has its own.
 	const feeds = { fetcher, feedKey: `run ${runs++}` };
-	await runScheduled(env, now, [
-		{ name: 'departures', run: (env, now) => recordDepartures(env, now, feeds) }
-	]);
+	const job = failing.job ?? recordDepartures;
+	await runScheduled(env, now, [{ name: 'departures', run: (env, now) => job(env, now, feeds) }]);
 }
 
 const rows = () => database(env.DB).select().from(flights);
@@ -257,6 +260,21 @@ describe('what is written', () => {
 		});
 	});
 
+	it('makes no row for a connected flight over 5 nmi from its departure airport', async () => {
+		// The sample KIND is at 38.4 north: a tenth of a degree of latitude is 6 nmi.
+		const parkedAt = (latitude: number) => ({ ...pilot(), latitude, longitude: -86.3 });
+		await run(0, { pilots: [parkedAt(38.5)] });
+		expect(await rows()).toEqual([]);
+		await run(1, { pilots: [parkedAt(38.45)] });
+		expect(await rows()).toHaveLength(1);
+	});
+
+	it('records a prefile, which has no position, beside a connected flight left out for its own', async () => {
+		const far = { ...pilot({}, 0, 'SMP2'), latitude: 10, longitude: 10 };
+		await run(0, { prefiles: [prefile()], pilots: [far] });
+		expect((await rows()).map((row) => row.callsign).sort()).toEqual(['SMP1']);
+	});
+
 	it('keeps one row for a prefile that connects', async () => {
 		await run(0, { prefiles: [prefile()] });
 		await run(1, { pilots: [pilot()] });
@@ -300,6 +318,21 @@ describe('how it ended', () => {
 			lastConnectedAt: minute(1),
 			leftAt: null
 		});
+	});
+
+	it('is amended for a flight that departs on the route a controller assigned', async () => {
+		await run(0, { pilots: [pilot()] });
+		const chosen = { choiceKind: 'assigned', choiceRoute: THIRD, choiceSource: 'adar' } as const;
+		await database(env.DB).update(flights).set(chosen);
+		await run(1, { pilots: [pilot({ route: `KIND DCT ${THIRD}` }, 140)] });
+		expect(await only()).toMatchObject({ result: 'amended', assignedRoute: ASSIGNED });
+	});
+
+	it('is amended though the flight is first seen moving well away from its airport', async () => {
+		await run(0, { pilots: [pilot()] });
+		const airborne = { ...pilot({ route: ASSIGNED }, 250), latitude: 39.4, longitude: -86.3 };
+		await run(1, { pilots: [airborne] });
+		expect(await only()).toMatchObject({ result: 'amended' });
 	});
 
 	it('is as-filed, not amended, for a flight that filed the assigned route and left on it', async () => {
@@ -529,6 +562,44 @@ describe('a minute that is skipped', () => {
 		expect(logged).toMatch(/Scheduled job failed: departures.*ADAR/s);
 		expect(logged).not.toContain('smp-invented-token');
 	});
+
+	it.each(['adrs', 'cdrs', 'fixes'])(
+		"is skipped when the CMS's %s can't be read, which the page goes on without",
+		async (down) => {
+			env.ROUTES_SOURCE = 'cms';
+			env.CMS_API_TOKEN = 'smp-invented-token';
+			const answers: Record<string, object> = {
+				adars: { adars: [] },
+				'aircraft-classes': [],
+				cdrs: { file: { uploadedAt: null }, cdrs: [] },
+				'nav-criteria': { criteria: [] },
+				adrs: { adrs: [] },
+				fixes: { fixes: [] },
+				airports: { airports: [] },
+				airways: { airways: [] },
+				'departure-procedures': { procedures: [] },
+				'arrival-procedures': { procedures: [] }
+			};
+			const cms = (failing?: string) => (url: string) => {
+				const read = (url.split('/').pop() ?? '').split('?')[0];
+				if (read === failing) return new Response('down', { status: 503 });
+				return read in answers ? Response.json(answers[read]) : undefined;
+			};
+			// A Worker that holds no copy from an earlier read.
+			vi.resetModules();
+			const { recordDepartures: job } = await import('../src/lib/server/record');
+
+			await run(0, { cms: cms(down), job });
+			const logged = error.mock.calls.flat().map(String).join(' ');
+			expect(logged).toMatch(/Scheduled job failed: departures.*could not be read/s);
+
+			error.mockClear();
+			vi.resetModules();
+			const again = await import('../src/lib/server/record');
+			await run(1, { cms: cms(), job: again.recordDepartures });
+			expect(error).not.toHaveBeenCalled();
+		}
+	);
 });
 
 describe('the demo Worker, for trying the job by hand', () => {

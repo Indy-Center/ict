@@ -11,6 +11,8 @@ type FeedPilot = {
 	callsign: string;
 	flight_plan: VatsimFlightPlan | null;
 	groundspeed?: number;
+	latitude?: number;
+	longitude?: number;
 	last_updated?: string;
 };
 type Feed = { pilots: FeedPilot[]; prefiles: FeedPilot[] };
@@ -22,6 +24,8 @@ export type FeedFlight = {
 	plan: VatsimFlightPlan | null;
 	/** Knots; null for a prefile, which isn't connected. */
 	groundspeed: number | null;
+	/** Where a connected pilot is, in decimal degrees. A prefile has none, nor a sweatbox flight. */
+	position?: { latitude: number; longitude: number };
 	/** A prefile's only: when it was filed or last changed, as VATSIM writes it. */
 	lastUpdated?: string;
 };
@@ -45,7 +49,10 @@ export function indexFeed(feed: Feed): FeedIndex {
 		flights.set(callsign, {
 			callsign,
 			plan: entry.flight_plan,
-			groundspeed: entry.groundspeed ?? 0
+			groundspeed: entry.groundspeed ?? 0,
+			...(typeof entry.latitude === 'number' && typeof entry.longitude === 'number'
+				? { position: { latitude: entry.latitude, longitude: entry.longitude } }
+				: {})
 		});
 	}
 	return flights;

@@ -12,6 +12,7 @@ import {
 import { adrCandidates } from '$lib/routing/adr';
 import { routeCandidates } from '$lib/routing/candidate';
 import { cdrCandidates } from '$lib/routing/cdr';
+import { nauticalMiles } from '$lib/routing/crossing';
 import { toFlight } from '$lib/routing/flight';
 import { otherRoutes, type OtherRoute } from '$lib/routing/others';
 import { namesToLookUp, type NavIndex } from '$lib/routing/path';
@@ -31,6 +32,7 @@ import { database } from './db';
 import { leftoverPrefiles } from './leftover';
 import {
 	facilities,
+	isUnread,
 	lookUpFixes,
 	navigation,
 	routeData,
@@ -43,6 +45,12 @@ import { readControllers, type Universe } from './vnas';
 
 /** Faster than this on the ground means the flight is moving: it's past clearance. */
 export const TAXI_SPEED = 50;
+
+/**
+ * A connected flight further than this from its departure airport, in nautical miles, isn't a
+ * departure (the user, 2026-12-28): it has landed somewhere and is still connected.
+ */
+const AT_AIRPORT = 5;
 
 /** What the page shows about any flight, whichever list it's in. */
 type ListedFlight = {
@@ -236,6 +244,11 @@ export type Routing = {
 	lookUp: (names: string[]) => Promise<ReadonlySet<string>>;
 	/** Indy Center's departure airports, and which approach each goes to. */
 	coverage: Coverage;
+	/**
+	 * True when the ADRs, the CDRs or the navigation data couldn't be read, and flights are settled
+	 * without them: the page goes on, and the shared record skips its minute.
+	 */
+	partial?: boolean;
 };
 
 /** Reads it all. Throws when the routes, the classes or the facilities can't be read. */
@@ -253,14 +266,15 @@ export async function readRouting(
 		...data.adrs.map((adr) => adr.airports)
 	]);
 	const lookUp = (names: string[]) => lookUpFixes(fetcher, env, nav, names);
-	return { data, nav, lookUp, coverage };
+	const partial = data.partial || isUnread(nav);
+	return { data, nav, lookUp, coverage, ...(partial ? { partial } : {}) };
 }
 
 /** A flight that belongs on one of the lists, with the routes that fit it; null for any other. */
 function considered(
 	entry: FeedFlight,
 	airports: Set<string>,
-	{ data }: Routing,
+	{ data, nav }: Routing,
 	now: Date,
 	leftover: ReadonlySet<string>
 ) {
@@ -270,6 +284,9 @@ function considered(
 	const departure = plan.departure.trim().toUpperCase();
 	if (!airports.has(departure)) return null;
 	if (entry.groundspeed !== null && entry.groundspeed > TAXI_SPEED) return null;
+	// Only where both positions are known: a prefile has none, and it is listed without one.
+	const airport = nav.airports.get(departure);
+	if (entry.position && airport && nauticalMiles(entry.position, airport) > AT_AIRPORT) return null;
 	const made = toFlight(entry.callsign, plan);
 	// VFR, or a plan VATSIM shouldn't have let through: nothing to check.
 	if ('problem' in made) return null;
@@ -345,9 +362,11 @@ export async function settleWithFarFixes(
 		return [{ entry, names, far }];
 	});
 	const failed = await routing.lookUp(asking.flatMap(({ names }) => names));
+	// With no ADRs or no navigation data read, nothing is asked for and so nothing fails: every
+	// flight ADRs are tried for waits its minute then too (the user, 2026-12-28).
 	const waiting = new Set(
 		asking
-			.filter(({ far }) => far.some((name) => failed.has(name)))
+			.filter(({ far }) => routing.partial || far.some((name) => failed.has(name)))
 			.map(({ entry }) => entry)
 			.filter((entry) => now.getTime() - seenAt.get(flightKey(entry))! < HELD_BACK_FOR)
 	);

@@ -44,7 +44,8 @@ type Changes = Partial<FlightRow>;
  * network, for all of Indy Center, as it was filed, what the rules assigned, and how it ended.
  *
  * Only what changed is written, all of it at once. Throws, with nothing written, when the feed, the
- * routes, the classes, the facilities or the record itself can't be read.
+ * routes, the classes, the facilities or the record itself can't be read, and when the ADRs, the
+ * CDRs or the navigation data can't (the user, 2026-12-28), which the page goes on without.
  */
 export async function recordDepartures(
 	env: App.Platform['env'],
@@ -52,6 +53,8 @@ export async function recordDepartures(
 	{ fetcher, feedKey }: Feeds = { fetcher: fetch }
 ): Promise<void> {
 	const [feed, routing] = await Promise.all([readFeedNow(fetcher), readRouting(fetcher, env)]);
+	// What is settled without them would be written over what was settled with them.
+	if (routing.partial) throw new Error('The ADRs, CDRs or navigation data could not be read');
 	const airports = routing.coverage.all;
 	const leftover = await leftoverPrefiles(env.DB, feed.values(), airports, now);
 	const settled = await settleWithFarFixes('live', feed.values(), airports, routing, now, leftover);
@@ -269,11 +272,14 @@ function resultOf(row: FlightRow, entry: Filed, routing: Routing, now: Date): Fl
 	const tokens = (route: string) => routeTokens(route, row.departure, row.arrival);
 	const departed = tokens(entry.plan.route);
 	if (isSamePath(departed, tokens(row.firstRoute))) return 'as-filed';
+	// The route a controller chose counts as the rules' does (the user, 2026-12-28).
+	const chosen = row.choiceRoute && isOnRoute(departed, tokens(row.choiceRoute), row.choiceSource);
+	if (chosen) return 'amended';
 	if (row.assignedRoute === null) return 'other';
 
-	// The rules say which route it filed, as if it were still on the ground: an ADR is only the
-	// start of one, which its text alone doesn't show.
-	const parked = { ...entry, groundspeed: 0 };
+	// The rules say which route it filed, as if it were still on the ground at its airport: an ADR
+	// is only the start of one, which its text alone doesn't show.
+	const parked = { ...entry, groundspeed: 0, position: undefined };
 	const settled = settleDepartures([parked], new Set([row.departure]), routing, now, new Set());
 	const filed = [...settled.flights, ...settled.valid][0]?.settlement.filed;
 	if (filed?.source === row.assignedSource && filed?.id === row.assignedId) return 'amended';

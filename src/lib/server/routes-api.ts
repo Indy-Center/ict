@@ -63,6 +63,8 @@ export type RouteData = {
 	adrs: Adr[];
 	/** True while the routes are invented, because the app isn't reading the CMS. */
 	sample: boolean;
+	/** True when the CDRs or the ADRs couldn't be read, and an empty list stands in for them. */
+	partial?: boolean;
 };
 
 /** `what` is how a failure names the read: its URL, unless that is too long to log. */
@@ -111,8 +113,12 @@ async function optional<T>(what: string, fallback: T, read: () => Promise<T>): P
 	}
 }
 
+/** What stands in for a read that failed, each told from an answer by being this very object. */
+const NO_CDRS: CdrData = { file: { uploadedAt: null }, cdrs: [] };
+const NO_ADRS: Adr[] = [];
+
 function cdrData(read: Reader): Promise<CdrData> {
-	return optional<CdrData>('CDRs', { file: { uploadedAt: null }, cdrs: [] }, () =>
+	return optional<CdrData>('CDRs', NO_CDRS, () =>
 		cdrCache('all', async () => {
 			const body = await read<CdrData>('cdrs');
 			// An answer in another shape is a failed read too: it mustn't break the list.
@@ -136,7 +142,7 @@ async function navCriteria(read: Reader): Promise<NavCriteria[]> {
 }
 
 function adrData(read: Reader): Promise<Adr[]> {
-	return optional<Adr[]>('ADRs', [], () =>
+	return optional<Adr[]>('ADRs', NO_ADRS, () =>
 		adrCache('all', async () => {
 			const body = await read<{ adrs: Adr[] }>('adrs');
 			if (!Array.isArray(body.adrs)) throw new Error('CMS sent no ADR list');
@@ -202,7 +208,8 @@ export async function routeData(
 		cdrFile: coded.file,
 		navCriteria: criteria,
 		adrs,
-		sample: false
+		sample: false,
+		...(coded === NO_CDRS || adrs === NO_ADRS ? { partial: true } : {})
 	};
 }
 
@@ -222,6 +229,11 @@ export function facilities(fetcher: typeof fetch): Promise<Facility[]> {
 const HOUR = 60 * 60 * 1000;
 const navCache = cached<NavIndex>(HOUR);
 const NO_NAV: NavData = { fixes: [], airports: [], airways: [], procedures: [] };
+/** What stands in when the navigation data can't be read. Nothing is ever added to it. */
+const NO_INDEX = navIndex(NO_NAV);
+
+/** Whether this is the stand-in for navigation data that couldn't be read. */
+export const isUnread = (index: NavIndex) => index === NO_INDEX;
 
 /** The names already asked of the CMS for each index read from it (`lookUpFixes`). */
 const askedFor = new WeakMap<NavIndex, Set<string>>();
@@ -235,7 +247,7 @@ const askedFor = new WeakMap<NavIndex, Set<string>>();
  */
 export function navigation(fetcher: typeof fetch, env: CmsEnv | undefined): Promise<NavIndex> {
 	if (!fromCms(env)) return Promise.resolve(navIndex(SAMPLE_NAV));
-	return optional('Navigation data', navIndex(NO_NAV), () =>
+	return optional('Navigation data', NO_INDEX, () =>
 		navCache('all', async () => {
 			const started = Date.now();
 			const read = routingReader(fetcher, env);

@@ -490,29 +490,42 @@ describe('watch', () => {
 		crossingLines: [],
 		...extra
 	});
+	/** Navigation reads that answer, with nothing in them. */
+	const EMPTY_NAV: Record<string, object> = {
+		fixes: { fixes: [] },
+		airports: { airports: [] },
+		airways: { airways: [] },
+		'departure-procedures': { procedures: [] }
+	};
 	/**
 	 * The watch from one position, against a CMS that serves these ADRs and no routes or CDRs.
-	 * `nav` is what it answers for the navigation reads, by name; without it they answer no lists.
+	 * `nav` is what it answers for the navigation reads, by name: nothing in them unless given, and
+	 * with `{}` they answer no lists, a failed read.
 	 */
 	async function watchAdrs(
 		adrs: Adr[],
 		plans: object[],
 		callsign: string,
 		others: object[] = [],
-		nav: Record<string, object> = {}
+		nav: Record<string, object> = EMPTY_NAV,
+		at = now
 	) {
 		const cms = adrCms(adrs, plans, others, nav);
 		vi.resetModules();
 		const fresh = await import('../src/lib/server/watch');
 		const session = { activeSession: controller('1', callsign) } as never;
-		return fresh.watch(cms, CMS_ENV, session, now, 'adrs');
+		const lists = await fresh.watch(cms, CMS_ENV, session, at, 'adrs');
+		/** The same Worker's lists this much later. */
+		const later = (ms: number) =>
+			fresh.watch(cms, CMS_ENV, session, new Date(at.getTime() + ms), 'adrs');
+		return { ...lists, later };
 	}
 	/** That CMS, and the feeds beside it. */
 	function adrCms(
 		adrs: Adr[],
 		plans: object[],
 		others: object[] = [],
-		nav: Record<string, object> = {}
+		nav: Record<string, object> = EMPTY_NAV
 	) {
 		const pilots = plans.map((extra, i) => ({
 			callsign: `TST${i + 1}`,
@@ -562,19 +575,21 @@ describe('watch', () => {
 			});
 		});
 
-		it("isn't found while the navigation reads fail or are empty: ADRs match as before", async () => {
+		it("isn't found while the navigation reads are empty: ADRs match as before", async () => {
+			const { flights, valid } = await watchAdrs(adrs, plans, 'IND_TMU', [], EMPTY_NAV);
+			expect(flights).toEqual([]);
+			expect(valid[0]).toMatchObject({ adrTried: true, settlement: { reason: 'no-route' } });
+		});
+
+		it('is waited for a minute while the navigation reads fail, then ADRs match as before', async () => {
 			vi.spyOn(console, 'error').mockImplementation(() => {});
-			const empty = {
-				fixes: { fixes: [] },
-				airports: { airports: [] },
-				airways: { airways: [] },
-				'departure-procedures': { procedures: [] }
-			};
-			for (const answers of [{}, empty]) {
-				const { flights, valid } = await watchAdrs(adrs, plans, 'IND_TMU', [], answers);
-				expect(flights).toEqual([]);
-				expect(valid[0]).toMatchObject({ adrTried: true, settlement: { reason: 'no-route' } });
-			}
+			const first = await watchAdrs(adrs, plans, 'IND_TMU', [], {});
+			expect([first.flights, first.valid]).toEqual([[], []]);
+			const soon = await first.later(59_000);
+			expect([soon.flights, soon.valid]).toEqual([[], []]);
+			const { flights, valid } = await first.later(60_000);
+			expect(flights).toEqual([]);
+			expect(valid[0]).toMatchObject({ adrTried: true, settlement: { reason: 'no-route' } });
 			vi.restoreAllMocks();
 		});
 	});
@@ -1151,6 +1166,8 @@ describe('watch', () => {
 			if (url.endsWith('/adrs')) return Response.json({ release: {}, adrs: SAMPLE_ADRS });
 			if (url.endsWith('/adars')) return Response.json({ adars: [] });
 			if (url.endsWith('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [cdr] });
+			const read = (url.split('/').pop() ?? '').split('?')[0];
+			if (read in EMPTY_NAV) return Response.json(EMPTY_NAV[read]);
 			return Response.json(url.endsWith('/positions') ? positions : []);
 		}) as typeof fetch;
 		vi.resetModules();
