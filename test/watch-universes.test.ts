@@ -63,6 +63,7 @@ describe('watch', () => {
 					kind: 'session',
 					universe,
 					instructor: false,
+					observer: false,
 					level: 'cab',
 					callsigns: ['CMH_TWR'],
 					airports: ['KCMH'],
@@ -135,6 +136,13 @@ describe('watch', () => {
 			seat.positions[0].isActive = false;
 			const { scope } = await seen({ sweatbox1: [seat, tower] });
 			expect(scope).toMatchObject({ level: 'tracon', airports: ['KIND'], staffed: ['KIND'] });
+			expect(scope).toMatchObject({ observer: true });
+		});
+
+		it('never holds an instructor to observing', async () => {
+			const seat = on('IND_APP', { isObserver: true, role: 'Instructor' });
+			const { scope } = await seen({ sweatbox1: [seat, tower] });
+			expect(scope).toMatchObject({ instructor: true, observer: false });
 		});
 
 		it("reads who is staffed below from the member's own universe", async () => {
@@ -225,6 +233,7 @@ describe('watch', () => {
 				expect((await seen({ sweatbox1: sims })).scope).toMatchObject({
 					kind: 'session',
 					instructor: false,
+					observer: false,
 					level: 'cab',
 					airports: ['KIND']
 				});

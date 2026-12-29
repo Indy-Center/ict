@@ -60,6 +60,12 @@ export type Navigation = (typeof NAVIGATIONS)[number];
 export const MANUALLY_ASSIGNED = 'Manually assigned';
 
 /**
+ * The context `/routing` tells its rows by that the member is observing: a function, true while
+ * they are. `Choice.svelte` reads it, and is the only one that needs to.
+ */
+export const OBSERVING = 'routing:observing';
+
+/**
  * For a `CopyButton` at the right end of a row (the user, 2026-12-27): "Copied" shows to the
  * button's left, so the button stays where it was pressed. Centerline's puts the message on the
  * right and has no option for it; this turns its two parts round and moves the message's gap to

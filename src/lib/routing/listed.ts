@@ -94,8 +94,11 @@ export type RuledFlight =
 	WatchedFlight | (Omit<ValidFlight, 'settlement'> & { settlement: ValidSettlement });
 export type RuledLists = { flights: WatchedFlight[]; valid: Exclude<RuledFlight, WatchedFlight>[] };
 
-/** Where the member is on: which universe, and whether they're instructing there. */
-export type Seat = { universe: Universe; instructor: boolean };
+/**
+ * Where the member is on: which universe, and whether they're instructing there. `observer`: they
+ * opened the position to observe it, so they see its lists and change nothing on them.
+ */
+export type Seat = { universe: Universe; instructor: boolean; observer: boolean };
 
 export type Watch = {
 	/**

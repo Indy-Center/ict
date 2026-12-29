@@ -278,6 +278,11 @@ describe("controllers' choices, shared", () => {
 			data: { message: "That flight's plan changed. Check the row again." }
 		};
 		const UNCONFIRMED = { status: 400, data: { message: 'Confirm the coordination first.' } };
+		const OBSERVING = {
+			status: 403,
+			data: { message: "You're observing this position, so you can't change its flights." }
+		};
+		const observer = member('1000006', 'IND_GND', { isObserver: true, isActive: false });
 		afterEach(async () => expect(await rows()).toEqual([]));
 
 		it.each(['keep', 'coordinated', 'return', 'undo', 'assign'])(
@@ -291,6 +296,14 @@ describe("controllers' choices, shared", () => {
 			'refuses %s from someone signed out',
 			async (name) => {
 				expect(await act(name, null, { ...ADR, ...confirmed })).toMatchObject(NOT_LISTED);
+			}
+		);
+
+		it.each(['keep', 'coordinated', 'return', 'undo', 'assign'])(
+			'refuses %s from a member observing the position, whose list has the flight',
+			async (name) => {
+				expect((await sees(observer)).flights).toHaveLength(1);
+				expect(await act(name, observer, { ...ADR, ...confirmed })).toMatchObject(OBSERVING);
 			}
 		);
 
@@ -390,6 +403,12 @@ describe("controllers' choices, shared", () => {
 			await sees(approach);
 			expect(written()).toBe(1);
 			expect(await rows()).toMatchObject([{ listedAt: at, listedPosition: 'IND_GND' }]);
+		});
+
+		it("is not written by an observer's page", async () => {
+			await recorded();
+			await sees(member('1000006', 'IND_GND', { isObserver: true, isActive: false }));
+			expect(await rows()).toMatchObject([{ listedAt: null }]);
 		});
 
 		it('counts a valid flight, and traffic management, with no position', async () => {

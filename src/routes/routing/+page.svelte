@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Alert, Button, EmptyState, PageHeader, toast } from '@indy-center/centerline-svelte';
-	import { onMount } from 'svelte';
+	import { onMount, setContext } from 'svelte';
 	import { invalidate } from '$app/navigation';
 	import {
 		CHIME_DELAY_MS,
@@ -18,7 +18,7 @@
 		saveHidden,
 		shareView
 	} from '$lib/routing/preferences';
-	import { SWEATBOXES } from '$lib/routing/wording';
+	import { OBSERVING, SWEATBOXES } from '$lib/routing/wording';
 	import { rowKey } from '$lib/routing/identity';
 	import type { ValidFlight, WatchedFlight } from '$lib/routing/listed';
 	import { APP } from '$lib/tools';
@@ -49,6 +49,8 @@
 	const pickable = $derived(scope?.kind === 'pick' ? scope.airports : undefined);
 	/** An instructor sees the positions below them until they turn that off. */
 	const instructor = $derived(!!scope && 'instructor' in scope && scope.instructor);
+	/** An observer makes no choice about a flight (the user, 2026-12-28): every `Choice` is disabled. */
+	setContext(OBSERVING, () => !!scope && 'observer' in scope && scope.observer);
 	/** A TRACON or center, which has levels below it, and the choice whether to see them. */
 	const choosesBelow = $derived(
 		scope?.kind === 'all' || (scope?.kind === 'session' && scope.level === 'tracon')

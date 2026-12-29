@@ -856,6 +856,30 @@ describe('route page', () => {
 			needsCoordination
 		});
 
+		it('disables every choice for an observer, and says they are observing', async () => {
+			const more = { ...flagged, others: [other(false)] };
+			answer({ type: 'success', status: 200 });
+			show({ scope: { ...all, observer: true }, flights: [more], valid: [onCdr()] });
+			expect(within(attention()).getByText('Observing')).toBeVisible();
+			await fireEvent.click(screen.getByText('TST9'));
+			await fireEvent.click(screen.getByText(/^More routes/));
+			const choices = [keep, 'Assign ADAR LOW to TST9'].map(box);
+			for (const choice of choices) {
+				expect(choice).toBeDisabled();
+				await fireEvent.click(choice);
+			}
+			expect(sent).toEqual([]);
+			// What they only read or copy still works.
+			expect(within(attention()).getAllByRole('button', { name: /^Copy/ })[0]).toBeEnabled();
+		});
+
+		it('leaves the choices to anyone else, with no word of observing', async () => {
+			show({ scope: { ...all, observer: false }, flights: [flagged] });
+			expect(screen.queryByText('Observing')).not.toBeInTheDocument();
+			await fireEvent.click(screen.getByText('TST9'));
+			expect(box(keep)).toBeEnabled();
+		});
+
 		/** What the page sent the server, by action. */
 		let sent: { address: string; fields: Record<string, unknown> }[];
 		/** Stands in for the page's actions. */

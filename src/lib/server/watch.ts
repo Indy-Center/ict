@@ -428,6 +428,8 @@ export type Watcher = {
 	universe: Universe;
 	/** The callsign they are working or observing, null for none. */
 	callsign: string | null;
+	/** They are observing it: their page marks no flight as listed, and they make no choice. */
+	observer: boolean;
 	/** Their universe's flights, by callsign. */
 	feed: FeedIndex;
 	/** The departure airports their lists are made from. */
@@ -487,7 +489,9 @@ export async function watchAs(
 	const worked = staffing(member?.self);
 	if (!member || !worked) return nothing({ kind: 'offline' });
 	const { universe, self } = member;
-	const seat: Seat = { universe, instructor: self.role === 'Instructor' };
+	const instructor = self.role === 'Instructor';
+	// An instructor is never held to looking on: they file a sweatbox's flights.
+	const seat: Seat = { universe, instructor, observer: !!self.isObserver && !instructor };
 	const outside = self.artccId !== ARTCC;
 	if (outside || isRamp(worked.primary)) {
 		const { callsign } = worked.primary;
@@ -515,6 +519,7 @@ export async function watchAs(
 		watcher: {
 			universe,
 			callsign: worked.primary.callsign || null,
+			observer: seat.observer,
 			feed,
 			watched,
 			open,

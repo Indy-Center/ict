@@ -42,6 +42,8 @@
 	const chips = $derived(watch.scope.kind === 'session' ? (airports ?? []) : []);
 	/** The sweatbox the member is on, null on the live network. */
 	const sweatbox = $derived('universe' in watch.scope ? SWEATBOXES[watch.scope.universe] : null);
+	/** The member is observing the position: they can't make a choice about its flights. */
+	const observing = $derived('observer' in watch.scope && watch.scope.observer);
 	/** Why the list is empty, when it's because no airport is watched; otherwise nothing. */
 	const why = $derived.by(() => {
 		if (airports?.length !== 0) return null;
@@ -58,9 +60,11 @@
 		of Indy Center, and everyone else picks theirs in Settings: no chips. On a sweatbox, which
 		one comes first, whatever the position.
 	-->
-	{#if sweatbox || chips.length}
+	{#if sweatbox || observing || chips.length}
 		<div class="border-border flex flex-wrap items-center gap-2 border-b px-4 py-3">
 			{#if sweatbox}<Badge variant="orange" pill>{sweatbox}</Badge>{/if}
+			<!-- Why an observer's buttons are disabled. -->
+			{#if observing}<Badge pill>Observing</Badge>{/if}
 			{#if chips.length}
 				<ul class="flex flex-wrap gap-2" aria-label="Departure airports watched">
 					{#each chips as airport (airport)}

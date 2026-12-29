@@ -397,6 +397,7 @@ describe('watch', () => {
 			kind: 'session',
 			universe: 'live',
 			instructor: false,
+			observer: false,
 			level: 'cab',
 			callsigns: ['CMH_TWR'],
 			airports: ['KCMH'],
@@ -492,7 +493,8 @@ describe('watch', () => {
 		expect(await see('IND_APP')).toMatchObject({
 			kind: 'session',
 			level: 'tracon',
-			staffed: ['KIND']
+			staffed: ['KIND'],
+			observer: true
 		});
 		expect(await see('CMH_TWR')).toMatchObject({ kind: 'session', airports: ['KCMH'] });
 		expect(await see('IND_83_CTR')).toMatchObject({ kind: 'all' });

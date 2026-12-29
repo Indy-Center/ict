@@ -195,7 +195,7 @@ describe('watch', () => {
 
 		it('are watched by center', async () => {
 			expect(await seen('IND_83_CTR')).toEqual({
-				scope: { kind: 'all', universe: 'live', instructor: false, staffed: [] },
+				scope: { kind: 'all', universe: 'live', instructor: false, observer: false, staffed: [] },
 				departures: ['KIND', 'KTYQ', 'KBMG']
 			});
 		});
@@ -206,6 +206,7 @@ describe('watch', () => {
 					kind: 'pick',
 					universe: 'live',
 					instructor: false,
+					observer: false,
 					airports: ['KBMG', 'KCMH', 'KIND', 'KTYQ']
 				},
 				departures: ['KIND', 'KTYQ', 'KBMG']

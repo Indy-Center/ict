@@ -180,12 +180,14 @@ export function demoMember(
 	fetcher: typeof fetch,
 	callsign = '',
 	universe: Universe = 'live',
-	instructor = false
+	instructor = false,
+	observer = false
 ) {
 	const now = new Date();
-	const role = instructor ? 'Instructor' : 'Controller';
-	const member =
+	const role = instructor ? 'Instructor' : observer ? 'Observer' : 'Controller';
+	const seat =
 		callsign === 'none' ? null : controller('1', callsign.toUpperCase() || 'ZID_TMU', role);
+	const member = seat && { ...seat, isObserver: observer };
 	const demoFetch = ((input: RequestInfo | URL, init?: RequestInit) => {
 		const url = String(input);
 		if (url.includes('data.vatsim.net')) return Promise.resolve(Response.json(DEMO_FEED));

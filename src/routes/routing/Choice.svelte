@@ -1,9 +1,11 @@
 <script lang="ts">
 	import { Button, confirmAction, toast } from '@indy-center/centerline-svelte';
+	import { getContext } from 'svelte';
 	import { deserialize } from '$app/forms';
 	import { invalidate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { shownRoute } from '$lib/routing/route-text';
+	import { OBSERVING } from '$lib/routing/wording';
 	import type { SettledRoute } from '$lib/routing/settle';
 	import type { WatchedFlight } from '$lib/routing/listed';
 
@@ -27,6 +29,9 @@
 			needsCoordination: boolean;
 		};
 	} = $props();
+
+	/** An observer sees every choice and makes none (the user, 2026-12-28). The server refuses too. */
+	const observing = getContext<(() => boolean) | undefined>(OBSERVING);
 
 	let stage = $state<'idle' | 'asking' | 'saving'>('idle');
 
@@ -54,7 +59,7 @@
 	}
 
 	async function choose() {
-		if (stage !== 'idle') return;
+		if (stage !== 'idle' || observing?.()) return;
 		// All read before asking: a refresh meanwhile can change the row under the question.
 		const done = saved();
 		const asked = question();
@@ -114,6 +119,7 @@
 	variant="secondary"
 	busy={stage === 'saving'}
 	busyLabel="Saving"
+	disabled={observing?.()}
 	aria-label={route ? `${label} ${route.name} to ${flight.callsign}` : undefined}
 	onclick={choose}
 >

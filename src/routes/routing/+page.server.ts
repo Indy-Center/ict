@@ -22,7 +22,8 @@ type Visit = Pick<RequestEvent, 'fetch' | 'platform' | 'locals' | 'url'>;
  * Dev only, `?demo`: invented flights in every state, against the sample routes. `?demo=IND_APP`
  * shows them as that position sees them, `?demo=none` as someone on no position does.
  * `&universe=sweatbox1` (or `sweatbox2`) puts the position on that sweatbox, and `&instructor`
- * makes the member an instructor there. Choices are kept in the local database, as the page's are.
+ * makes the member an instructor there; `&observer` makes them one observing the position. Choices
+ * are kept in the local database, as the page's are.
  */
 function visitor({ fetch, platform, locals, url }: Visit) {
 	const env = platform?.env;
@@ -32,7 +33,8 @@ function visitor({ fetch, platform, locals, url }: Visit) {
 			fetch,
 			url.searchParams.get('demo') ?? '',
 			universe === 'sweatbox1' || universe === 'sweatbox2' ? universe : 'live',
-			url.searchParams.has('instructor')
+			url.searchParams.has('instructor'),
+			url.searchParams.has('observer')
 		);
 		return { ...member, demo: true, env: { DB: env?.DB } };
 	}
@@ -68,11 +70,12 @@ async function readLists(
  */
 async function keepListed(
 	{ scope, flights, valid }: Watch,
-	{ universe, callsign, open }: Watcher,
+	{ universe, callsign, observer, open }: Watcher,
 	{ env, now }: ReturnType<typeof visitor>,
 	view: string | undefined
 ) {
-	if (!env?.DB || universe !== 'live') return;
+	// An observer's page isn't a controller's: it puts no flight on a list.
+	if (!env?.DB || universe !== 'live' || observer) return;
 	const told = sharedView(view, scope);
 	if (!told && scope.kind === 'pick') return;
 	const hidden = told ?? new Set('staffed' in scope ? scope.staffed : []);
@@ -121,7 +124,7 @@ type Field = (name: string) => string;
  * take back the one there is.
  *
  * Anyone whose own lists have the flight may (the maintainer, ict 0015), and the last one saved
- * wins. Throws when their lists can't be read.
+ * wins; an observer may not (the user, 2026-12-28). Throws when their lists can't be read.
  */
 async function choose(
 	event: RequestEvent,
@@ -131,6 +134,7 @@ async function choose(
 	const field: Field = (name) => String(form.get(name) ?? '').trim();
 	const who = visitor(event);
 	const { watch, watcher } = await watchFor(who);
+	if (watcher?.observer) return fail(403, { message: OBSERVING });
 
 	const key = rowKey({
 		callsign: field('callsign'),
@@ -172,6 +176,8 @@ async function choose(
 	if (!DB) throw new Error('No database to keep the choice in');
 	await saveChoice(DB, watcher.universe, flight, plan, choice, who.now);
 }
+
+const OBSERVING = "You're observing this position, so you can't change its flights.";
 
 type Offered = SettledRoute & { needsCoordination: boolean };
 
