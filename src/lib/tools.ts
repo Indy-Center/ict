@@ -30,12 +30,11 @@ export type ToolGroup = {
 	tools: readonly Tool[];
 };
 
-// Charts is an Indy Center app of its own, so its address, description and
-// icon come from Centerline's list.
-const charts = INDY_CENTER_APPS.find((app) => app.label === 'Charts');
-
-/** Where Charts is, without a trailing slash. */
-export const CHARTS_URL = (charts?.href ?? 'https://charts.flyindycenter.com').replace(/\/$/, '');
+/**
+ * Where Charts is, without a trailing slash. An Indy Center app of its own,
+ * listed here as one of the tools and not in Centerline's Apps menu.
+ */
+export const CHARTS_URL = 'https://charts.flyindycenter.com';
 
 /** The vNAS airspace manager, open at Indy Center. It also has the restrictions. */
 export const AIRSPACE_URL = 'https://airspace.virtualnas.net/ZID';
@@ -73,8 +72,8 @@ const controllerTools: readonly Tool[] = [
 	{
 		label: 'Charts',
 		href: CHARTS_URL,
-		description: charts?.description ?? 'Airport charts for your session',
-		icon: charts?.icon ?? mdiMap
+		description: 'Airport charts for your session',
+		icon: mdiMap
 	},
 	{
 		label: 'Airspace manager',
@@ -102,6 +101,10 @@ export const TOOLS: readonly Tool[] = TOOL_GROUPS.flatMap((group) => group.tools
 
 /**
  * The app, as the header shows it. "Tools", not "Controller tools": tools for
- * pilots come later. Not in Centerline's INDY_CENTER_APPS yet.
+ * pilots come later. Centerline's entry, so the Apps menu marks it as the
+ * current app.
  */
-export const APP = { label: 'Tools', href: '/' };
+export const APP = INDY_CENTER_APPS.find((app) => app.label === 'Tools') ?? {
+	label: 'Tools',
+	href: 'https://tools.flyindycenter.com'
+};
