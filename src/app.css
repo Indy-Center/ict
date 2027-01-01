@@ -4,3 +4,12 @@
 @import '@indy-center/centerline-tokens/base.css';
 @import '@indy-center/centerline-tokens/fonts.css';
 @source '../node_modules/@indy-center/centerline-svelte';
+
+/*
+ * Room for the scroll bar whether or not the page needs one: a row that opens makes the page long
+ * enough to scroll, and without this the bar's arrival moves everything sideways (seen in Firefox;
+ * the user, 2026-12-27). Centerline sets nothing for it.
+ */
+html {
+	scrollbar-gutter: stable;
+}

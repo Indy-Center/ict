@@ -1,0 +1,108 @@
+import { adrCandidates } from '$lib/routing/adr';
+import type { Flight } from '$lib/routing/flight';
+import { rowKey } from '$lib/routing/identity';
+import type { FinalSettlement, MadeChoice, Universe } from '$lib/routing/listed';
+import { canReturn } from '$lib/routing/overrides';
+import type { NavIndex } from '$lib/routing/path';
+import { isOnRoute, routeTokens } from '$lib/routing/route-text';
+import type { SettledRoute, Settlement } from '$lib/routing/settle';
+import type { Database } from './db';
+import { flights, type FlightRow } from './db/schema';
+import { openIn } from './open-rows';
+import type { RouteData } from './routes-api';
+
+/*
+ * What controllers decided about a flight, the same for everyone who sees it (ict 0014, 0015): keep
+ * the filed route, a CDR is coordinated, return a filed CDR to the route that applies, or give
+ * another route. It's kept on the flight's row, and applied here before any list is sent.
+ */
+
+const COLUMNS = {
+	id: flights.id,
+	callsign: flights.callsign,
+	departure: flights.departure,
+	arrival: flights.arrival,
+	listedAt: flights.listedAt,
+	choiceKind: flights.choiceKind,
+	choiceRoute: flights.choiceRoute,
+	choiceSource: flights.choiceSource,
+	choiceId: flights.choiceId,
+	choiceLabel: flights.choiceLabel,
+	choiceAgainst: flights.choiceAgainst,
+	choicePosition: flights.choicePosition,
+	choiceAt: flights.choiceAt
+};
+
+/** What a list needs of an open row. */
+export type OpenFlight = Pick<FlightRow, keyof typeof COLUMNS>;
+/** One universe's open rows, by `rowKey()`. */
+export type OpenFlights = Map<string, OpenFlight>;
+
+export async function openFlights(db: Database, universe: Universe): Promise<OpenFlights> {
+	const rows = await db.select(COLUMNS).from(flights).where(openIn(universe));
+	return new Map(rows.map((row) => [rowKey(row), row]));
+}
+
+/** The route a choice names, null when it names none. */
+function chosenRoute(row: OpenFlight): SettledRoute | null {
+	const { choiceRoute: text, choiceSource: source, choiceId: id, choiceLabel: label } = row;
+	return text !== null && source !== null && id !== null ? { id, source, text, label } : null;
+}
+
+/**
+ * What the rules said, with the flight's choice made. A choice applies while the filed route is the
+ * one it was made against, and fits what the rules say now; an assigned route also once `isFiled`
+ * says the flight is on it, whatever the rules make of that route. Any other is ignored, so a pilot
+ * who files something else is settled afresh.
+ */
+export function applyChoice(
+	ruled: Settlement,
+	row: OpenFlight | undefined,
+	filedRoute: string,
+	isFiled: (route: SettledRoute) => boolean
+): { settlement: FinalSettlement; choice?: MadeChoice } {
+	if (!row?.choiceKind || !row.choiceAt) return { settlement: ruled };
+	const { choiceKind: kind, choicePosition: position, choiceAt } = row;
+	const choice = { kind, position, at: choiceAt.toISOString() };
+	const { filed, route } = ruled;
+
+	const assigned = kind === 'assigned' ? chosenRoute(row) : null;
+	if (assigned && isFiled(assigned)) {
+		return { settlement: { kind: 'valid', reason: 'assigned', filed: assigned, route }, choice };
+	}
+	if (row.choiceAgainst !== filedRoute) return { settlement: ruled };
+
+	const reroute = { kind: 'issue', issue: 'reroute', filed } as const;
+	if (assigned) {
+		const note = ruled.kind === 'issue' ? ruled.note : null;
+		return { settlement: { ...reroute, route: assigned, note }, choice };
+	}
+	if (ruled.kind === 'valid') {
+		if (kind !== 'returned' || !canReturn(ruled)) return { settlement: ruled };
+		return { settlement: { ...reroute, route, note: null }, choice };
+	}
+	if (kind === 'kept-filed' && ruled.issue === 'reroute') {
+		return { settlement: { kind: 'valid', reason: 'kept-filed', filed, route }, choice };
+	}
+	if (kind === 'coordinated' && ruled.issue === 'coordinate') {
+		return { settlement: { kind: 'valid', reason: 'cdr-coordinated', filed, route }, choice };
+	}
+	return { settlement: ruled };
+}
+
+/** Whether the flight filed this route, compared as `settle` compares one with a candidate. */
+export function hasFiled(
+	flight: Flight,
+	route: SettledRoute,
+	{ data, nav }: { data: Pick<RouteData, 'adrs' | 'classes'>; nav: NavIndex }
+): boolean {
+	const tokens = (text: string) => routeTokens(text, flight.departure, flight.arrival);
+	const filed = tokens(flight.filedRoute);
+	if (isOnRoute(filed, tokens(route.text), route.source)) return true;
+	if (route.source !== 'adr') return false;
+	// An ADR is only the start of a route: the pilot may have changed what comes after it.
+	const options = { anyAltitude: true, nav };
+	return adrCandidates(flight, data.adrs, data.classes, options).some(
+		(candidate) => candidate.id === route.id && candidate.assignable && candidate.filedBy(filed)
+	);
+}

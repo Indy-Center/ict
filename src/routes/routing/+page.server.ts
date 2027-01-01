@@ -1,38 +1,310 @@
 import { dev } from '$app/environment';
-import { demoWatch } from '$lib/server/demo';
-import { watch, type Watch } from '$lib/server/watch';
-import type { PageServerLoad } from './$types';
+import { fail, type RequestEvent } from '@sveltejs/kit';
+import { flightId, rowKey } from '$lib/routing/identity';
+import type { RuledFlight, Watch } from '$lib/routing/listed';
+import { canReturn } from '$lib/routing/overrides';
+import { sharedView, VIEW_COOKIE } from '$lib/routing/preferences';
+import { spaced } from '$lib/routing/route-text';
+import { needsCoordination, type SettledRoute } from '$lib/routing/settle';
+import { SWEATBOXES } from '$lib/routing/wording';
+import { isAuditor } from '$lib/server/auditor';
+import { demoMember } from '$lib/server/demo';
+import { markListed, saveChoice, type NewChoice } from '$lib/server/record';
+import { amendFlight, deleteFlights, fileFlight, readTypedFlight } from '$lib/server/sweatbox';
+import { watchAs, type Watcher } from '$lib/server/watch';
+import type { Actions, PageServerLoad } from './$types';
 
-async function watchOrNull(...args: Parameters<typeof watch>): Promise<Watch | null> {
+type Visit = Pick<RequestEvent, 'fetch' | 'platform' | 'locals' | 'url'>;
+
+/**
+ * Who is asking, and where their flights and routes are read.
+ *
+ * Dev only, `?demo`: invented flights in every state, against the sample routes. `?demo=IND_APP`
+ * shows them as that position sees them, `?demo=none` as someone on no position does.
+ * `&universe=sweatbox1` (or `sweatbox2`) puts the position on that sweatbox, and `&instructor`
+ * makes the member an instructor there; `&observer` makes them one observing the position. Choices
+ * are kept in the local database, as the page's are.
+ */
+function visitor({ fetch, platform, locals, url }: Visit) {
+	const env = platform?.env;
+	if (dev && url.searchParams.has('demo')) {
+		const universe = url.searchParams.get('universe');
+		const member = demoMember(
+			fetch,
+			url.searchParams.get('demo') ?? '',
+			universe === 'sweatbox1' || universe === 'sweatbox2' ? universe : 'live',
+			url.searchParams.has('instructor'),
+			url.searchParams.has('observer')
+		);
+		return { ...member, demo: true, env: { DB: env?.DB } };
+	}
+	const now = new Date();
+	return { fetcher: fetch, session: locals.session, now, feedKey: undefined, demo: false, env };
+}
+
+const watchFor = ({ fetcher, env, session, now, feedKey }: ReturnType<typeof visitor>) =>
+	watchAs(fetcher, env, session, now, feedKey);
+
+/** The member's lists, null when they can't be read; what is on them is marked as listed. */
+async function readLists(
+	who: ReturnType<typeof visitor>,
+	view: string | undefined
+): Promise<Watch | null> {
 	try {
-		return await watch(...args);
+		const { watch, watcher } = await watchFor(who);
+		if (watcher) await keepListed(watch, watcher, who, view);
+		return watch;
 	} catch (error) {
 		console.error('Watch unavailable', error);
 		return null;
 	}
 }
 
-export const load: PageServerLoad = async ({ fetch, platform, locals, depends, url }) => {
-	// The page re-runs this every 15 seconds to refresh the list.
-	depends('app:watch');
-	// Dev only: invented flights in every state, against the sample routes.
-	// `?demo=IND_APP` shows them as that position sees them, `?demo=none` as someone on no position does.
-	if (dev && url.searchParams.has('demo')) {
-		return {
-			signedIn: true,
-			sample: true,
-			watch: await demoWatch(fetch, url.searchParams.get('demo') ?? ''),
-			openAll: url.searchParams.has('open')
-		};
+/**
+ * Records the first time a live flight is on a controller's page (ict 0015). Not one at an airport
+ * the page isn't listing: one the member turned off, or one staffed below them that they haven't
+ * asked to see (the user, 2026-12-28). Those are settings their browser keeps, and it says which
+ * airports in a cookie, `view`. Until it has, for the lists the member has now, nothing is marked
+ * that a setting could leave out: a mark can't be taken back. Failing never costs the member their
+ * lists.
+ */
+async function keepListed(
+	{ scope, flights, valid }: Watch,
+	{ universe, callsign, observer, open }: Watcher,
+	{ env, now }: ReturnType<typeof visitor>,
+	view: string | undefined
+) {
+	// An observer's page isn't a controller's: it puts no flight on a list.
+	if (!env?.DB || universe !== 'live' || observer) return;
+	const told = sharedView(view, scope);
+	if (!told && scope.kind === 'pick') return;
+	const hidden = told ?? new Set('staffed' in scope ? scope.staffed : []);
+	const ids = [...flights, ...valid].flatMap((flight) => {
+		const row = open.get(rowKey(flight));
+		return row && row.listedAt === null && !hidden.has(flight.departure) ? [row.id] : [];
+	});
+	if (ids.length === 0) return;
+	try {
+		// One who picks their airports isn't working any of them.
+		await markListed(env.DB, ids, scope.kind === 'pick' ? null : callsign, now);
+	} catch (error) {
+		console.error("Couldn't record which flights were listed", error);
 	}
-	const source = platform?.env.ROUTES_SOURCE;
+}
+
+export const load: PageServerLoad = async (event) => {
+	// The page re-runs this every 15 seconds to refresh the list.
+	event.depends('app:watch');
+	const who = visitor(event);
 	// The hook sends members who are signed out away; this is identity failing to answer.
-	if (!locals.session) return { signedIn: false, openAll: false, sample: false, watch: null };
+	if (!who.session) return { signedIn: false, openAll: false, sample: false, watch: null };
+	// `&auditor` stands in for the audit's role on the demo, here and on the audit itself.
+	const audit = who.demo ? '/routing/audit?demo&auditor' : '/routing/audit';
 	return {
 		signedIn: true,
-		openAll: false,
+		// Dev only, as the demo is.
+		openAll: who.demo && event.url.searchParams.has('open'),
 		// Without the CMS, the routes are invented and the page says so.
-		sample: source !== 'cms',
-		watch: await watchOrNull(fetch, source, locals.session, new Date())
+		sample: who.demo || event.platform?.env?.ROUTES_SOURCE !== 'cms',
+		watch: await readLists(who, event.cookies.get(VIEW_COOKIE)),
+		auditLink: isAuditor(event) ? audit : undefined,
+		// For every member, on a position or not: it needs none.
+		searchLink: who.demo ? '/routing/search?demo' : '/routing/search'
 	};
+};
+
+/** What a controller asks for, before who they are. `needsCoordination`: it must be confirmed. */
+type Asked = Pick<NewChoice, 'kind' | 'route'> & { needsCoordination: boolean };
+type Field = (name: string) => string;
+
+/**
+ * Saves a choice about the flight the form names by `callsign`, `departure`, `arrival` and
+ * `filedRoute`, as its row showed them. `ask` makes the choice from the flight as the rules alone
+ * have it and the routes its row offers: null when it doesn't fit the flight any more, `undo` to
+ * take back the one there is.
+ *
+ * Anyone whose own lists have the flight may (the maintainer, ict 0015), and the last one saved
+ * wins; an observer may not (the user, 2026-12-28). Throws when their lists can't be read.
+ */
+async function choose(
+	event: RequestEvent,
+	ask: (flight: RuledFlight, field: Field, offered: Offered[]) => Asked | 'undo' | null
+) {
+	const form = await event.request.formData();
+	const field: Field = (name) => String(form.get(name) ?? '').trim();
+	const who = visitor(event);
+	const { watch, watcher } = await watchFor(who);
+	if (watcher?.observer) return fail(403, { message: OBSERVING });
+
+	const key = rowKey({
+		callsign: field('callsign'),
+		departure: field('departure'),
+		arrival: field('arrival')
+	});
+	const isIt = (flight: Parameters<typeof rowKey>[0]) => rowKey(flight) === key;
+	const listed = [...watch.flights, ...watch.valid].find(isIt);
+	const lists = listed && watcher?.ruled();
+	const flight = lists && [...lists.flights, ...lists.valid].find(isIt);
+	const plan = flight && watcher?.feed.get(flight.callsign)?.plan;
+	if (!who.session || !watcher || !listed || !flight || !plan) {
+		return fail(403, { message: "That flight isn't on your list." });
+	}
+
+	const asked =
+		spaced(flight.filedRoute) === spaced(field('filedRoute'))
+			? ask(flight, field, [...offeredOn(listed), ...offeredOn(flight)])
+			: null;
+	if (!asked) {
+		return fail(409, { message: "That flight's plan changed. Check the row again." });
+	}
+	const confirmed = field('confirmed') === 'true';
+	if (asked !== 'undo' && asked.needsCoordination && !confirmed) {
+		return fail(400, { message: 'Confirm the coordination first.' });
+	}
+
+	const choice =
+		asked === 'undo'
+			? null
+			: {
+					kind: asked.kind,
+					route: asked.route,
+					coordinated: asked.kind === 'coordinated' || confirmed,
+					cid: String(who.session.user.cid),
+					position: watcher.callsign
+				};
+	const { DB } = who.env ?? {};
+	if (!DB) throw new Error('No database to keep the choice in');
+	await saveChoice(DB, watcher.universe, flight, plan, choice, who.now);
+}
+
+const OBSERVING = "You're observing this position, so you can't change its flights.";
+
+type Offered = SettledRoute & { needsCoordination: boolean };
+
+/**
+ * The routes a row offers to give instead. Among them, for a filed CDR awaiting coordination, the
+ * route that applies (the user, 2026-12-28): it is the rules' own, so nothing to coordinate.
+ */
+const offeredOn = ({ settlement, others }: Watch['flights'][number] | Watch['valid'][number]) => [
+	...(settlement.kind === 'issue' ? (settlement.alternatives ?? []) : []),
+	...(settlement.kind === 'issue' && settlement.issue === 'coordinate' && settlement.route
+		? [{ ...settlement.route, needsCoordination: false }]
+		: []),
+	...others
+];
+
+/**
+ * What an instructor on a sweatbox acts with, null for anyone else: only they file and delete
+ * flights (the maintainer's ruling). Throws when their lists can't be read.
+ */
+async function instructing(event: RequestEvent) {
+	const who = visitor(event);
+	const { watch, watcher } = await watchFor(who);
+	const { scope, flights, valid } = watch;
+	if (!who.session || !watcher || !('instructor' in scope && scope.instructor)) return null;
+	const { universe, feed, watched } = watcher;
+	if (universe === 'live') return null;
+	const { DB } = who.env ?? {};
+	if (!DB) throw new Error('No database to keep the flight in');
+	const cid = String(who.session.user.cid);
+	return { DB, universe, feed, watched, cid, now: who.now, listed: [...flights, ...valid] };
+}
+type Instructing = NonNullable<Awaited<ReturnType<typeof instructing>>>;
+
+const notInstructing = () =>
+	fail(403, { message: 'Only an instructor on a sweatbox can file flights.' });
+
+/**
+ * Ends the flights the form names, each `flight` a `rowKey`, whoever filed them. All of them or
+ * none: one that is open but not on the instructor's own lists refuses the rest. One no longer open
+ * was ended by someone else, which is what was asked.
+ */
+async function end(
+	event: RequestEvent,
+	write: (seat: Instructing, named: Instructing['listed']) => Promise<void>
+) {
+	const seat = await instructing(event);
+	if (!seat) return notInstructing();
+	const form = await event.request.formData();
+	const keys = new Set(form.getAll('flight').map(String));
+	const named = seat.listed.filter((flight) => keys.has(rowKey(flight)));
+	const listed = new Set(named.map(rowKey));
+	const isElsewhere = [...seat.feed.values()].some(({ callsign, plan }) => {
+		const key = plan && rowKey(flightId(callsign, plan));
+		return key !== null && keys.has(key) && !listed.has(key);
+	});
+	if (isElsewhere) return fail(403, { message: "That flight isn't on your list." });
+	await write(seat, named);
+}
+
+export const actions: Actions = {
+	/** Leave a flight that needs a reroute on the route it filed. */
+	keep: (event) =>
+		choose(event, ({ settlement }) =>
+			settlement.kind === 'issue' && settlement.issue === 'reroute'
+				? {
+						kind: 'kept-filed',
+						route: null,
+						needsCoordination: needsCoordination(settlement, 'filed', [])
+					}
+				: null
+		),
+	/** The filed CDR was coordinated: asking is the confirmation. */
+	coordinated: (event) =>
+		choose(event, ({ settlement }) =>
+			settlement.kind === 'issue' && settlement.issue === 'coordinate'
+				? { kind: 'coordinated', route: null, needsCoordination: false }
+				: null
+		),
+	/** Put an accepted filed CDR back to the route that applies, which never needs coordination. */
+	return: (event) =>
+		choose(event, ({ settlement }) =>
+			settlement.kind === 'valid' && canReturn(settlement)
+				? { kind: 'returned', route: settlement.route, needsCoordination: false }
+				: null
+		),
+	/** Give another of the row's routes, named by `source`, `id` and `route`, its text. */
+	assign: (event) =>
+		choose(event, (_, field, offered) => {
+			const route = offered.find(
+				({ source, id, text }) =>
+					source === field('source') && id === field('id') && text === field('route')
+			);
+			return route ? { kind: 'assigned', route, needsCoordination: route.needsCoordination } : null;
+		}),
+	undo: (event) => choose(event, () => 'undo'),
+	/** File a flight on the instructor's sweatbox. */
+	file: async (event) => {
+		const seat = await instructing(event);
+		if (!seat) return notInstructing();
+		const form = await event.request.formData();
+		const field: Field = (name) => String(form.get(name) ?? '').trim();
+		const read = readTypedFlight(field, seat.watched);
+		if ('errors' in read) return fail(400, { errors: read.errors });
+
+		const { DB, universe, feed, cid, now } = seat;
+		const { typed } = read;
+		const { callsign } = typed;
+		if (feed.has(callsign) || !(await fileFlight(DB, universe, typed, cid, now))) {
+			const message = `${callsign} is already filed on ${SWEATBOXES[universe]}.`;
+			return fail(409, { errors: { callsign: message } });
+		}
+	},
+	/**
+	 * The flight the form names (`flight`, a `rowKey`) was amended to the route it is to be given:
+	 * its plan now reads that route. A sweatbox has no pilot to refile and no feed to show it.
+	 */
+	amend: async (event) => {
+		const seat = await instructing(event);
+		if (!seat) return notInstructing();
+		const key = String((await event.request.formData()).get('flight') ?? '');
+		const flight = seat.listed.find((listed) => rowKey(listed) === key);
+		if (!flight) return fail(403, { message: "That flight isn't on your list." });
+		const { settlement } = flight;
+		if (settlement.kind !== 'issue' || settlement.issue !== 'reroute' || !settlement.route) {
+			return fail(409, { message: `${flight.callsign} has no route to amend to.` });
+		}
+		await amendFlight(seat.DB, seat.universe, flight, settlement.route.text);
+	},
+	delete: (event) => end(event, ({ DB, universe }, named) => deleteFlights(DB, universe, named))
 };

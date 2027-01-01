@@ -14,6 +14,7 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+.dev.vars
 
 # Vite
 vite.config.js.timestamp-*

@@ -23,7 +23,7 @@
 		/** The airports turned off. */
 		hidden?: string[];
 		onhidden?: (codes: string[]) => void;
-		/** Whether airports staffed below show too; left out when nothing is below the member. */
+		/** Whether airports staffed below show too; left out when it isn't theirs to choose. */
 		below?: boolean;
 		onbelow?: (on: boolean) => void;
 	} = $props();
@@ -57,12 +57,10 @@
 	</Field>
 	{#if below !== undefined}
 		<Switch
-			label="Show staffed positions below"
+			label="Show positions below"
 			class="mt-6"
 			bind:checked={() => below, (on) => onbelow?.(on)}
-		>
-			Also list flights the positions below you are handling.
-		</Switch>
+		/>
 	{/if}
 	{#if airports}
 		<div role="group" aria-labelledby="airports-label" class="mt-6">

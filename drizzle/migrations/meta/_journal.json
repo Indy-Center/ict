@@ -1,0 +1,34 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1798402697525,
+      "tag": "0000_flights",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1798404503224,
+      "tag": "0001_flight_missing_since",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798406554494,
+      "tag": "0002_flight_callsign_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1798413980577,
+      "tag": "0003_flight_open_index",
+      "breakpoints": true
+    }
+  ]
+}

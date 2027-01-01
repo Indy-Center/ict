@@ -29,6 +29,13 @@ jobs:
       - name: Build
         run: npm run build
 
+      # Before the deploy, so new code never runs against the old schema.
+      - name: Apply D1 migrations
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_WORKERS_API_KEY }}
+          command: d1 migrations apply ict-db --remote
+
       - name: Deploy
         uses: cloudflare/wrangler-action@v3
         with:

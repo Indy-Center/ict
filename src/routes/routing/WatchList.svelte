@@ -1,47 +1,26 @@
 <script lang="ts">
-	import {
-		Badge,
-		Button,
-		Chip,
-		CopyButton,
-		Disclosure,
-		EmptyState,
-		Icon,
-		Panel
-	} from '@indy-center/centerline-svelte';
+	import { Badge, Chip, EmptyState, Icon, Panel } from '@indy-center/centerline-svelte';
 	import { mdiAirplaneAlert } from '@mdi/js';
-	import { amendCommand, loadCommand } from '$lib/routing/crc';
-	import { formatAltitude } from '$lib/routing/flight';
-	import type { IssueKind } from '$lib/routing/review';
-	import type { Watch } from '$lib/server/watch';
+	import { MANUALLY_ASSIGNED, routeName, SWEATBOXES } from '$lib/routing/wording';
+	import type { Snippet } from 'svelte';
+	import type { Watch, WatchedFlight } from '$lib/routing/listed';
+	import Choice from './Choice.svelte';
+	import FlightRow from './FlightRow.svelte';
 
 	let {
 		watch,
 		openAll = false,
-		hidden = []
+		hidden = [],
+		rowEnd
 	}: {
-		watch: Watch;
+		watch: Omit<Watch, 'valid'>;
 		/** Every row open from the start (the dev demo's `&open`). */
 		openAll?: boolean;
 		/** Airports whose flights are left out: turned off, or staffed below the member. */
 		hidden?: string[];
+		/** After each flight's line: an instructor's Delete on a sweatbox. */
+		rowEnd?: Snippet<[WatchedFlight]>;
 	} = $props();
-
-	const LABELS: Record<IssueKind, { text: string; variant: 'orange' | 'yellow' }> = {
-		reroute: { text: 'Reroute', variant: 'orange' },
-		'confirm-rnav': { text: 'Confirm RNAV', variant: 'yellow' }
-	};
-
-	const NAV: Record<string, string> = {
-		pbn: 'R in Item 10, PBN/ codes decide',
-		equipment: 'G but no R: ask the pilot',
-		none: 'none shown'
-	};
-
-	type Flight = Watch['flights'][number];
-
-	/** Flights whose pilot has confirmed RNAV, so their RNAV route shows. */
-	let confirmedRnav = $state<Record<string, boolean>>({});
 
 	/**
 	 * Which rows are open, by callsign. Kept here, not passed in, so the 15-second refresh
@@ -49,224 +28,139 @@
 	 */
 	let openRows = $state<Record<string, boolean>>({});
 
-	const has = (flight: Flight, kind: IssueKind) => flight.issues.some((i) => i.kind === kind);
-
-	/**
-	 * The route a row is asking for. A reroute: the RNAV one once the pilot has confirmed it (or
-	 * when there's no other), otherwise the one that needs no confirming. A Confirm RNAV row: the
-	 * conventional route, until the pilot confirms and the filed route stands. Null otherwise.
-	 */
-	function rerouteTo(flight: Flight): string | null {
-		const confirmed = confirmedRnav[flight.callsign] === true;
-		if (has(flight, 'reroute')) {
-			if (flight.rnavRoute && (confirmed || !flight.route)) return flight.rnavRoute.text;
-			return flight.route?.text ?? null;
-		}
-		if (has(flight, 'confirm-rnav') && !confirmed) return flight.route?.text ?? null;
-		return null;
-	}
-
-	/** What to do, in a few words, for the row's one line. */
-	function action(flight: Flight): string {
-		const target = rerouteTo(flight);
-		if (target) {
-			const onlyIf =
-				has(flight, 'reroute') && !flight.route && flight.rnavRoute
-					? ` (if ${flight.rnavRoute.needs})`
-					: '';
-			return `Amend route to ${target}${onlyIf}`;
-		}
-		if (has(flight, 'confirm-rnav') && flight.rnavRoute) {
-			const needs = flight.rnavRoute.needs;
-			if (confirmedRnav[flight.callsign]) return `${needs} confirmed: filed route is correct`;
-			return `Ask: ${needs}? Filed route needs it`;
-		}
-		return '';
-	}
-
 	const count = $derived(watch.flights.length);
+	/** The badge beside the chip: a route a controller assigned says so here as in "Valid". */
+	const tags = (flight: WatchedFlight) =>
+		flight.choice?.kind === 'assigned' ? [MANUALLY_ASSIGNED] : [];
 	/** The airports watched, where the member doesn't have all of Indy Center. */
 	const airports = $derived(
 		watch.scope.kind === 'session' || watch.scope.kind === 'pick'
 			? watch.scope.airports.filter((code) => !hidden.includes(code))
 			: null
 	);
+	/** The airports to show: none for one who picks theirs in Settings. */
+	const chips = $derived(watch.scope.kind === 'session' ? (airports ?? []) : []);
+	/** The sweatbox the member is on, null on the live network. */
+	const sweatbox = $derived('universe' in watch.scope ? SWEATBOXES[watch.scope.universe] : null);
+	/** The member is observing the position: they can't make a choice about its flights. */
+	const observing = $derived('observer' in watch.scope && watch.scope.observer);
+	/** Why the list is empty, when it's because no airport is watched; otherwise nothing. */
 	const why = $derived.by(() => {
-		if (airports?.length !== 0) {
-			return 'Every departure you watch has filed the route that applies to it.';
-		}
+		if (airports?.length !== 0) return null;
 		return watch.scope.kind === 'pick'
 			? 'Every departure airport is turned off in Settings.'
 			: 'Every airport you cover is staffed below you. Settings can show their flights too.';
 	});
 </script>
 
-<!--
-	The route to amend to, then, once the aircraft has connected, the two CRC commands that amend
-	it, in order: `.fp` loads the plan into the Flight Plan Editor, `.am RTE` sets its route.
-	Prefiles get the route only (the user's call).
--->
-{#snippet amendTo(flight: Flight, text: string)}
-	<div class="mt-1 flex items-start gap-2">
-		<p class="min-w-0 flex-1 font-mono text-lg font-semibold break-words">{text}</p>
-		<CopyButton {text} label="{flight.callsign}'s new route" />
-	</div>
-	{#if flight.status === 'ground'}
-		{@render crcSteps(flight, text)}
-	{/if}
-{/snippet}
-
-{#snippet crcSteps(flight: Flight, text: string)}
-	<p class="text-muted-foreground mt-3 text-sm font-medium">In CRC's Messages window</p>
-	<ol class="mt-1 space-y-1">
-		<li class="flex items-center gap-2">
-			<span class="text-muted-foreground w-4 text-sm">1</span>
-			<p class="min-w-0 flex-1 font-mono break-words">{loadCommand(flight.callsign)}</p>
-			<CopyButton
-				text={loadCommand(flight.callsign)}
-				label="{flight.callsign}'s Flight Plan Editor command"
-			/>
-		</li>
-		<li class="flex items-center gap-2">
-			<span class="text-muted-foreground w-4 text-sm">2</span>
-			<p class="min-w-0 flex-1 font-mono break-words">{amendCommand(text)}</p>
-			<CopyButton text={amendCommand(text)} label="{flight.callsign}'s route amendment command" />
-		</li>
-	</ol>
-{/snippet}
-
 <Panel title="Needs attention ({count})" level={2} flush>
 	{#snippet icon()}<Icon path={mdiAirplaneAlert} />{/snippet}
 	<!--
 		The departure airports watched, when the member is controlling below center. Center has all
-		of Indy Center, and everyone else picks theirs in Settings: no chips.
+		of Indy Center, and everyone else picks theirs in Settings: no chips. On a sweatbox, which
+		one comes first, whatever the position.
 	-->
-	{#if watch.scope.kind === 'session' && airports?.length}
-		<ul
-			class="border-border flex flex-wrap gap-2 border-b px-4 py-3"
-			aria-label="Departure airports watched"
-		>
-			{#each airports as airport (airport)}
-				<li><Chip>{airport}</Chip></li>
-			{/each}
-		</ul>
+	{#if sweatbox || observing || chips.length}
+		<div class="border-border flex flex-wrap items-center gap-2 border-b px-4 py-3">
+			{#if sweatbox}<Badge variant="orange" pill>{sweatbox}</Badge>{/if}
+			<!-- Why an observer's buttons are disabled. -->
+			{#if observing}<Badge pill>Observing</Badge>{/if}
+			{#if chips.length}
+				<ul class="flex flex-wrap gap-2" aria-label="Departure airports watched">
+					{#each chips as airport (airport)}
+						<li><Chip>{airport}</Chip></li>
+					{/each}
+				</ul>
+			{/if}
+		</div>
 	{/if}
 
 	{#if count === 0}
-		<EmptyState title="Nothing needs attention" level={3} class="py-8">
-			{why}
-		</EmptyState>
+		{#if why}
+			<EmptyState title="Nothing needs attention" level={3} class="py-8">{why}</EmptyState>
+		{:else}
+			<EmptyState size="inline" class="px-4 py-3">Nothing needs attention.</EmptyState>
+		{/if}
 	{:else}
 		<ul class="divide-border divide-y">
 			{#each watch.flights as flight (flight.callsign)}
-				{@const open = openRows[flight.callsign] ?? openAll}
-				{@const target = rerouteTo(flight)}
-				<li class="flex items-start gap-2 px-4">
-					<Disclosure
-						class="min-w-0 flex-1"
+				{#if flight.settlement.issue === 'coordinate'}
+					{@const { filed, route } = flight.settlement}
+					<FlightRow
+						{flight}
+						status="coordinate"
+						named={filed}
+						amend={route}
+						actionLine={route
+							? 'Coordinate the filed route, or amend to'
+							: 'Coordinate the filed route'}
+						copyClosed
 						bind:open={
 							() => openRows[flight.callsign] ?? openAll,
 							(open) => (openRows[flight.callsign] = open)
 						}
 					>
-						{#snippet summary()}
-							<span class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-								<span class="font-mono font-semibold">{flight.callsign}</span>
-								<span class="text-muted-foreground font-mono text-sm">
-									{flight.departure}–{flight.arrival}
-								</span>
-								{#each flight.issues as issue (issue.kind)}
-									<Badge variant={LABELS[issue.kind].variant} size="sm">
-										{LABELS[issue.kind].text}
-									</Badge>
-								{/each}
-								<span class="min-w-0 truncate text-sm">{action(flight)}</span>
-							</span>
-						{/snippet}
-
-						<div class="space-y-3 pb-4">
-							{#if has(flight, 'reroute')}
-								{@const confirmed =
-									flight.route !== null && confirmedRnav[flight.callsign] === true}
-								{@const rnav = flight.rnavRoute !== null && (confirmed || flight.route === null)}
-								{@const shown = rnav ? flight.rnavRoute : flight.route}
-								{#if shown}
-									<div class="border-border rounded-lg border p-3">
-										<p class="text-muted-foreground text-sm font-medium">
-											Amend the route to{rnav ? ` (${flight.rnavRoute?.needs} route)` : ''}
-										</p>
-										{@render amendTo(flight, shown.text)}
-										<p class="text-muted-foreground mt-2 text-sm">
-											Filed route:
-											<span class="font-mono break-words">{flight.filedRoute || 'none filed'}</span>
-										</p>
-										{#if flight.rnavRoute}
-											{#if flight.route}
-												<Button
-													size="sm"
-													variant="secondary"
-													class="mt-3"
-													pressed={confirmed}
-													onclick={() => (confirmedRnav[flight.callsign] = !confirmed)}
-												>
-													Pilot confirms {flight.rnavRoute.needs}
-												</Button>
-											{:else}
-												<p class="mt-2 text-sm">
-													Only if the pilot confirms {flight.rnavRoute.needs}.
-												</p>
-											{/if}
-										{/if}
-									</div>
-								{/if}
-							{/if}
-							{#if has(flight, 'confirm-rnav') && flight.rnavRoute}
-								{@const confirmed = confirmedRnav[flight.callsign] === true}
-								{@const needs = flight.rnavRoute.needs}
-								<!-- Laid out like a reroute row's box, with the confirm button deciding it. -->
-								<div class="border-border rounded-lg border p-3">
-									{#if confirmed}
-										<p class="text-muted-foreground text-sm font-medium">{needs} confirmed</p>
-										<p class="mt-1 font-semibold">The filed route is correct. No amendment.</p>
-									{:else if flight.route}
-										<p class="text-muted-foreground text-sm font-medium">Amend the route to</p>
-										{@render amendTo(flight, flight.route.text)}
-									{:else}
-										<p class="text-muted-foreground text-sm font-medium">Ask the pilot</p>
-										<p class="mt-1 font-semibold">
-											Are you {needs} capable? If not, no route fits; they keep the filed route.
-										</p>
-									{/if}
-									<p class="text-muted-foreground mt-2 text-sm">
-										Filed route:
-										<span class="font-mono break-words">{flight.filedRoute}</span>
-									</p>
-									<Button
-										size="sm"
-										variant="secondary"
-										class="mt-3"
-										pressed={confirmed}
-										onclick={() => (confirmedRnav[flight.callsign] = !confirmed)}
-									>
-										Pilot confirms {needs}
-									</Button>
-								</div>
-							{/if}
-
-							<p class="text-muted-foreground text-sm">
-								<span class="font-mono">{flight.departure} → {flight.arrival}</span>
-								· <span class="font-mono">{flight.aircraftType || 'no type'}</span>
-								· {formatAltitude(flight.altitude)}
-								· {flight.status === 'prefile' ? 'Prefiled' : 'On the ground'}
-								· RNAV: {NAV[flight.navBasis]}
+						{#snippet end()}{@render rowEnd?.(flight)}{/snippet}
+						{#snippet before()}
+							<p class="text-sm">
+								Filed CDR {filed?.label}, which needs coordination with traffic management before it
+								is used.
 							</p>
+							{#if route}
+								<p class="text-muted-foreground text-sm font-medium">
+									Or amend to the route that applies:
+								</p>
+							{/if}
+						{/snippet}
+						<div class="flex flex-wrap gap-2">
+							<Choice {flight} action="coordinated" label="Coordinated with traffic management" />
+							{#if route}
+								<!-- The rules' own route for the flight, so giving it is nothing to coordinate. -->
+								<Choice
+									{flight}
+									action="assign"
+									label="Assign {routeName(route)}"
+									route={{ ...route, name: routeName(route), needsCoordination: false }}
+								/>
+							{/if}
 						</div>
-					</Disclosure>
-					<!-- The route the line names; the CRC commands need two steps, so they're inside. -->
-					{#if target && !open}
-						<CopyButton text={target} label="{flight.callsign}'s new route" class="shrink-0" />
-					{/if}
-				</li>
+					</FlightRow>
+				{:else}
+					{@const { route, note, alternatives } = flight.settlement}
+					<FlightRow
+						{flight}
+						status="reroute"
+						amend={route}
+						tags={tags(flight)}
+						{alternatives}
+						copyClosed
+						bind:open={
+							() => openRows[flight.callsign] ?? openAll,
+							(open) => (openRows[flight.callsign] = open)
+						}
+					>
+						{#snippet end()}{@render rowEnd?.(flight)}{/snippet}
+						{#snippet before()}
+							{#if note}<p class="text-sm">{note}</p>{/if}
+						{/snippet}
+						<!-- A returned flight was accepted on its CDR, so it goes back to that. -->
+						{#if flight.returned}
+							<Choice {flight} action="undo" label="Accept CDR {flight.settlement.filed?.label}" />
+						{:else if flight.validAsFiled}
+							<!--
+								No Undo buttons (the user, 2026-12-28): a choice is changed by making another.
+								Here the filed route is fine by the rules, so keeping it only takes back the
+								route a controller gave, and there is nothing to coordinate.
+							-->
+							<Choice {flight} action="undo" label="Keep the pilot's filed route" />
+						{:else if flight.cdrToCoordinate}
+							<!-- Given a route in place of its filed CDR: the CDR can still be coordinated. -->
+							<Choice {flight} action="coordinated" label="Coordinated with traffic management" />
+						{:else}
+							<Choice {flight} action="keep" label="Keep the pilot's filed route" />
+						{/if}
+					</FlightRow>
+				{/if}
 			{/each}
 		</ul>
 	{/if}

@@ -1,13 +1,22 @@
 <script lang="ts">
 	import '../app.css';
 	import { page } from '$app/state';
-	import { Footer, Header, setColorScheme, Toaster } from '@indy-center/centerline-svelte';
+	import {
+		Footer,
+		Header,
+		setColorScheme,
+		setTimeZone,
+		Toaster
+	} from '@indy-center/centerline-svelte';
 	import TestBuildBanner from '$lib/TestBuildBanner.svelte';
 	import { APP } from '$lib/tools';
 
 	let { data, children } = $props();
 
 	setColorScheme({ fallback: 'dark' });
+	// The time zone picked in the user menu, for every date a page shows. Kept in the cookie only:
+	// identity has no profile setting to save it to.
+	setTimeZone(() => data.timeZone);
 
 	// Identity signs in and out on a GET and needs the page to come back to.
 	const back = $derived(encodeURIComponent(page.url.href));

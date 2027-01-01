@@ -14,16 +14,20 @@
 		"format:check": "prettier --check .",
 		"test": "vitest run",
 		"test:watch": "vitest",
-		"cf-typegen": "wrangler types"
+		"db:generate": "drizzle-kit generate",
+		"db:migrate:local": "wrangler d1 migrations apply ict-db --local",
+		"db:seed:local": "node scripts/seed-flights.ts",
+		"cf-typegen": "wrangler types ./src/worker-configuration.d.ts"
 	},
 	"devDependencies": {
-		"@sveltejs/adapter-cloudflare": "^7.2.10",
+		"@indy-center/adapter-cloudflare": "^7.2.8-indy.3",
 		"@sveltejs/kit": "^2.70.4",
 		"@sveltejs/vite-plugin-svelte": "^7.3.3",
 		"@tailwindcss/vite": "^4.3.5",
 		"@testing-library/jest-dom": "^8.0.0",
 		"@testing-library/svelte": "^5.4.2",
 		"@types/node": "^26.6.12",
+		"drizzle-kit": "^0.31.11",
 		"jsdom": "^31.3.0",
 		"prettier": "^3.10.3",
 		"prettier-plugin-svelte": "^4.2.0",
@@ -40,6 +44,7 @@
 		"@indy-center/centerline-svelte": "^0.4.0",
 		"@indy-center/centerline-tokens": "^0.4.0",
 		"@indy-center/identity": "^1.0.0",
-		"@mdi/js": "^7.4.47"
+		"@mdi/js": "^7.4.47",
+		"drizzle-orm": "^0.45.4"
 	}
 }

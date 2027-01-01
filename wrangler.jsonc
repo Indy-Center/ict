@@ -2,7 +2,14 @@
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "ict",
 	"account_id": "afd63515948c9b2188ce14ef1504b2c1",
-	"main": ".svelte-kit/cloudflare/_worker.js",
+	// Our own entry, not the adapter's output: the org's adapter fork always writes its build to
+	// .svelte-kit/cloudflare/_worker.js, which src/worker.ts wraps.
+	"main": "src/worker.ts",
+	"alias": {
+		"sveltekit-worker": "./.svelte-kit/cloudflare/_worker.js",
+		"$env/dynamic/private": "@indy-center/adapter-cloudflare/env-shim",
+		"$env/dynamic/public": "@indy-center/adapter-cloudflare/env-shim"
+	},
 	"compatibility_date": "2025-09-01",
 	"compatibility_flags": ["nodejs_compat"],
 	"assets": {
@@ -18,9 +25,20 @@
 	},
 	"routes": [{ "pattern": "tools.flyindycenter.com", "custom_domain": true }],
 	"services": [{ "binding": "IDENTITY", "service": "identity" }],
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "ict-db",
+			"database_id": "109fe20c-021d-453b-87be-9e1b00e139c4",
+			"migrations_dir": "./drizzle/migrations"
+		}
+	],
+	// Every minute: src/worker.ts's `scheduled` runs the jobs in src/lib/server/scheduled.ts.
+	"triggers": { "crons": ["* * * * *"] },
 	"env": {
-		// The test build, deployed from the `next` branch. An environment inherits neither vars
-		// nor bindings, so both are repeated.
+		// The test build, deployed from the `next` branch. An environment inherits the cron trigger,
+		// but neither vars nor bindings, so both are repeated. Its database is its own, so unfinished migrations never
+		// run against the live tools' data.
 		"next": {
 			"name": "ict-next",
 			"vars": {
@@ -29,7 +47,15 @@
 				"DEPLOYMENT": "next"
 			},
 			"routes": [{ "pattern": "next.tools.flyindycenter.com", "custom_domain": true }],
-			"services": [{ "binding": "IDENTITY", "service": "identity" }]
+			"services": [{ "binding": "IDENTITY", "service": "identity" }],
+			"d1_databases": [
+				{
+					"binding": "DB",
+					"database_name": "ict-next-db",
+					"database_id": "82716713-e435-4951-b873-9fe5281c8f2b",
+					"migrations_dir": "./drizzle/migrations"
+				}
+			]
 		}
 	}
 }

@@ -1,3 +1,4 @@
+import { flightId } from './identity';
 import type { NavFlightPlan } from './pbn';
 
 /** The parts of a VATSIM feed `flight_plan` the lookup reads. */
@@ -66,8 +67,7 @@ export function toFlight(
 	plan: VatsimFlightPlan
 ): { flight: Flight } | { problem: FlightProblem } {
 	if (plan.flight_rules.toUpperCase() === 'V') return { problem: 'vfr' };
-	const departure = plan.departure.trim().toUpperCase();
-	const arrival = plan.arrival.trim().toUpperCase();
+	const { departure, arrival } = flightId(callsign, plan);
 	if (!departure || !arrival) return { problem: 'no-airports' };
 	const altitude = parseAltitude(plan.altitude);
 	if (altitude === null) return { problem: 'no-altitude' };
