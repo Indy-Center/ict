@@ -81,8 +81,7 @@ describe('watch', () => {
 			region: 'X1',
 			kind: 'WAYPOINT',
 			latitude,
-			longitude,
-			inArea: true
+			longitude
 		});
 		const nav = {
 			fixes: { fixes: [at('SMPHX', 37, -86), at('SMPHZ', 37, -85)] },

@@ -196,10 +196,12 @@ export async function readRouting(
 	fetcher: typeof fetch,
 	env: CmsEnv | undefined
 ): Promise<Routing> {
+	const routes = routeData(fetcher, env);
 	const [data, tree, nav] = await Promise.all([
-		routeData(fetcher, env),
+		routes,
 		facilities(fetcher),
-		navigation(fetcher, env)
+		// A fresh read asks for the fixes the routes name, so it's given this read of them.
+		navigation(fetcher, env, () => routes)
 	]);
 	const coverage = buildCoverage(tree, [
 		...data.adars.map((adar) => adar.departures),
@@ -244,8 +246,8 @@ const flightKey = ({ callsign, plan }: FeedFlight) =>
 	plan ? rowKey(flightId(callsign, plan)) : callsign;
 
 /**
- * `settleDepartures` for a universe's whole feed, once the CMS has been asked for the fixes outside
- * Indy Center's area that ADRs are matched with (ict 0027), all in one lookup. A flight that names one
+ * `settleDepartures` for a universe's whole feed, once the CMS has been asked for the fixes not yet
+ * held that ADRs are matched with (ict 0027), all in one lookup. A flight that names one
  * the lookup couldn't read is in neither list, so it's never listed as valid and then turned into
  * a reroute; but only until it has been in the feed for a minute, when it is settled from the
  * fixes held. `/routing` and the shared record both settle through this, the record without `open`.

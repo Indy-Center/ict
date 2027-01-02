@@ -104,8 +104,12 @@ export function adrCms(
 			if (url.endsWith('/adars')) return Response.json({ adars: [] });
 			if (url.endsWith('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [] });
 			const [read, query] = (url.split('/').pop() ?? '').split('?');
-			// Fixes asked for by name: none beyond those the hourly read gives.
-			if (read === 'fixes' && query !== 'inArea=true') return Response.json({ fixes: [] });
+			// Fixes are asked for by name: those of `nav.fixes` that are asked for.
+			const held = (nav.fixes as { fixes?: { fix: string }[] } | undefined)?.fixes;
+			if (read === 'fixes' && held) {
+				const names = decodeURIComponent(query.slice('ids='.length)).split(',');
+				return Response.json({ fixes: held.filter(({ fix }) => names.includes(fix)) });
+			}
 			if (read in nav) return Response.json(nav[read]);
 			return Response.json(url.endsWith('/positions') ? positions : []);
 		}

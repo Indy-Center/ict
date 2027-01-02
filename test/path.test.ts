@@ -166,14 +166,28 @@ describe('a route as points', () => {
 		});
 	});
 
+	it('takes the first of those that share a name, with no departure airport held', () => {
+		const shared = navIndex({
+			fixes: [at('SMPAD', 10, -40, 'X9'), at('SMPAD', 38, -83)],
+			airports: [],
+			airways: [],
+			procedures: []
+		});
+		expect(drawRoute('SMPAD', 'KSMD', 'KSMB', shared).points.at(-1)).toEqual({
+			name: 'SMPAD',
+			latitude: 10,
+			longitude: -40
+		});
+	});
+
 	describe('a name held by a near fix and a far one', () => {
 		// The far one first, as if nothing but where the route has been could pick the near one.
 		const shared = navIndex({
 			fixes: [
-				{ ...at('SMPEA', 45, -100, 'X9'), inArea: false },
+				at('SMPEA', 45, -100, 'X9'),
 				at('SMPEA', 38, -85),
 				at('SMPEB', 38, -86),
-				{ ...at('SMPEC', 45, -99, 'X9'), inArea: false }
+				at('SMPEC', 45, -99, 'X9')
 			],
 			airports: [{ code: 'KSMC', name: null, latitude: 37, longitude: -87 }],
 			airways: [],
@@ -209,6 +223,61 @@ describe('a route as points', () => {
 			],
 			missed: []
 		});
+	});
+});
+
+describe('which points of a mapped route are in view', () => {
+	// On the departure airport's meridian, where a degree of latitude is about 60 nmi.
+	const nav = navIndex({
+		fixes: [
+			at('SMPVN', 38.5, -86), // 90 nmi out
+			at('SMPVP', 39.9, -86), // 174 nmi out, 84 past SMPVN
+			at('SMPVQ', 40.5, -86), // 210 nmi out, 36 past SMPVP
+			at('SMPVF', 42, -86) // 300 nmi out
+		],
+		airports: [
+			{ code: 'KSMC', name: null, latitude: 37, longitude: -86 },
+			{ code: 'KSMD', name: null, latitude: 36, longitude: -86 }
+		],
+		airways: [],
+		procedures: []
+	});
+	const seen = (text: string, arrival = 'KSMB', departure = 'KSMC') =>
+		mapRoute(text, departure, arrival, nav).points.map(({ name, inView }) => [name, inView]);
+
+	it('holds the departure, the points within 100 nmi of it and one point past them', () => {
+		expect(seen('SMPVN SMPVP SMPVQ SMPVF')).toEqual([
+			['KSMC', true],
+			['SMPVN', true],
+			['SMPVP', true],
+			// Within 100 nmi of SMPVP, but only one point past counts.
+			['SMPVQ', false],
+			['SMPVF', false]
+		]);
+	});
+
+	it('holds no point past that is over 100 nmi from the last within', () => {
+		expect(seen('SMPVN SMPVF')).toEqual([
+			['KSMC', true],
+			['SMPVN', true],
+			['SMPVF', false]
+		]);
+	});
+
+	it('holds an arrival within 100 nmi of the departure, however far the route went', () => {
+		expect(seen('SMPVF', 'KSMD')).toEqual([
+			['KSMC', true],
+			['SMPVF', false],
+			['KSMD', true]
+		]);
+	});
+
+	it('holds none with no departure airport to measure from', () => {
+		expect(seen('SMPVN SMPVP', 'KSMD', 'KSMA')).toEqual([
+			['SMPVN', false],
+			['SMPVP', false],
+			['KSMD', false]
+		]);
 	});
 });
 

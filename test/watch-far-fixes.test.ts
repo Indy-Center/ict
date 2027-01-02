@@ -8,21 +8,21 @@ import { flight, localD1 } from './local-d1';
 
 describe('watch', () => {
 	describe('the far fixes a flight names', () => {
-		// Invented positions, east of the airport: two near fixes, and the rest outside the area.
+		// Invented positions, east of the airport: two near fixes an ADAR names, and the far rest.
 		const at = (fix: string, longitude: number, latitude = 37) => ({
 			fix,
 			region: 'X1',
 			kind: 'WAYPOINT',
 			latitude,
-			longitude,
-			inArea: longitude < -84
+			longitude
 		});
 		const near = [at('SMPQX', -86), at('SMPQY', -85)];
+		// For an airport no flight here leaves: its fixes are asked for as the navigation data is read.
+		const adar = { routeString: '..SMPQX..SMPQY..', departures: ['KSMX'] };
 		// SMPQN is far to the north: a route through it goes round the line.
 		const far = [at('SMPQF', -70), at('SMPQG', -69), at('SMPQN', -80, 50)];
 		const ref = (fix: string) => ({ fix, region: 'X1' });
 		const nav = {
-			fixes: { fixes: near },
 			airports: { airports: [{ code: 'KIND', name: null, latitude: 37, longitude: -87 }] },
 			airways: {
 				airways: [
@@ -93,9 +93,12 @@ describe('watch', () => {
 			/** Settles once a lookup has been sent. */
 			const lookupSent = new Promise<void>((resolve) => (sent = resolve));
 			const fetcher = (async (url: string, init?: RequestInit) => {
+				if (url.endsWith('/adars')) return Response.json({ adars: [adar] });
 				const asked = /\/fixes\?ids=(.*)$/.exec(url);
 				if (!asked) return cms(url, init);
 				const names = decodeURIComponent(asked[1]).split(',').sort();
+				// The navigation data's own lookup, of what the routes name, is always answered.
+				if (names.includes('SMPHA')) return holding(names);
 				lookups.push(names);
 				sent();
 				return state.answer(names, init);
@@ -167,7 +170,8 @@ describe('watch', () => {
 		it('asks for those of every flight in one lookup', async () => {
 			const { poll, lookups } = await worker([FAR, { route: 'SMPQX SMPQG' }], holding);
 			await poll();
-			expect(lookups).toEqual([['SMPQF', 'SMPQG', 'SMPQX']]);
+			// SMPQX is held already: an ADAR names it.
+			expect(lookups).toEqual([['SMPQF', 'SMPQG']]);
 		});
 
 		it('finds an ADR by a line crossed on the leg to one, on the first poll', async () => {
@@ -221,7 +225,7 @@ describe('watch', () => {
 			const { poll, record, lookups } = await worker([{ route: 'SMPQX T97 SMPQY' }], down);
 			expect(await poll()).toMatchObject({ attention: [], fine: [] });
 			expect(await record()).toEqual([]);
-			expect(lookups[0]).toEqual(['SMPQN', 'SMPQX', 'SMPQY']);
+			expect(lookups[0]).toEqual(['SMPQN']);
 			expect(await poll(after(60))).toMatchObject({ attention: [], fine: ['TST1'] });
 		});
 
