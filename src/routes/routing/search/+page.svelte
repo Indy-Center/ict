@@ -18,7 +18,7 @@
 	import { page } from '$app/state';
 	import { formatAltitude } from '$lib/routing/flight';
 	import { SOURCES, type FoundRoute } from '$lib/routing/search';
-	import { COPIED_ON_LEFT, NEW_TAB, routeName, skyVectorUrl } from '$lib/routing/wording';
+	import { COPIED_ON_LEFT, DIRECT, NEW_TAB, routeName, skyVectorUrl } from '$lib/routing/wording';
 	import { APP } from '$lib/tools';
 
 	/*
@@ -226,11 +226,14 @@
 												{route.route}
 											{/if}
 										</p>
-										<CopyButton
-											text={route.route}
-											label={name}
-											class={['shrink-0', COPIED_ON_LEFT]}
-										/>
+										<!-- DIRECT is a word to read, not a route to paste (ict 0034). -->
+										{#if route.route !== DIRECT}
+											<CopyButton
+												text={route.route}
+												label={name}
+												class={['shrink-0', COPIED_ON_LEFT]}
+											/>
+										{/if}
 									</div>
 								{:else}
 									None

@@ -2,6 +2,7 @@
 	import { EmptyState, Field, Select, Spinner, Switch } from '@indy-center/centerline-svelte';
 	import { untrack, type Snippet } from 'svelte';
 	import type { MapPoint, RouteMapData } from '$lib/routing/path';
+	import { routeWords } from '$lib/routing/wording';
 
 	type Route = { label: string; text: string };
 
@@ -31,7 +32,7 @@
 		departure: string;
 		arrival: string;
 		filed: Route;
-		/** The route to give, or a silent ADR's; null when there is none. */
+		/** The route to give, its text empty for one with no fix in it; null when there is none. */
 		given: Route | null;
 		/** The other routes the controller could give, no two with the same text. */
 		others?: Route[];
@@ -63,12 +64,13 @@
 
 	let showLines = $state(false);
 
-	/** The text of the other route picked to draw. */
+	/** The other route picked to draw, in the words the row shows it in: never empty. */
 	let picked = $state<string | null>(null);
-	const pick = $derived(others.find(({ text }) => text === picked) ?? null);
+	const pick = $derived(others.find(({ text }) => routeWords(text) === picked) ?? null);
 
+	/** A filed route with no text is one not filed; a route to give with none is flown direct. */
 	const drawable = $derived(
-		[filed, pick ?? given].filter((route) => route !== null && route.text.trim() !== '') as Route[]
+		[filed.text.trim() ? filed : null, pick ?? given].filter((route) => route !== null)
 	);
 	const address = $derived.by(() => {
 		if (drawable.length === 0) return null;
@@ -101,8 +103,8 @@
 	let fallback: string | null = null;
 
 	/** Picks another route to draw, or goes back to the first option with null. */
-	function choose(text: string | null) {
-		picked = text;
+	function choose(words: string | null) {
+		picked = words;
 		// What is drawn already is what was asked for, so no read will clear an earlier failure.
 		if (shown?.address === address) failed = false;
 	}
@@ -131,7 +133,7 @@
 					reading = false;
 					failed = true;
 					// The picker says what is drawn, and that hasn't changed.
-					picked = shown?.pick?.text ?? null;
+					picked = shown?.pick ? routeWords(shown.pick.text) : null;
 					if (address !== url) fallback = address;
 				}
 			);
@@ -235,12 +237,12 @@
 			<Select
 				{...control}
 				class="sm:w-auto"
-				bind:value={() => pick?.text ?? '', (text) => choose(text === '' ? null : text)}
+				bind:value={() => (pick ? routeWords(pick.text) : ''), (words) => choose(words || null)}
 			>
 				<!-- What the map draws with nothing picked: the route to give, or the filed one alone. -->
 				<option value="">{given?.label ?? 'Filed only'}</option>
 				{#each others as other (other.text)}
-					<option value={other.text}>{other.label}</option>
+					<option value={routeWords(other.text)}>{other.label}</option>
 				{/each}
 			</Select>
 		{/snippet}

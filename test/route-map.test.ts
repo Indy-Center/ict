@@ -466,6 +466,42 @@ describe('route map', () => {
 		expect(asked).toHaveLength(2);
 	});
 
+	describe('a route with no fix in it', () => {
+		const direct = { id: 'D', source: 'adar', label: null, text: '', notes: [] };
+
+		it('is drawn as the route to give', async () => {
+			const { asked } = stubMap();
+			await open({ ...flight, settlement: { ...flight.settlement, route: direct } });
+			await drawing();
+			expect(asked).toEqual([[FILED, '']]);
+			expect(key()).toEqual(['Filed', 'ADAR D']);
+		});
+
+		it('can be picked, named DIRECT in the key, and left again', async () => {
+			const { asked } = stubMap();
+			await open({ ...flight, others: [direct, ...others] });
+			await drawing();
+			await choose(option('ADAR D'));
+			await waitFor(() => expect(key()).toEqual(['Filed', 'ADAR D DIRECT']));
+			expect(picked()).toEqual(['ADAR D']);
+			expect(asked.at(-1)).toEqual([FILED, '']);
+			await choose(standing());
+			await waitFor(() => expect(key()).toEqual(['Filed', 'ADAR T']));
+		});
+
+		it('is still picked when the next pick cannot be read', async () => {
+			const { answer } = stubMap();
+			await open({ ...flight, others: [direct, ...others] });
+			await drawing();
+			await choose(option('ADAR D'));
+			await waitFor(() => expect(key()).toEqual(['Filed', 'ADAR D DIRECT']));
+			answer.next = Promise.reject(new Error('offline'));
+			await choose(option('ADAR LOW'));
+			await within(mapBox()).findByText(FAILED);
+			expect(picked()).toEqual(['ADAR D']);
+		});
+	});
+
 	/** Each line of the drawing as its points. */
 	const linesOf = (svg: HTMLElement) =>
 		[...svg.querySelectorAll('polyline')].map((line) =>

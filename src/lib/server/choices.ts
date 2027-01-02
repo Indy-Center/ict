@@ -6,6 +6,7 @@ import { canReturn } from '$lib/routing/overrides';
 import type { NavIndex } from '$lib/routing/path';
 import { isOnRoute, routeTokens } from '$lib/routing/route-text';
 import type { SettledRoute, Settlement } from '$lib/routing/settle';
+import { routeOfWords } from '$lib/routing/wording';
 import type { Database } from './db';
 import { flights, type FlightRow } from './db/schema';
 import { openIn } from './open-rows';
@@ -45,10 +46,10 @@ export async function openFlights(db: Database, universe: Universe): Promise<Ope
 
 /** The route a choice names, null when it names none. */
 function chosenRoute(row: OpenFlight): SettledRoute | null {
-	const { choiceRoute: text, choiceSource: source, choiceId: id, choiceLabel: label } = row;
+	const { choiceRoute: stored, choiceSource: source, choiceId: id, choiceLabel: label } = row;
 	// The row doesn't keep whose record it is.
-	return text !== null && source !== null && id !== null
-		? { artcc: null, id, source, text, label }
+	return stored !== null && source !== null && id !== null
+		? { artcc: null, id, source, text: routeOfWords(stored), label }
 		: null;
 }
 

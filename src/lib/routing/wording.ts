@@ -66,6 +66,17 @@ export const COPIED_ON_LEFT =
  */
 export const NEW_TAB = (text: string) => `${text} (opens in a new tab)`;
 
+/** The word for a route with no fix in it: shown to the controller, never given to copy (ict 0034). */
+export const DIRECT = 'DIRECT';
+
+/** A route to give as the page shows it and the record stores it, one with no fix in it included. */
+export const routeWords = (text: string) => text || DIRECT;
+
+/** The route those words are of: empty for DIRECT, the word being ICT's and not a place. */
+export const routeOfWords = (words: string) => (words === DIRECT ? '' : words);
+
 /** Where the whole of a route opens in SkyVector (the user, 2026-12-26). */
-export const skyVectorUrl = (departure: string, route: string, arrival: string) =>
-	`https://skyvector.com/?fpl=${encodeURIComponent(`${departure} ${route} ${arrival}`)}`;
+export function skyVectorUrl(departure: string, route: string, arrival: string): string {
+	const parts = [departure, routeOfWords(route), arrival].filter(Boolean);
+	return `https://skyvector.com/?fpl=${encodeURIComponent(parts.join(' '))}`;
+}

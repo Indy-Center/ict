@@ -13,7 +13,13 @@
 	import { remark } from '$lib/routing/remark';
 	import { shownRoute } from '$lib/routing/route-text';
 	import type { SettledRoute } from '$lib/routing/settle';
-	import { COPIED_ON_LEFT, NEW_TAB, routeName, skyVectorUrl } from '$lib/routing/wording';
+	import {
+		COPIED_ON_LEFT,
+		NEW_TAB,
+		routeName,
+		routeWords,
+		skyVectorUrl
+	} from '$lib/routing/wording';
 	import type { WatchedFlight } from '$lib/routing/listed';
 	import Choice from './Choice.svelte';
 	import RouteMap from './RouteMap.svelte';
@@ -115,8 +121,12 @@
 	const given = $derived(amend ? remark(flight, amend.text) : null);
 </script>
 
-<!-- A route's text, opening the whole route in SkyVector (the user, 2026-12-26). -->
-{#snippet onSkyVector(text: string)}
+<!--
+	A route's text, opening the whole route in SkyVector (the user, 2026-12-26). One with no fix in it
+	reads DIRECT, and has no copy button anywhere on the row (ict 0034).
+-->
+{#snippet onSkyVector(route: string)}
+	{@const text = routeWords(route)}
 	<Link
 		href={skyVectorUrl(flight.departure, text, flight.arrival)}
 		target="_blank"
@@ -151,7 +161,13 @@
 				{/each}
 			</div>
 			<div class="flex items-center gap-2">
-				<CopyButton text={route.text} label="{name} for {flight.callsign}" class={COPIED_ON_LEFT} />
+				{#if route.text}
+					<CopyButton
+						text={route.text}
+						label="{name} for {flight.callsign}"
+						class={COPIED_ON_LEFT}
+					/>
+				{/if}
 				<Choice {flight} action="assign" label="Assign" route={{ ...route, name }} />
 			</div>
 		</li>
@@ -201,7 +217,7 @@
 					<span class="flex w-full min-w-0 flex-wrap items-baseline gap-x-2 text-sm">
 						<span class="max-w-full min-w-0 truncate">
 							{actionLine}
-							{#if amend}<span class="font-mono">{amend.text}</span>{/if}
+							{#if amend}<span class="font-mono">{routeWords(amend.text)}</span>{/if}
 						</span>
 						{#if given}
 							<!-- A dot between the two (the user, 2026-12-28), which stays with the remark. -->
@@ -235,11 +251,13 @@
 							<p class="min-w-0 flex-1 font-mono font-semibold break-words">
 								{@render onSkyVector(amend.text)}
 							</p>
-							<CopyButton
-								text={amend.text}
-								label="{flight.callsign}'s new route"
-								class={COPIED_ON_LEFT}
-							/>
+							{#if amend.text}
+								<CopyButton
+									text={amend.text}
+									label="{flight.callsign}'s new route"
+									class={COPIED_ON_LEFT}
+								/>
+							{/if}
 						</dd>
 					</div>
 					<div>
@@ -325,7 +343,7 @@
 		</div>
 	</Disclosure>
 	<!-- The route the line names, without opening the row. -->
-	{#if amend && copyClosed && !open}
+	{#if amend?.text && copyClosed && !open}
 		<CopyButton
 			text={amend.text}
 			label="{flight.callsign}'s new route"

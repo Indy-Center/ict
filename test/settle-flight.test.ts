@@ -197,14 +197,19 @@ describe("the records ICT can't evaluate for a flight", () => {
 		]);
 	});
 
-	it('count a silent ADAR, and not a silent ADR', () => {
+	it('never count a silent ADAR or ADR, with clearance text or without', () => {
 		const silent = { routeString: null, silentRouteString: '..SMPYY..' };
-		const held = known({ adars: [adar('S', silent)], adrs: [adr('Q', silent)] });
-		const settled = settleFlight(filed, held, now);
-		expect(settled.ruled).toMatchObject({ kind: 'valid', filed: { id: 'Q', source: 'adr' } });
-		expect(settled.unchecked).toEqual([
-			{ source: 'adar', id: 'S', label: null, reason: 'silent ADAR' }
-		]);
+		const worded = { ...silent, clearanceSupportAlphas: 'DIRECT' };
+		for (const fields of [silent, worded]) {
+			const byAdar = settleFlight(filed, known({ adars: [adar('S', fields)] }), now);
+			expect(byAdar.ruled).toMatchObject({ kind: 'valid', filed: { id: 'S', source: 'adar' } });
+			// It fits, as any ADAR does, so no ADR is looked for.
+			expect(byAdar.adrsTried).toBe(false);
+			expect(byAdar.unchecked).toEqual([]);
+			const byAdr = settleFlight(filed, known({ adrs: [adr('Q', fields)] }), now);
+			expect(byAdr.ruled).toMatchObject({ kind: 'valid', filed: { id: 'Q', source: 'adr' } });
+			expect(byAdr.unchecked).toEqual([]);
+		}
 	});
 
 	it('count an ADR only when the ADRs are tried', () => {

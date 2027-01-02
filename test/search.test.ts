@@ -113,6 +113,24 @@ describe('route search', () => {
 		});
 	});
 
+	it.each([
+		['its clearance text without DIRECT', 'SMPSA SMPSB DIRECT', 'SMPSA SMPSB', []],
+		['the word DIRECT when that is all its text says', 'DIRECT', 'DIRECT', []],
+		['its silent route, as Silent, with no text', null, 'SMPSF', ['Silent']]
+	])('lists a silent ADAR or ADR by %s', (_, clearanceSupportAlphas, route, notes) => {
+		const silent = {
+			routeString: null,
+			silentRouteString: '..SMPSF..',
+			clearanceSupportAlphas,
+			transitionFixes: []
+		};
+		const held = { classes, adars: [adar('S1', silent)], cdrs: [], adrs: [adr('S2', silent)] };
+		expect(searchRoutes(held, {})).toMatchObject([
+			{ source: 'adar', id: 'S1', route, notes },
+			{ source: 'adr', id: 'S2', route, notes }
+		]);
+	});
+
 	it('finds by departure, and by arrival without leaving out an ADR, which has none', () => {
 		expect(ids({ departure: 'KSMZ' })).toEqual(['D2']);
 		expect(ids({ arrival: 'KSMD' })).toEqual(['R1', 'D1', 'D2']);

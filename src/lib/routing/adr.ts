@@ -5,6 +5,7 @@ import { lineCrossing, type CrossingLine } from './crossing';
 import { drawLegs, routeLegs, type DrawnLeg, type Leg, type NavIndex } from './path';
 import type { NavCriteria } from './pbn';
 import { formatRoute, routeTokens } from './route-text';
+import { silentRules, withoutOutranked } from './silent';
 import type { Adr, AircraftClass } from './types';
 
 /** After every CDR, whose first rank number is lower (ict 0010). */
@@ -74,7 +75,7 @@ export function adrCandidates(
 		covers(line, flight, anyAltitude) &&
 		judgeClasses(line.classCriteria, flight, classIndex).state === 'for';
 
-	const matched = adrs
+	const candidates = adrs
 		.filter((adr) => covers(adr, flight, anyAltitude) && meetsContent(adr.contentCriteria, path))
 		.flatMap((adr) => {
 			const verdict = judgeRecord(adr, flight, classIndex, criteriaIndex);
@@ -87,18 +88,11 @@ export function adrCandidates(
 		})
 		// How a record matched changes no rank.
 		.sort(compareAdrs)
-		.map(({ adr, criteria, found }, place) => ({
-			silent: isSilent(adr),
-			candidate: toCandidate(adr, criteria, found, place, nav, draw)
+		.map(({ adr, criteria, found }, place): Candidate => ({
+			...toCandidate(adr, criteria, found, place, nav, draw),
+			...silentRules(adr, flight)
 		}));
-
-	// A silent record counts only when it's the one ERAM would choose, so never behind an ordinary
-	// one (ict 0020). The rest stay behind it, for a plan that rules it out.
-	const ordinary = matched.findIndex(({ silent }) => !silent);
-	const candidates = matched
-		.filter(({ silent }, place) => !silent || ordinary === -1 || place < ordinary)
-		.map(({ candidate }) => candidate);
-	return { candidates, unchecked };
+	return { candidates: withoutOutranked(candidates), unchecked };
 }
 
 /** Whether a record, or one of its crossing lines, is for the flight's departure and altitude. */
@@ -186,6 +180,7 @@ function afterCrossing(filed: string[], line: CrossingLine, draw: Draw): string[
 	return on.kind === 'airway' && rest[0] === on.id ? [to.name, ...rest] : rest;
 }
 
+/** As an ordinary record's: what a silent one has instead is `silentRules`'s to say. */
 function toCandidate(
 	adr: Adr,
 	requirements: NavCriteria[],
@@ -194,11 +189,10 @@ function toCandidate(
 	nav: NavIndex | undefined,
 	draw: Draw
 ): Candidate {
-	const silent = isSilent(adr);
 	const start = head(adr, transition);
 	const passes = (filed: string[]) =>
 		fixesAlong(filed, nav).find(({ fix }) => fix === transition.fix);
-	/** Did the pilot file this record's own route as far as the fix? Not asked of a silent one. */
+	/** Did the pilot file this record's own route as far as the fix? */
 	const filedBy = (filed: string[]) => {
 		const passed = passes(filed);
 		if (!passed) return false;
@@ -216,13 +210,13 @@ function toCandidate(
 		source: 'adr',
 		// None means conventional, even when the route names a procedure (ict 0021).
 		requirements,
-		// ERAM applies a silent record for its own track: nothing to give or flag (ict 0020).
-		assignable: !silent,
+		assignable: true,
 		needsCoordination: false,
-		filedBy: (filed) => silent || filedBy(filed),
+		filedBy,
 		amendTo: (filed) => {
-			// A route already filed stays as the pilot wrote it, with no fix written in.
-			if (!silent && filedBy(filed)) return filed.join(' ');
+			// A route already filed stays as the pilot wrote it, with no fix written in. Not asked of a
+			// silent record.
+			if (!isSilent(adr) && filedBy(filed)) return filed.join(' ');
 			const passed = passes(filed);
 			if (passed) {
 				// From inside an airway, that airway onward. Otherwise what was filed after the fix, or
@@ -240,7 +234,6 @@ function toCandidate(
 		// The page names the line a record matched by (the user, 2026-12-26).
 		label: line ? `${adr.id} · line ${line.id}` : adr.id,
 		...(line ? { byLine: true } : {}),
-		hidesRest: silent,
 		// By a line, the flight has to be in the line's band as well as the record's.
 		altitudes: {
 			lower: Math.max(adr.lowerAltitude, line?.lowerAltitude ?? 0),

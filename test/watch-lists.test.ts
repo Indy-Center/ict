@@ -326,6 +326,8 @@ describe('watch', () => {
 			['DEMO15', 'ground', 'no-route'],
 			['DEMO16', 'ground', 'no-route'],
 			['DEMO24', 'ground', 'as-filed'],
+			['DEMO26', 'ground', 'as-filed'],
+			['DEMO28', 'ground', 'accepted'],
 			['DEMO5', 'prefile', 'no-route'],
 			['DEMO7', 'ground', 'as-filed'],
 			['DEMO8', 'ground', 'accepted']
@@ -349,6 +351,9 @@ describe('watch', () => {
 			DEMO2: { route: true, assumed: true, note: false },
 			DEMO22: { route: true, assumed: false, note: false },
 			DEMO23: { route: true, assumed: false, note: false },
+			DEMO25: { route: true, assumed: false, note: false },
+			DEMO27: { route: true, assumed: false, note: false },
+			DEMO29: { route: true, assumed: false, note: false },
 			DEMO3: { route: true, assumed: true, note: false },
 			DEMO4: { route: true, assumed: false, note: false },
 			DEMO6: { route: true, assumed: false, note: true }
@@ -438,8 +443,7 @@ describe('watch', () => {
 				id: 'SAMPLE-SDF-ORD-1',
 				label: null,
 				reason: "class ZID SMPLOST isn't defined"
-			},
-			{ source: 'adar', id: 'SAMPLE-SDF-ORD-2', label: null, reason: 'silent ADAR' }
+			}
 		];
 		expect(withAny).toEqual([
 			['attention', 'DEMO23', unchecked],
@@ -450,6 +454,36 @@ describe('watch', () => {
 		expect(given('DEMO23')).toBe('SAMPLE-SDF-ORD-3');
 		// A prop, which SAMPLE-IND-MDW-1 excludes.
 		expect(given('DEMO22')).toBe('SAMPLE-IND-ORD-2');
+	});
+
+	it('shows in the demo what a silent route with clearance text gives, and one without', async () => {
+		const { flights, valid } = await demoWatch(fetcher);
+		const settled = (callsign: string) =>
+			[...flights, ...valid].find((f) => f.callsign === callsign)?.settlement;
+		expect(settled('DEMO25')).toMatchObject({
+			issue: 'reroute',
+			route: { id: 'SAMPLE-CMH-IND-1', text: 'SMPHA SMPHB SMPHC' }
+		});
+		expect(settled('DEMO26')).toMatchObject({
+			reason: 'as-filed',
+			filed: { id: 'SAMPLE-SDF-IND-1' }
+		});
+		expect(settled('DEMO27')).toMatchObject({
+			issue: 'reroute',
+			route: { id: 'SAMPLE-SDF-IND-1', text: '' }
+		});
+		expect(settled('DEMO28')).toMatchObject({
+			reason: 'accepted',
+			filed: { id: 'SAMPLE-SDF-CMH-1' },
+			route: null
+		});
+		// Both kinds of text under "More routes", and not the silent route with none.
+		const offering = flights.find((f) => f.callsign === 'DEMO29');
+		expect(offering?.settlement.route?.id).toBe('SAMPLE-CMH-SDF-1');
+		expect(offering?.others.map(({ id, text }) => [id, text])).toEqual([
+			['SAMPLE-CMH-SDF-2', 'SMPHB'],
+			['SAMPLE-CMH-SDF-3', '']
+		]);
 	});
 
 	it('narrows to the airports a controller is working', async () => {

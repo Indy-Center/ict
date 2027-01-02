@@ -9,7 +9,9 @@ import { parseAltitude } from './flight';
 import { icaoAirport } from './identity';
 import { formatRoute } from './route-text';
 import type { SettledRoute } from './settle';
+import { silentRecord } from './silent';
 import type { Adar, Adr, AircraftClass, Cdr, ClassCriterion, IerrCriterion } from './types';
+import { routeWords } from './wording';
 
 export const SOURCES = ['event', 'adar', 'manual', 'rmt', 'cdr', 'adr'] as const;
 export type Source = (typeof SOURCES)[number];
@@ -21,7 +23,7 @@ export type FoundRoute = Pick<SettledRoute, 'source' | 'id' | 'label'> & {
 	departures: string[];
 	/** None on an ADR: it is the start of a route, whatever the destination. */
 	arrivals: string[];
-	/** As a controller types it. Empty on a record with none. */
+	/** As a controller types it, or DIRECT for a silent record that gives no fix. */
 	route: string;
 	/** Feet, inclusive; null where the source gives none (a CDR). */
 	altitudes: { lower: number; upper: number } | null;
@@ -71,25 +73,37 @@ const idsOf = (criteria: IerrCriterion[]) => criteria.map(({ id }) => id);
 /** A Zulu time as `2026-06-01 12:00Z`. */
 const zulu = (iso: string) => `${iso.slice(0, 10)} ${iso.slice(11, 16)}Z`;
 
-function fromAdar(adar: Adar): FoundRoute[] {
+/**
+ * A record's route, and a silent one's note (ict 0034): one with clearance text is listed by the
+ * route that gives, one with none by its silent route, as "Silent".
+ */
+function routeOf(record: Adar | Adr): { route: string; silent: string[] } {
+	const silent = silentRecord(record);
+	if (silent && silent.given !== null) return { route: routeWords(silent.given), silent: [] };
+	const route = formatRoute(record.routeString ?? record.silentRouteString ?? '');
+	return { route, silent: silent ? ['Silent'] : [] };
+}
+
+function fromAdar(adar: Adar): FoundRoute {
 	const { event } = adar;
-	// ICT has no rule for a silent ADAR (ict 0034), so none is listed.
-	if (adar.routeString === null) return [];
-	const found: FoundRoute = {
+	const { route, silent } = routeOf(adar);
+	return {
 		source: event ? 'event' : adar.source,
 		artcc: adar.artcc,
 		id: adar.id,
 		label: null,
 		departures: adar.departures,
 		arrivals: adar.arrivals,
-		route: formatRoute(adar.routeString),
+		route,
 		altitudes: { lower: adar.lowerAltitude, upper: adar.upperAltitude },
 		classes: adar.classCriteria,
 		criteria: idsOf(adar.ierrCriteria),
 		navEquipment: null,
-		notes: event ? [`${event.name}: ${zulu(event.start)} to ${zulu(event.end)}`] : []
+		notes: [
+			...silent,
+			...(event ? [`${event.name}: ${zulu(event.start)} to ${zulu(event.end)}`] : [])
+		]
 	};
-	return [found];
 }
 
 function fromCdr(cdr: Cdr): FoundRoute {
@@ -112,6 +126,7 @@ function fromCdr(cdr: Cdr): FoundRoute {
 function fromAdr(adr: Adr): FoundRoute {
 	const fixes = [...new Set(adr.transitionFixes.map(({ fix }) => fix))];
 	const lines = adr.crossingLines.map(({ id }) => id);
+	const { route, silent } = routeOf(adr);
 	return {
 		source: 'adr',
 		artcc: adr.artcc,
@@ -119,13 +134,13 @@ function fromAdr(adr: Adr): FoundRoute {
 		label: null,
 		departures: adr.airports,
 		arrivals: [],
-		route: formatRoute(adr.routeString ?? adr.silentRouteString ?? ''),
+		route,
 		altitudes: { lower: adr.lowerAltitude, upper: adr.upperAltitude },
 		classes: adr.classCriteria,
 		criteria: idsOf(adr.ierrCriteria),
 		navEquipment: null,
 		notes: [
-			...(adr.routeString === null && adr.silentRouteString !== null ? ['Silent'] : []),
+			...silent,
 			...(fixes.length
 				? [`Transition ${fixes.length === 1 ? 'fix' : 'fixes'} ${fixes.join(', ')}`]
 				: []),
@@ -153,7 +168,7 @@ export function searchRoutes(lists: RouteLists, filters: Filters): FoundRoute[] 
 			(!filters.departure || cdr.departure === filters.departure) &&
 			(!filters.arrival || cdr.arrival === filters.arrival)
 	);
-	const all = [...lists.adars.flatMap(fromAdar), ...cdrs.map(fromCdr), ...lists.adrs.map(fromAdr)];
+	const all = [...lists.adars.map(fromAdar), ...cdrs.map(fromCdr), ...lists.adrs.map(fromAdr)];
 	const found = all.filter((route) => {
 		const { departure, arrival, source } = filters;
 		if (departure && !route.departures.includes(departure)) return false;

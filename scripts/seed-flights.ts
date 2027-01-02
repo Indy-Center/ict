@@ -210,7 +210,17 @@ const STATES: ((seen: Date) => Partial<NewFlight>)[] = [
 	() => ({ ...REROUTE, center: 'ZYY', departure: 'KYYA' }),
 	() => ({ ...AMENDED, ...covered('tracon', 'YYA_APP'), center: 'ZYY', departure: 'KYYA' }),
 	// SEED17: no center, so only under "All centers", and who covered it can't be known.
-	() => ({ center: null, coverage: 'unknown' })
+	() => ({ center: null, coverage: 'unknown' }),
+	// SEED18: assigned a route with no fix in it, and amended to it.
+	() => ({
+		...AMENDED,
+		...covered('tracon', 'SDF_APP'),
+		departure: 'KSDF',
+		arrival: 'KIND',
+		assignedRoute: 'DIRECT',
+		lastRoute: 'DCT',
+		departedRoute: 'DCT'
+	})
 ];
 
 const rows = STATES.map((state, i) => {

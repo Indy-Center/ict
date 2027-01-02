@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { database } from '../src/lib/server/db';
 import { flights as flightRows } from '../src/lib/server/db/schema';
-import { controller, plan } from './fixtures/feed';
+import { controller, pilot, plan } from './fixtures/feed';
 import {
 	ADR,
 	CDR,
@@ -281,6 +281,39 @@ describe("controllers' choices, shared", () => {
 			// Back to what the rules say: the choice before this one is gone.
 			if (reason === 'as-filed') expect(valid[0].settlement.reason).toBe('as-filed');
 			else expect(flights[0].settlement.route?.text).toBe(GIVEN);
+		});
+
+		it('can be one with no fix in it, recorded as DIRECT, and amended once it departs direct', async () => {
+			const { SAMPLE_ADARS } = await import('../src/lib/server/sample-routes');
+			const direct = {
+				id: 'TST-DIRECT',
+				routeString: null,
+				silentRouteString: '..KORD..',
+				clearanceSupportAlphas: 'DIRECT',
+				classCriteria: [],
+				ierrCriteria: [],
+				order: 9
+			};
+			SAMPLE_ADARS.push({ ...SAMPLE_ADARS[0], ...direct });
+			const named = { artcc: 'ZID', source: 'adar', id: direct.id, route: '' };
+			expect(await act('assign', ground, { ...named, ...confirmed })).toBeUndefined();
+			const [given] = (await sees(approach)).flights;
+			expect(given.settlement.route).toMatchObject({ id: direct.id, text: '' });
+			// The row gives it, so it isn't among the others.
+			expect(given.others.map(({ id }) => id)).not.toContain(direct.id);
+			expect(await rows()).toMatchObject([{ choiceRoute: 'DIRECT', assignedRoute: GIVEN }]);
+
+			file('DCT');
+			expect((await sees(approach)).valid[0].settlement).toMatchObject({
+				reason: 'assigned',
+				filed: { id: direct.id }
+			});
+
+			const { recordDepartures } = await import('../src/lib/server/record');
+			sky.pilots = [pilot('TST1', { route: 'DCT' }, 140)];
+			vi.setSystemTime(Date.now() + 20_000);
+			await recordDepartures(env as never, new Date(), { fetcher, feedKey: 'departs direct' });
+			expect(await rows()).toMatchObject([{ departedRoute: 'DCT', result: 'amended' }]);
 		});
 
 		it('says an altitude to request is still to do', async () => {
