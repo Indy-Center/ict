@@ -88,6 +88,19 @@
 			<dd>{flight.adrMatch === 'line' ? 'By a crossing line' : 'By a transition fix'}</dd>
 		</div>
 	{/if}
+	<!-- Every criteria the assigned route names (ict 0034). None recorded on an older flight. -->
+	{#if flight.assignedCriteria?.length}
+		<div>
+			<dt>Navigation</dt>
+			<!-- No key: two facilities' criteria can share an id. -->
+			{#each flight.assignedCriteria as { id, state }}
+				<dd class="flex flex-wrap items-center gap-2">
+					{id}
+					{#if state === 'unsure'}<Badge variant="gray" size="sm" pill>Assumed</Badge>{/if}
+				</dd>
+			{/each}
+		</div>
+	{/if}
 	<div>
 		<dt>Flight</dt>
 		<dd><span class="font-mono">{flight.aircraftShort || 'no type'}</span> · {altitude}</dd>

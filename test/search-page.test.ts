@@ -71,6 +71,33 @@ describe('the route search page', () => {
 		expect(classesOf('SMPBOTH')).toHaveTextContent(/^SMPIN1 SMPIN2, not SMPOUT1, not SMPOUT2$/);
 	});
 
+	it("names each route's criteria by id, and a CDR's FAA equipment number, with no filter for either", async () => {
+		const data = await show('?demo');
+		expect(screen.queryByRole('combobox', { name: 'Navigation' })).not.toBeInTheDocument();
+		cleanup();
+
+		const one = (id: string, extra: object) => ({
+			...data.routes[0],
+			id,
+			source: 'adar',
+			...extra
+		});
+		const routes = [
+			one('SMPTWO', { criteria: ['SMPQ 7', 'SMPN'], navEquipment: null }),
+			one('SMPNONE', { criteria: [], navEquipment: null }),
+			one('SMPCDR2', { source: 'cdr', label: 'SMPCDR2', criteria: [], navEquipment: 2 }),
+			one('SMPCDR0', { source: 'cdr', label: 'SMPCDR0', criteria: [], navEquipment: null })
+		];
+		render(SearchPage, { props: { data: { ...data, routes } } } as never);
+		const navigationOf = (name: string) =>
+			within(screen.getByText(name).closest('tr')!).getAllByRole('cell')[5];
+		expect(navigationOf('ADAR SMPTWO')).toHaveTextContent(/^SMPQ 7, SMPN$/);
+		expect(navigationOf('ADAR SMPNONE')).toHaveTextContent(/^None$/);
+		expect(navigationOf('CDR SMPCDR2')).toHaveTextContent(/^2$/);
+		// The FAA's file doesn't say.
+		expect(navigationOf('CDR SMPCDR0')).toHaveTextContent(/^None$/);
+	});
+
 	it("lists two centers' routes that are alike in all but whose they are", async () => {
 		const data = await show('?demo&arrival=MDW&source=adar');
 		cleanup();

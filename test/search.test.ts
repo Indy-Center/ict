@@ -25,8 +25,7 @@ const lists = {
 			lowerAltitude: 24000,
 			upperAltitude: 99900,
 			classCriteria: classed('JETS'),
-			// In the case a center's file writes it.
-			ierrCriteria: [needs('RNAV-SMP', null)]
+			ierrCriteria: [needs('SMPQ 7', null), needs('SMPN', 2)]
 		}),
 		adar('A2', {
 			routeString: '..SMPAA.V900.SMPAC..',
@@ -57,7 +56,7 @@ const lists = {
 			routeString: null,
 			silentRouteString: '.SMPDP2.SMPSF..',
 			transitionFixes: [],
-			ierrCriteria: [needs('point-to-point', null)]
+			ierrCriteria: [needs('SMPN', null)]
 		})
 	]
 };
@@ -78,8 +77,11 @@ describe('route search', () => {
 			route: 'SMPAA SMPAB SMPST1',
 			altitudes: { lower: 24000, upper: 99900 },
 			classes: classed('JETS'),
-			navigation: 'rnav'
+			// As adapted, in the record's order.
+			criteria: ['SMPQ 7', 'SMPN'],
+			navEquipment: null
 		});
+		expect(byId.A2.criteria).toEqual([]);
 		expect(byId.E1).toMatchObject({
 			source: 'event',
 			notes: ['Sample Night: 2026-06-01 23:00Z to 2026-06-02 03:00Z']
@@ -91,7 +93,9 @@ describe('route search', () => {
 			label: 'SMASMB2B',
 			route: 'SMPCC Q900 SMPCD',
 			altitudes: null,
-			navigation: 'rnav',
+			// The FAA's number, and none of the criteria ICT judges one by.
+			criteria: [],
+			navEquipment: 3,
 			notes: ['Needs coordination']
 		});
 		expect(byId.D1).toMatchObject({
@@ -103,7 +107,8 @@ describe('route search', () => {
 		});
 		expect(byId.D2).toMatchObject({
 			route: 'SMPDP2 SMPSF',
-			navigation: 'point-to-point',
+			criteria: ['SMPN'],
+			navEquipment: null,
 			notes: ['Silent']
 		});
 	});
@@ -157,11 +162,6 @@ describe('route search', () => {
 		expect(ids({ source: 'cdr' })).toEqual(['SMASMB1A', 'SMASMB2B']);
 	});
 
-	it('finds by navigation', () => {
-		expect(ids({ navigation: 'rnav' })).toEqual(['A1', 'SMASMB2B']);
-		expect(ids({ navigation: 'point-to-point' })).toEqual(['D2']);
-	});
-
 	it('leaves out a route whose classes do not take the aircraft, or whose altitudes do not hold it', () => {
 		expect(ids({ aircraft: 'C172', source: 'adar' })).toEqual(['A2']);
 		// A type in no class fits only a route for any aircraft.
@@ -192,6 +192,7 @@ describe('route search', () => {
 			arrival: 'ksmb',
 			text: ' smpaa ',
 			source: 'nonsense',
+			// A filter there was, which an old link may still carry.
 			navigation: 'rnav',
 			aircraft: 'b738',
 			altitude: 'high'
@@ -200,7 +201,6 @@ describe('route search', () => {
 			departure: 'KSMA',
 			arrival: 'KSMB',
 			text: 'smpaa',
-			navigation: 'rnav',
 			aircraft: 'B738'
 		});
 		expect(readFilters(new URLSearchParams())).toEqual({});

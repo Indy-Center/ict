@@ -156,6 +156,30 @@ describe('the audit page', () => {
 		});
 	});
 
+	it("names each criteria of the assigned route by id, those assumed marked, but not by an older row's three states", async () => {
+		const naming = (callsign: string, assignedCriteria: NewFlight['assignedCriteria']) =>
+			flight({ callsign, assignedCriteria });
+		await show('', [
+			naming('DEMO3', [
+				{ facility: 'ZYY', id: 'SMPQ 7', state: 'shown' },
+				{ facility: 'ZXX', id: 'SMPN', state: 'unsure' }
+			]),
+			naming('DEMO4', []),
+			// As recorded before: the three states, and no list.
+			{ ...FULL, callsign: 'DEMO5' }
+		]);
+		const list = screen.getByText('DEMO3 details').closest('details')!.querySelector('dl')!;
+		const term = within(list).getByText('Navigation', { selector: 'dt' });
+		const named = [...term.parentElement!.querySelectorAll('dd')];
+		expect(named.map((dd) => dd.textContent!.replace(/\s+/g, ' ').trim())).toEqual([
+			'SMPQ 7',
+			'SMPN Assumed'
+		]);
+		expect(facts('DEMO4')).not.toHaveProperty('Navigation');
+		expect(facts('DEMO5')).not.toHaveProperty('Navigation');
+		expect(facts('DEMO5')).toMatchObject({ Matched: 'By a crossing line' });
+	});
+
 	it('tells the ways a flight can have nothing assigned, nobody covering, or left', async () => {
 		const ended = { departedAt: at('2026-12-27T14:30:00Z'), departedRoute: 'SMPAA' };
 		await show('', [
