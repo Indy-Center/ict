@@ -7,6 +7,7 @@ import {
 	type NavIndex
 } from '$lib/routing/path';
 import { isParked } from '$lib/routing/adr';
+import { cdrsByPair, type CdrsByPair } from '$lib/routing/cdr';
 import { DEFAULT_NAV_CRITERIA, type NavCriteria } from '$lib/routing/pbn';
 import type { Adar, Adr, AircraftClass, Cdr } from '$lib/routing/types';
 import { cached } from './cache';
@@ -41,7 +42,7 @@ const FIVE_MINUTES = 5 * 60 * 1000;
 const adarCache = cached<Adar[]>(FIVE_MINUTES);
 const classCache = cached<AircraftClass[]>(FIVE_MINUTES);
 const facilityCache = cached<Facility[]>(FIVE_MINUTES);
-const cdrCache = cached<CdrData>(FIVE_MINUTES);
+const cdrCache = cached<HeldCdrs>(FIVE_MINUTES);
 const criteriaCache = cached<NavCriteria[]>(FIVE_MINUTES);
 const adrCache = cached<Adr[]>(FIVE_MINUTES);
 
@@ -51,11 +52,18 @@ type CdrData = {
 	cdrs: Cdr[];
 };
 
+/** The CDRs as held: with the index a flight's are looked up in, built when they're read. */
+type HeldCdrs = CdrData & { byPair: CdrsByPair };
+
+const indexed = (data: CdrData): HeldCdrs => ({ ...data, byPair: cdrsByPair(data.cdrs) });
+
 export type RouteData = {
 	/** The CMS's routes: ADAR's, and the RMT, manual and event routes served with them. */
 	adars: Adar[];
 	classes: AircraftClass[];
 	cdrs: Cdr[];
+	/** `cdrs` again, by departure and arrival. */
+	cdrsByPair: CdrsByPair;
 	cdrFile: CdrData['file'];
 	/** What each criteria a route names asks of a flight plan (ict 0017). */
 	navCriteria: NavCriteria[];
@@ -114,16 +122,18 @@ async function optional<T>(what: string, fallback: T, read: () => Promise<T>): P
 }
 
 /** What stands in for a read that failed, each told from an answer by being this very object. */
-const NO_CDRS: CdrData = { file: { uploadedAt: null }, cdrs: [] };
+const NO_CDRS = indexed({ file: { uploadedAt: null }, cdrs: [] });
 const NO_ADRS: Adr[] = [];
 
-function cdrData(read: Reader): Promise<CdrData> {
-	return optional<CdrData>('CDRs', NO_CDRS, () =>
+const SAMPLE_CDR_DATA = indexed({ file: SAMPLE_CDR_FILE, cdrs: SAMPLE_CDRS });
+
+function cdrData(read: Reader): Promise<HeldCdrs> {
+	return optional<HeldCdrs>('CDRs', NO_CDRS, () =>
 		cdrCache('all', async () => {
 			const body = await read<CdrData>('cdrs');
 			// An answer in another shape is a failed read too: it mustn't break the list.
 			if (!Array.isArray(body.cdrs) || !body.file) throw new Error('CMS sent no CDR list');
-			return body;
+			return indexed(body);
 		})
 	);
 }
@@ -167,8 +177,9 @@ export async function routeData(
 		return {
 			adars: SAMPLE_ADARS,
 			classes: SAMPLE_CLASSES,
-			cdrs: SAMPLE_CDRS,
-			cdrFile: SAMPLE_CDR_FILE,
+			cdrs: SAMPLE_CDR_DATA.cdrs,
+			cdrsByPair: SAMPLE_CDR_DATA.byPair,
+			cdrFile: SAMPLE_CDR_DATA.file,
 			navCriteria: DEFAULT_NAV_CRITERIA,
 			adrs: SAMPLE_ADRS.filter((adr) => !isParked(adr)),
 			sample: true
@@ -191,6 +202,7 @@ export async function routeData(
 		adars,
 		classes,
 		cdrs: coded.cdrs,
+		cdrsByPair: coded.byPair,
 		cdrFile: coded.file,
 		navCriteria: criteria,
 		adrs,

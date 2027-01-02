@@ -38,6 +38,7 @@ describe('routeData', () => {
 			adars: [],
 			classes: [],
 			cdrs: [],
+			cdrsByPair: new Map(),
 			cdrFile: { uploadedAt: null },
 			navCriteria: DEFAULT_NAV_CRITERIA,
 			adrs: [],
@@ -88,6 +89,24 @@ describe('routeData', () => {
 		});
 		expect(data.cdrs).toEqual([invented]);
 		expect(data.cdrFile).toEqual(file);
+	});
+
+	it('indexes the CDRs by airport pair once, when they are read', async () => {
+		vi.resetModules();
+		const fresh = await import('../src/lib/server/routes-api');
+		const coded = { code: 'SMPAAAA1', departure: 'KSMA', arrival: 'KSMB' };
+		const fetcher = (async (url: string) => {
+			if (url.endsWith('/cdrs'))
+				return Response.json({ file: { uploadedAt: null }, cdrs: [coded] });
+			if (url.endsWith('/adars')) return Response.json({ adars: [] });
+			if (url.endsWith('/adrs')) return adrAnswer();
+			return url.endsWith('/nav-criteria') ? criteriaAnswer(url) : Response.json([]);
+		}) as typeof fetch;
+		const first = await fresh.routeData(fetcher, CMS_ENV);
+		const second = await fresh.routeData(fetcher, CMS_ENV);
+		expect([...first.cdrsByPair.values()]).toEqual([[coded]]);
+		// The same index, not one built again for each reader.
+		expect(second.cdrsByPair).toBe(first.cdrsByPair);
 	});
 
 	it('carries on with no CDRs when that read fails, and logs it', async () => {

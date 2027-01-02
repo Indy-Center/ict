@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { routeCandidates } from '../src/lib/routing/candidate';
-import { cdrCandidates } from '../src/lib/routing/cdr';
+import { cdrCandidates, cdrsByPair } from '../src/lib/routing/cdr';
 import { navIndex } from '../src/lib/routing/path';
 import { DEFAULT_NAV_CRITERIA } from '../src/lib/routing/pbn';
 import { needsCoordination } from '../src/lib/routing/settle';
@@ -11,6 +11,7 @@ import {
 	triesAdrs,
 	type Known
 } from '../src/lib/routing/settle-flight';
+import type { Cdr } from '../src/lib/routing/types';
 import {
 	adar,
 	adr,
@@ -26,9 +27,9 @@ import {
 // All invented: the airports are KSMA and KSMB, fixes start SMP, ids and codes are made up.
 const now = new Date('2026-06-01T12:00:00Z');
 
-const known = (held: Partial<Known> = {}): Known => ({
+const known = ({ cdrs = [], ...held }: Partial<Known> & { cdrs?: Cdr[] } = {}): Known => ({
 	adars: [],
-	cdrs: [],
+	cdrsByPair: cdrsByPair(cdrs),
 	adrs: [],
 	classes: [],
 	navCriteria: DEFAULT_NAV_CRITERIA,
@@ -277,7 +278,7 @@ describe('whether giving a route needs coordination', () => {
 	const offered = (of: ReturnType<typeof flight>, held: Known, id: string) => {
 		const all = [
 			...routeCandidates(of, held.adars, held.classes, now, { anyAltitude: true }),
-			...cdrCandidates(of, held.cdrs)
+			...cdrCandidates(of, held.cdrsByPair)
 		];
 		const found = all.find((candidate) => candidate.id === id);
 		if (!found) throw new Error(`No route ${id}`);

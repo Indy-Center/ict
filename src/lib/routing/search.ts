@@ -147,11 +147,13 @@ export function searchRoutes(lists: RouteLists, filters: Filters): FoundRoute[] 
 	const classes = new Map(lists.classes.map((known) => [known.code, known]));
 	const altitude = parseAltitude(filters.altitude);
 	const words = (filters.text ?? '').toUpperCase().split(/\s+/).filter(Boolean);
-	const all = [
-		...lists.adars.map(fromAdar),
-		...lists.cdrs.map(fromCdr),
-		...lists.adrs.map(fromAdr)
-	];
+	// Converting a CDR costs more than asking its airports, and most are for other airports.
+	const cdrs = lists.cdrs.filter(
+		(cdr) =>
+			(!filters.departure || cdr.departure === filters.departure) &&
+			(!filters.arrival || cdr.arrival === filters.arrival)
+	);
+	const all = [...lists.adars.map(fromAdar), ...cdrs.map(fromCdr), ...lists.adrs.map(fromAdr)];
 	const found = all.filter((route) => {
 		const { departure, arrival, source, aircraft, navigation } = filters;
 		if (departure && !route.departures.includes(departure)) return false;
