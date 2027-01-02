@@ -22,9 +22,9 @@ export type OtherRoute = SettledRoute & {
 
 /**
  * Best first, as `settle` ranks them. Left out: a route the plan rules out (a conventional route
- * is never ruled out, so an RNAV aircraft is offered those too), a silent ADR, which is never
- * given, and any route whose text is in `shown`, which the row has already. `coordinate` says
- * whether giving a route needs coordination.
+ * is never ruled out, so an RNAV aircraft is offered those too), a silent record with no clearance
+ * text, which is never given (ict 0034), and any route whose text is in `shown`, which the row has
+ * already. `coordinate` says whether giving a route needs coordination.
  */
 export function otherRoutes(
 	flight: Flight,
@@ -39,8 +39,7 @@ export function otherRoutes(
 	const others: OtherRoute[] = [];
 	for (const { candidate, assumed } of flyable(flight, candidates).routes) {
 		const text = candidate.amendTo(path);
-		const silent = candidate.source === 'adr' && !candidate.assignable;
-		if (silent || skip.has(text)) continue;
+		if (candidate.hidesRest || skip.has(text)) continue;
 		skip.add(text);
 
 		const notes: string[] = [];

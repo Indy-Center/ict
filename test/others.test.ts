@@ -240,8 +240,29 @@ describe('the other routes for a flight', () => {
 		});
 	});
 
-	it('never offers a silent ADR', () => {
-		const adrs = [adr('SILENT', { routeString: null, silentRouteString: '.SMPD1.SMPYY..' })];
-		expect(others(flight(), { adrs })).toEqual([]);
+	describe('a silent record', () => {
+		const silent = { routeString: null, silentRouteString: '..SMPSA..' };
+		const texts = (known: Parameters<typeof others>[1]) =>
+			others(flight(), known).map(({ id, text }) => [id, text]);
+
+		it('is never offered with no clearance text, an ADAR or an ADR', () => {
+			expect(texts({ adars: [adar('SILENT', silent)] })).toEqual([]);
+			expect(texts({ adrs: [adr('SILENT', silent)] })).toEqual([]);
+		});
+
+		it('is offered with clearance text, by its route without DIRECT, empty for DIRECT alone', () => {
+			const given = (id: string, clearanceSupportAlphas: string) =>
+				[id, { ...silent, clearanceSupportAlphas }] as const;
+			const fixes = given('FIXES', 'SMPTA SMPTB DIRECT');
+			const direct = given('NONE', 'DIRECT');
+			expect(texts({ adars: [adar(...fixes), adar(...direct)] })).toEqual([
+				['FIXES', 'SMPTA SMPTB'],
+				['NONE', '']
+			]);
+			expect(texts({ adrs: [adr(...fixes), adr(...direct)] })).toEqual([
+				['FIXES', 'SMPTA SMPTB'],
+				['NONE', '']
+			]);
+		});
 	});
 });
