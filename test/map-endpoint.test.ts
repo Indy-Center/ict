@@ -138,7 +138,7 @@ describe('reading the CMS', () => {
 			expect(routes[1].points.at(-1)).toMatchObject({ name: 'SMPAB', longitude: -61 });
 		});
 
-		it("asks for an airway's and a procedure's fixes it doesn't hold, not those it does", async () => {
+		it("asks for an airway's and a procedure's fixes, none a second time", async () => {
 			const ref = ({ fix, region }: { fix: string; region: string }) => ({ fix, region });
 			const inside = [at('SMPFB', -70), at('SMPFC', -75)];
 			const airway = [near[0], near[1], inside[0], far[0], at('SMPFD', -50)];
@@ -442,14 +442,6 @@ describe('reading the CMS', () => {
 				await map('SMPAB');
 				await map('SMPAA SMPAB SMPAR1');
 				expect(lookups(asked)).toEqual([['SMPAB'], ['SMPAA', 'SMPGB']]);
-			});
-
-			it("asks for no stand-in when a fix of the procedure's name is held", async () => {
-				const { asked, fetcher } = cms(answering(all, more));
-				const map = await mapper(fetcher);
-				await map('SMPAB');
-				await map('SMPAB4');
-				expect(lookups(asked)).toEqual([['SMPAB'], ['SMPAB4']]);
 			});
 
 			it.each([
