@@ -73,7 +73,7 @@ export type RouteData = {
 	adrs: Adr[];
 	/** True while the routes are invented, because the app isn't reading the CMS. */
 	sample: boolean;
-	/** True when the CDRs, ADRs or criteria couldn't be read, and an empty list stands in for them. */
+	/** True when the CDRs or ADRs couldn't be read, and an empty list stands in for them. */
 	partial?: boolean;
 };
 
@@ -132,7 +132,6 @@ async function optional<T>(what: string, fallback: T, read: () => Promise<T>): P
 /** What stands in for a read that failed, each told from an answer by being this very object. */
 const NO_CDRS = indexed({ file: { uploadedAt: null }, cdrs: [] });
 const NO_ADRS: Adr[] = [];
-const NO_CRITERIA: NavCriteria[] = [];
 
 /** A record with neither route string says nothing to fly, and is skipped as it's read. */
 const hasRouteString = ({ routeString, silentRouteString }: Adar | Adr) =>
@@ -151,15 +150,17 @@ function cdrData(read: Reader): Promise<HeldCdrs> {
 	);
 }
 
-/** The served criteria and no others: a route naming one that isn't among them isn't given. */
+/**
+ * The served criteria and no others: a route naming one that isn't among them isn't given. Throws
+ * when they can't be read and no copy is held (the agent's choice, not the maintainer's): without
+ * them every route that names one would be left out, and a flight that filed it rerouted.
+ */
 function navCriteria(read: Reader): Promise<NavCriteria[]> {
-	return optional<NavCriteria[]>('Navigation criteria', NO_CRITERIA, () =>
-		criteriaCache('all', async () => {
-			const body = await read<{ criteria: NavCriteria[] }>('nav-criteria');
-			if (!Array.isArray(body.criteria)) throw new Error('CMS sent no criteria list');
-			return body.criteria;
-		})
-	);
+	return criteriaCache('all', async () => {
+		const body = await read<{ criteria: NavCriteria[] }>('nav-criteria');
+		if (!Array.isArray(body.criteria)) throw new Error('CMS sent no criteria list');
+		return body.criteria;
+	});
 }
 
 function adrData(read: Reader): Promise<Adr[]> {
@@ -177,8 +178,8 @@ function adrData(read: Reader): Promise<Adr[]> {
  * ADARs, CDRs, ADRs, the navigation criteria and every aircraft class: all of each.
  *
  * `ROUTES_SOURCE=cms` reads the CMS; anything else serves the invented sample data. Reading the
- * CMS never falls back to it: with no token, or when the ADARs or the classes can't be read and no
- * earlier copy is held, this throws.
+ * CMS never falls back to it: with no token, or when the ADARs, the classes or the criteria can't
+ * be read and no earlier copy is held, this throws.
  */
 export async function routeData(
 	fetcher: typeof fetch,
@@ -222,7 +223,7 @@ export async function routeData(
 		navCriteria: criteria,
 		adrs,
 		sample: false,
-		...(coded === NO_CDRS || adrs === NO_ADRS || criteria === NO_CRITERIA ? { partial: true } : {})
+		...(coded === NO_CDRS || adrs === NO_ADRS ? { partial: true } : {})
 	};
 }
 

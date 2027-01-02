@@ -189,13 +189,13 @@ export type Routing = {
 	/** Every airport the CMS serves: what code flights use for it, and which center owns it. */
 	airports: ServedAirport[];
 	/**
-	 * True when the ADRs, the CDRs, the criteria or the navigation data couldn't be read, and flights
-	 * are settled without them: the page goes on, and the shared record skips its minute.
+	 * True when the ADRs, the CDRs or the navigation data couldn't be read, and flights are settled
+	 * without them: the page goes on, and the shared record skips its minute.
 	 */
 	partial?: boolean;
 };
 
-/** Reads it all. Throws when the routes, the classes or the airports can't be read. */
+/** Reads it all. Throws when the routes, the classes, the criteria or the airports can't be read. */
 export async function readRouting(
 	fetcher: typeof fetch,
 	env: CmsEnv | undefined

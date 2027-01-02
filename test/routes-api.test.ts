@@ -192,24 +192,35 @@ describe('routeData', () => {
 	it.each([
 		['fails', () => new Response('down', { status: 500 })],
 		["isn't a criteria list", () => Response.json([])]
-	])('carries on with no criteria when their read %s, and logs it', async (_, answer) => {
-		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-		criteriaAnswer = answer;
-		adrAnswer = () => Response.json({ release: {}, adrs: [record] });
-		const data = await freshRead((url) => {
-			if (url.endsWith('/adars')) return Response.json({ adars: [served] });
-			if (url.endsWith('/cdrs'))
-				return Response.json({ file: { uploadedAt: null }, cdrs: [invented] });
-			return Response.json({ classes: [] });
-		});
-		expect(data.navCriteria).toEqual([]);
-		expect(data.partial).toBe(true);
-		expect(data.adars).toEqual([served]);
-		expect(data.cdrs).toEqual([invented]);
-		expect(data.adrs).toEqual([record]);
-		expect(error).toHaveBeenCalledOnce();
-		error.mockRestore();
-	});
+	])(
+		'throws when the criteria read %s and no copy is held, and serves one that is',
+		async (_, bad) => {
+			const answer = (url: string) => {
+				if (url.endsWith('/adars')) return Response.json({ adars: [served] });
+				if (url.endsWith('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [] });
+				return Response.json({ classes: [] });
+			};
+			criteriaAnswer = bad;
+			await expect(freshRead(answer)).rejects.toThrow(/nav-criteria|criteria list/);
+
+			vi.useFakeTimers({ toFake: ['Date'], now });
+			const other = criteriaNamed('smp-rule');
+			criteriaAnswer = () => Response.json({ release: {}, criteria: [other] });
+			await freshRead(answer);
+			// Past the five minutes it is kept, so it is asked for again.
+			vi.setSystemTime(now.getTime() + 6 * 60 * 1000);
+			criteriaAnswer = bad;
+			const again = await import('../src/lib/server/routes-api');
+			const fetcher = (async (url: string) => {
+				if (url.endsWith('/nav-criteria')) return criteriaAnswer(url);
+				return url.endsWith('/adrs') ? adrAnswer() : answer(url);
+			}) as typeof fetch;
+			const data = await again.routeData(fetcher, CMS_ENV);
+			vi.useRealTimers();
+			expect(data.navCriteria).toEqual([other]);
+			expect(data).not.toHaveProperty('partial');
+		}
+	);
 
 	it('serves invented ADRs with the sample routes, for a pair no route serves', async () => {
 		const { adrs, adars: routes } = await routeData(vi.fn(), undefined);

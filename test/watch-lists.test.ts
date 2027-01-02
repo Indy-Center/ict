@@ -279,13 +279,11 @@ describe('watch', () => {
 		});
 	});
 
-	it('still lists flights when the criteria read fails, without the routes that name one', async () => {
+	it('lists nothing when the criteria read fails with no copy held, and reroutes nobody', async () => {
 		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
 		const down = () => new Response('down', { status: 500 });
-		expect(await judgedBy(down, { route: 'SMPXX' })).toMatchObject({
-			settlement: { issue: 'reroute', route: { id: 'SMP-PLAIN' } },
-			navBasis: { departure: 'shown', arrival: 'shown' }
-		});
+		// The RNAV route, filed: without its criteria it would be moved to the plain one.
+		await expect(judgedBy(down, { route: 'SMPRA' })).rejects.toThrow('CMS answered 500');
 		error.mockRestore();
 	});
 
