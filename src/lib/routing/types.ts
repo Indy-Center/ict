@@ -109,3 +109,49 @@ export type AircraftClass = {
 	/** ICAO airline designators. A flight fits on its type or its airline. */
 	carriers: string[];
 };
+
+/** A class a record or a crossing line names. With none included, any but the excluded. */
+export type ClassCriterion = {
+	/** Who owns the class. Null on one the CMS stored before it kept that, until its next upload. */
+	facility: string | null;
+	id: string;
+	isExcluded: boolean;
+};
+
+/** A navigation criteria a record requires. */
+export type IerrCriterion = {
+	facility: string;
+	/** As the file writes it. */
+	id: string;
+	routePriority: number | null;
+};
+
+/**
+ * A class as `GET /api/routing/v2/aircraft-classes` serves it, known by its facility and id
+ * together. A filter it doesn't have is null.
+ */
+export type AircraftClassV2 = {
+	/** Null on one the CMS stored before it kept facilities, until the next upload. */
+	facility: string | null;
+	id: string;
+	/** Plain name; empty when there's none. */
+	label: string;
+	/** False for one a record names that the CMS has no definition of: its filters are then null. */
+	defined: boolean;
+	/** ICAO aircraft types. */
+	aircraftTypes: string[] | null;
+	/** ICAO airline designators. */
+	carrierIds: string[] | null;
+	engineTypes: ('P' | 'T' | 'J')[] | null;
+	performance: {
+		climbDescentIndicator: 'CLIMB' | 'DESCENT' | null;
+		/** Hundreds of feet. */
+		referenceAltitude: number | null;
+		/** Feet per minute. */
+		minAltitudeRate: number | null;
+		maxAltitudeRate: number | null;
+		/** Knots, true. */
+		minSpeedTas: number | null;
+		maxSpeedTas: number | null;
+	} | null;
+};
