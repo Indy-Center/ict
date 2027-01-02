@@ -26,7 +26,7 @@ const lists = {
 			upperAltitude: 99900,
 			classCriteria: classed('JETS'),
 			// In the case a center's file writes it.
-			ierrCriteria: [needs('RNAV-ARRIVAL', null)]
+			ierrCriteria: [needs('RNAV-SMP', null)]
 		}),
 		adar('A2', {
 			routeString: '..SMPAA.V900.SMPAC..',
