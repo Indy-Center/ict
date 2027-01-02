@@ -245,6 +245,64 @@ describe('reading the CMS', () => {
 			expect(index.exact.size).toBe(4);
 		});
 
+		describe('an hourly read while the fixes cannot be asked for', () => {
+			const HOUR_ON = 61 * 60 * 1000;
+			const down = () => new Response('', { status: 500 });
+			/** Fixes answered by `state.byName`, the clock wound on by `later`. */
+			function hourly() {
+				logged();
+				vi.useFakeTimers({ toFake: ['Date'] });
+				vi.setSystemTime(now);
+				const state = { byName: holding as (names: string[]) => Response };
+				const { fetcher } = cms(answering((wanted) => state.byName(wanted)));
+				const later = () => vi.setSystemTime(Date.now() + HOUR_ON);
+				return { state, fetcher, later };
+			}
+			async function reader() {
+				await fresh();
+				return await import('../src/lib/server/routes-api');
+			}
+
+			it('holds what the last answer gave, and says which names it has nothing for', async () => {
+				const { state, fetcher, later } = hourly();
+				const { navigation, lookUpFixes } = await reader();
+				await lookUpFixes(fetcher, env, await navigation(fetcher, env), ['SMPFA']);
+				state.byName = down;
+				// Two reads on, with nobody asking in between.
+				later();
+				await navigation(fetcher, env);
+				later();
+				const index = await navigation(fetcher, env);
+				const failed = await lookUpFixes(fetcher, env, index, ['SMPFA', 'SMPQQ']);
+				expect(failed).toEqual(new Set(['SMPQQ']));
+				expect(index.named.get('SMPFA')).toEqual([far[0]]);
+			});
+
+			it("doesn't bring back a fix a later answer no longer has", async () => {
+				const { state, fetcher, later } = hourly();
+				const { navigation, lookUpFixes } = await reader();
+				await lookUpFixes(fetcher, env, await navigation(fetcher, env), ['SMPFA']);
+				state.byName = () => Response.json({ fixes: [] });
+				later();
+				await lookUpFixes(fetcher, env, await navigation(fetcher, env), ['SMPFA']);
+				state.byName = down;
+				later();
+				const index = await navigation(fetcher, env);
+				await lookUpFixes(fetcher, env, index, ['SMPFA']);
+				expect(index.named.has('SMPFA')).toBe(false);
+			});
+
+			it('draws a fix only a map asked for', async () => {
+				const { state, fetcher, later } = hourly();
+				const map = await mapper(fetcher);
+				const drawn = [['KSMC', 'SMPFA']];
+				expect(names(await map('SMPFA'))).toEqual(drawn);
+				state.byName = down;
+				later();
+				expect(names(await map('SMPFA'))).toEqual(drawn);
+			});
+		});
+
 		it('sends no lookup with the sample data, or while the navigation reads fail', async () => {
 			logged();
 			const sample = cms(answering(holding));

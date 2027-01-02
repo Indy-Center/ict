@@ -3,6 +3,7 @@ import type { RouteMapData } from '../src/lib/routing/path';
 import { database } from '../src/lib/server/db';
 import { flights } from '../src/lib/server/db/schema';
 import { CMS_ENV, controller, servedAirport } from './fixtures/feed';
+import { adar as adarFor } from './fixtures/routes';
 import { adrCms, now, servedAdr, vnasFeed } from './fixtures/watch';
 import { flight, localD1 } from './local-d1';
 
@@ -64,8 +65,12 @@ describe('watch', () => {
 		const after = (seconds: number) => new Date(now.getTime() + seconds * 1000);
 
 		type Lookup = (names: string[], init?: RequestInit) => Response | Promise<Response>;
+		// Near ones no route names, on the same two positions.
+		const unnamed = [at('SMPQK', -86), at('SMPQL', -85)];
 		const holding: Lookup = (names) =>
-			Response.json({ fixes: [...near, ...far].filter(({ fix }) => names.includes(fix)) });
+			Response.json({
+				fixes: [...near, ...unnamed, ...far].filter(({ fix }) => names.includes(fix))
+			});
 		const down: Lookup = () => new Response('', { status: 500 });
 		/** Never answers: it ends only when the caller gives up, as a real request does. */
 		const never: Lookup = (_, init) =>
@@ -85,19 +90,24 @@ describe('watch', () => {
 		});
 
 		/** One Worker, just started, with these flights in the feed and this answer to lookups. */
-		async function worker(plans: object[], first: Lookup) {
-			const cms = adrCms([adr], plans, [], nav);
+		async function worker(
+			plans: object[],
+			first: Lookup,
+			{ adrs = [adr], adars = [] as object[] } = {}
+		) {
+			const cms = adrCms(adrs, plans, [], nav);
 			const lookups: string[][] = [];
-			const state = { answer: first };
+			const state: { answer: Lookup; every?: Lookup } = { answer: first };
 			let sent = () => {};
 			/** Settles once a lookup has been sent. */
 			const lookupSent = new Promise<void>((resolve) => (sent = resolve));
 			const fetcher = (async (url: string, init?: RequestInit) => {
-				if (url.endsWith('/adars')) return Response.json({ adars: [adar] });
+				if (url.endsWith('/adars')) return Response.json({ adars: [adar, ...adars] });
 				const asked = /\/fixes\?ids=(.*)$/.exec(url);
 				if (!asked) return cms(url, init);
 				const names = decodeURIComponent(asked[1]).split(',').sort();
-				// The navigation data's own lookup, of what the routes name, is always answered.
+				if (state.every) return state.every(names, init);
+				// Until then the navigation data's own lookup, of what the routes name, is answered.
 				if (names.includes('SMPHA')) return holding(names);
 				lookups.push(names);
 				sent();
@@ -115,6 +125,8 @@ describe('watch', () => {
 				lookups,
 				lookupSent,
 				answer: (next: Lookup) => void (state.answer = next),
+				/** Every lookup from now on, the navigation data's own included. */
+				answerEvery: (next: Lookup) => void (state.every = next),
 				DB,
 				/** With a database, the page reads the shared record's choices from it. */
 				poll: async (time = now, record?: D1Database) => {
@@ -308,6 +320,87 @@ describe('watch', () => {
 			expect(await poll(now, DB)).toMatchObject({ attention: [], fine: [] });
 			answer(holding);
 			expect(await poll(after(15), DB)).toMatchObject({ attention: [], fine: ['TST1'] });
+		});
+
+		it.each([
+			['one the routes name', 'SMPQY', -85.5],
+			['one only a flight named', 'SMPQF', -80]
+		])(
+			'keeps a fix through an hourly read that cannot ask for it again: %s',
+			async (_, fix, crossed) => {
+				vi.useFakeTimers({ toFake: ['Date'] });
+				vi.setSystemTime(now);
+				const line = { ...adr.crossingLines[0] };
+				line.points = [
+					{ latitude: 38, longitude: crossed },
+					{ latitude: 36, longitude: crossed }
+				];
+				const { poll, record, answerEvery, DB } = await worker(
+					[{ route: `SMPQX ${fix}` }],
+					holding,
+					{ adrs: [{ ...adr, crossingLines: [line] }] }
+				);
+				const text = `SMPHA SMPHB ${fix}`;
+				const rerouted = {
+					attention: ['TST1'],
+					flights: [{ settlement: { issue: 'reroute', route: { text } } }]
+				};
+				const row = [{ settlementReason: 'reroute', assignedRoute: text }];
+				expect(await poll()).toMatchObject(rerouted);
+				await record();
+				expect(await database(DB).select().from(flights)).toMatchObject(row);
+
+				answerEvery(down);
+				for (const minutes of [61, 122]) {
+					const later = after(minutes * 60);
+					vi.setSystemTime(later);
+					expect(await poll(later)).toMatchObject(rerouted);
+					await record(later);
+					expect(await database(DB).select().from(flights)).toMatchObject(row);
+				}
+			}
+		);
+
+		// An ADAR that fits KIND to KMEM, so ADRs aren't tried: they're only among the other routes.
+		const fitting = adarFor('SMPFIT', {
+			departures: ['KIND'],
+			arrivals: ['KMEM'],
+			routeString: '..SMPQX..SMPQY..'
+		});
+		const between = {
+			...adr,
+			crossingLines: [
+				{
+					...adr.crossingLines[0],
+					points: [
+						{ latitude: 38, longitude: -85.5 },
+						{ latitude: 36, longitude: -85.5 }
+					]
+				}
+			]
+		};
+
+		it('offers an ADR by its line to a flight an ADAR fits', async () => {
+			const { poll } = await worker([{ route: 'SMPQK SMPQL' }], holding, {
+				adrs: [between],
+				adars: [fitting]
+			});
+			const { flights: listed } = await poll();
+			expect(listed).toMatchObject([
+				{
+					settlement: { route: { id: 'SMPFIT' } },
+					others: [{ label: 'SMPADR50 · line DL903', text: 'SMPHA SMPHB SMPQL' }]
+				}
+			]);
+		});
+
+		it("holds back no flight ADRs aren't tried for while its lookup fails", async () => {
+			const { poll, lookups } = await worker([{ route: 'SMPQK SMPQL' }], down, {
+				adrs: [between],
+				adars: [fitting]
+			});
+			expect(await poll()).toMatchObject({ attention: ['TST1'] });
+			expect(lookups).toEqual([['SMPQK', 'SMPQL']]);
 		});
 
 		it('gives a flight the same after a map is opened', async () => {

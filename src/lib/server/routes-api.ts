@@ -4,6 +4,7 @@ import {
 	navIndex,
 	type Airport,
 	type ArrivalProcedure,
+	type Fix,
 	type NavData,
 	type NavIndex
 } from '$lib/routing/path';
@@ -270,6 +271,21 @@ export const isUnread = (index: NavIndex) => index === NO_INDEX;
 /** The names already asked of the CMS for each index read from it (`lookUpFixes`). */
 const askedFor = new WeakMap<NavIndex, Set<string>>();
 
+/** The fixes earlier reads held for a name, which stand in while it can't be asked for. */
+const heldBefore = new WeakMap<NavIndex, ReadonlyMap<string, Fix[]>>();
+/** The last index read, and the map's last copy of one: where the next one's `heldBefore` is from. */
+let lastRead: NavIndex | undefined;
+let lastCopied: NavIndex | undefined;
+
+/** The last answer there is for each name, by the time of `index`: none for one answered empty. */
+function lastAnswers(index: NavIndex | undefined): Map<string, Fix[]> {
+	if (!index) return new Map();
+	const answers = new Map(heldBefore.get(index));
+	for (const name of askedFor.get(index) ?? []) answers.delete(name);
+	for (const [name, fixes] of index.named) answers.set(name, fixes);
+	return answers;
+}
+
 /**
  * The fix names the ADARs and ADRs name, and those their airways and procedures pass. CDRs are
  * left out: their fixes are asked for when a flight or a map needs them.
@@ -349,6 +365,7 @@ const navigationRead = (
 		}
 		const index = navIndex(nav);
 		askedFor.set(index, new Set());
+		heldBefore.set(index, lastAnswers(lastRead));
 		// Without the routes, each fix is asked for when a flight or a map needs it.
 		const data = await optional<RouteData | null>('Routes', null, routes);
 		if (data) await lookUpFixes(fetcher, env, index, routeFixNames(data, index));
@@ -356,6 +373,7 @@ const navigationRead = (
 			`Navigation data read: ${index.exact.size} fixes, ${nav.airways.length} airways, ` +
 				`${nav.procedures.length} procedures, ${Date.now() - started} ms`
 		);
+		lastRead = index;
 		return index;
 	});
 
@@ -378,7 +396,10 @@ export async function mapNavigation(
 	if (!copy) {
 		copy = { ...index, named: new Map(index.named), exact: new Map(index.exact) };
 		askedFor.set(copy, new Set(asked));
+		// What only a map asked for stands in for the map alone.
+		heldBefore.set(copy, new Map([...lastAnswers(lastCopied), ...(heldBefore.get(index) ?? [])]));
 		mapCopies.set(index, copy);
+		lastCopied = copy;
 	}
 	return copy;
 }
@@ -392,9 +413,10 @@ const LOOKUP_LIMIT = 5 * 1000;
  * Asks the CMS for the fixes of these names and adds them to `index`, from `navigation()` or
  * `mapNavigation()`, so a route can be drawn and matched (ict 0027). Each
  * name is asked once for an index, whether or not a fix has it. A lookup that fails, or takes over
- * five seconds, is logged and leaves the index as it was, its names to be asked again: they are
- * what this returns. Nothing is asked for the sample data, or for the empty index that stands in
- * when the CMS can't be read.
+ * five seconds, is logged, and its names are to be asked again. Until one answers, the index takes
+ * the fixes an earlier read held for them, so an hourly read never loses a fix to an outage (the
+ * agent's choice, not the maintainer's); returned are the names with none. Nothing is asked for the
+ * sample data, or for the empty index that stands in when the CMS can't be read.
  */
 export async function lookUpFixes(
 	fetcher: typeof fetch,
@@ -431,5 +453,11 @@ export async function lookUpFixes(
 			})
 		)
 	);
-	return new Set(failed.flat());
+	const unread = failed.flat();
+	const earlier = heldBefore.get(index);
+	addFixes(
+		index,
+		unread.flatMap((name) => earlier?.get(name) ?? [])
+	);
+	return new Set(unread.filter((name) => !earlier?.has(name)));
 }
