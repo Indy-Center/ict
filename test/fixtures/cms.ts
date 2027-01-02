@@ -30,6 +30,7 @@ export const urlOf = (name: string) =>
 	(['adars', 'adrs', 'aircraft-classes', 'nav-criteria'].includes(name) ? ERAM_ROUTING : ROUTING) +
 	name;
 const adar = anAdar('SMP-1', {
+	artcc: 'ZID',
 	source: 'manual',
 	routeString: '..SMPCA..',
 	departures: ['KIND'],

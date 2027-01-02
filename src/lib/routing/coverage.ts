@@ -85,8 +85,8 @@ export function buildCoverage(center: Facility, airports: AirportCode[]): Covera
 	return { center: center.id, all: walk(center), byFacility, codeOf };
 }
 
-/** Where the routes served can be used from: all that is read of them here. */
-type Departures = { adars: { departures: string[] }[]; adrs: { airports: string[] }[] };
+/** The records served: whose each is, which is all that is read of them here. */
+type Records = { adars: { artcc: string }[]; adrs: { artcc: string }[] };
 
 /** Which airports routing is supported at (`routingSupport`). */
 export type Support = {
@@ -98,17 +98,17 @@ export type Support = {
 
 /**
  * Routing is supported at an airport when the center that owns it has routes loaded: when one ADAR
- * or ADR served departs an airport of that center, whichever airport it is. So a route at an airport
- * of a center with none of its own is never used there, and an airport no center owns has no support.
+ * or ADR served is that center's own, by its `artcc` (ict 0033). So another center's record naming
+ * an airport is never used there while the airport's own center has none, and an airport no center
+ * owns has no support.
  */
 export function routingSupport(
 	airports: { code: string; artcc: string | null }[],
-	{ adars, adrs }: Departures
+	{ adars, adrs }: Records
 ): Support {
 	const owners = new Map(airports.map(({ code, artcc }) => [code, artcc]));
 	const centerOf = (airport: string) => owners.get(airport) ?? null;
-	const departed = [...adars.flatMap((r) => r.departures), ...adrs.flatMap((r) => r.airports)];
-	const loaded = new Set(departed.map(centerOf));
+	const loaded = new Set([...adars, ...adrs].map(({ artcc }) => artcc));
 	const isSupported = (airport: string) => {
 		const center = centerOf(airport);
 		return center !== null && loaded.has(center);

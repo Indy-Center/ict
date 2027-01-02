@@ -274,8 +274,9 @@ export const SAMPLE_ADARS: Adar[] = [
 		order: 2
 	}),
 	sampleAdar('SAMPLE-SDF-ORD-3', '..SMPCC..SMPAD..', ['KSDF'], ['KORD'], { order: 3 }),
-	// The only one from the second center, which makes it one with routes loaded.
-	sampleAdar('SAMPLE-YYA-ORD-1', '..SMPAE..SMPAD..', ['KYYA'], ['KORD'], { artcc: 'ZYY' })
+	// The second center's only one, which makes it one with routes loaded. It names an airport of the
+	// third's too, which still has none.
+	sampleAdar('SAMPLE-YYA-ORD-1', '..SMPAE..SMPAD..', ['KYYA', 'KXXA'], ['KORD'], { artcc: 'ZYY' })
 ];
 
 /**
