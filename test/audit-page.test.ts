@@ -118,7 +118,6 @@ describe('the audit page', () => {
 			'First filed': 'SMPXX1 SMPAA SMPZZ',
 			Assigned: 'ADR SMP21 · line DL999 Needed a reroute SMPAA SMPAB',
 			Matched: 'By a crossing line',
-			Navigation: 'RNAV 1 Assumed',
 			Flight: 'B738 · FL240',
 			Equipment: 'B738/M-SDGR/L',
 			Departed: expect.stringMatching(/1430Z SMPAC SMPAD$/),
@@ -148,7 +147,6 @@ describe('the audit page', () => {
 		expect(facts('DEMO2')).toEqual({
 			'First filed': 'none filed',
 			Assigned: 'Not settled',
-			Navigation: 'Not recorded',
 			Flight: 'B738 · BLOCK',
 			Equipment: 'B738/M-SDGR/L',
 			Departed: 'Not yet',
@@ -156,6 +154,30 @@ describe('the audit page', () => {
 			'First listed': 'Never',
 			Choice: 'None'
 		});
+	});
+
+	it("names each criteria of the assigned route by id, those assumed marked, but not by an older row's three states", async () => {
+		const naming = (callsign: string, assignedCriteria: NewFlight['assignedCriteria']) =>
+			flight({ callsign, assignedCriteria });
+		await show('', [
+			naming('DEMO3', [
+				{ facility: 'ZYY', id: 'SMPQ 7', state: 'shown' },
+				{ facility: 'ZXX', id: 'SMPN', state: 'unsure' }
+			]),
+			naming('DEMO4', []),
+			// As recorded before: the three states, and no list.
+			{ ...FULL, callsign: 'DEMO5' }
+		]);
+		const list = screen.getByText('DEMO3 details').closest('details')!.querySelector('dl')!;
+		const term = within(list).getByText('Navigation', { selector: 'dt' });
+		const named = [...term.parentElement!.querySelectorAll('dd')];
+		expect(named.map((dd) => dd.textContent!.replace(/\s+/g, ' ').trim())).toEqual([
+			'SMPQ 7',
+			'SMPN Assumed'
+		]);
+		expect(facts('DEMO4')).not.toHaveProperty('Navigation');
+		expect(facts('DEMO5')).not.toHaveProperty('Navigation');
+		expect(facts('DEMO5')).toMatchObject({ Matched: 'By a crossing line' });
 	});
 
 	it('tells the ways a flight can have nothing assigned, nobody covering, or left', async () => {
@@ -222,8 +244,8 @@ describe('the audit page', () => {
 
 	it('shows the filters in force, and sends them in the address', async () => {
 		const query =
-			'?from=2026-12-01&to=2026-12-27&departure=KIND&result=other&group=listed&reroute=needed';
-		await show(`${query}&page=1`, [FULL]);
+			'?from=2026-12-01&to=2026-12-27&departure=KIND&center=ZYY&result=other&group=listed&reroute=needed';
+		await show(`${query}&page=1`, [{ ...FULL, center: 'ZYY' }]);
 		const flag = screen.getByRole('checkbox', { name: 'Only flights that needed a reroute' });
 		expect(flag).toBeChecked();
 		expect(flag).toHaveAttribute('name', 'reroute');
@@ -231,6 +253,7 @@ describe('the audit page', () => {
 		expect(screen.getByLabelText(/^First seen from/)).toHaveValue('2026-12-01');
 		expect(screen.getByLabelText(/^First seen to/)).toHaveValue('2026-12-27');
 		expect(screen.getByLabelText('Departure')).toHaveValue('KIND');
+		expect(screen.getByLabelText('Center')).toHaveValue('ZYY');
 		expect(screen.getByLabelText('Result')).toHaveValue('other');
 		expect(screen.getByLabelText('Group')).toHaveValue('listed');
 
@@ -243,6 +266,18 @@ describe('the audit page', () => {
 			'href',
 			`/routing/audit/csv${query}`
 		);
+	});
+
+	it('offers all centers, picked at first, and each the record holds', async () => {
+		await show('', [
+			flight({ callsign: 'DEMO1', center: 'ZYY' }),
+			flight({ callsign: 'DEMO2', center: 'ZID' }),
+			flight({ callsign: 'DEMO3' })
+		]);
+		const center = screen.getByLabelText('Center');
+		expect(center).toHaveValue('');
+		const options = within(center).getAllByRole('option');
+		expect(options.map((option) => option.textContent)).toEqual(['All centers', 'ZID', 'ZYY']);
 	});
 
 	it('needs both dates, and says so in their labels', async () => {

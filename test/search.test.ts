@@ -1,11 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFilters, searchRoutes, type Filters } from '../src/lib/routing/search';
-import { adar, adr, aircraftClass, cdr, transitionFix } from './fixtures/routes';
+import {
+	adar,
+	adr,
+	aircraftClass,
+	cdr,
+	classed,
+	excluding,
+	needs,
+	transitionFix
+} from './fixtures/routes';
 
 // Invented airports, fixes, routes and classes.
 const classes = [
-	aircraftClass('JETS', { label: 'Jets', types: ['B738'] }),
-	aircraftClass('PROPS', { label: 'Props', types: ['C172'] })
+	aircraftClass('JETS', { label: 'Jets', aircraftTypes: ['B738'] }),
+	aircraftClass('PROPS', { label: 'Props', aircraftTypes: ['C172'] })
 ];
 
 const lists = {
@@ -15,14 +24,14 @@ const lists = {
 			routeString: '..SMPAA..SMPAB.SMPST1.',
 			lowerAltitude: 24000,
 			upperAltitude: 99900,
-			aircraftClasses: ['JETS'],
-			navRequirements: [{ criteria: 'rnav-arrival', priority: null }]
+			classCriteria: classed('JETS'),
+			ierrCriteria: [needs('SMPQ 7', null), needs('SMPN', 2)]
 		}),
 		adar('A2', {
 			routeString: '..SMPAA.V900.SMPAC..',
 			lowerAltitude: 0,
 			upperAltitude: 17000,
-			aircraftClasses: ['PROPS']
+			classCriteria: classed('PROPS')
 		}),
 		adar('R1', { routeString: '..SMPRA..SMPRB..', source: 'rmt', arrivals: ['KSMC', 'KSMD'] }),
 		adar('E1', {
@@ -47,7 +56,7 @@ const lists = {
 			routeString: null,
 			silentRouteString: '.SMPDP2.SMPSF..',
 			transitionFixes: [],
-			navRequirements: [{ criteria: 'point-to-point', priority: null }]
+			ierrCriteria: [needs('SMPN', null)]
 		})
 	]
 };
@@ -64,11 +73,15 @@ describe('route search', () => {
 		const byId = Object.fromEntries(found.map((one) => [one.id, one]));
 		expect(byId.A1).toMatchObject({
 			source: 'adar',
+			artcc: 'ZYY',
 			route: 'SMPAA SMPAB SMPST1',
 			altitudes: { lower: 24000, upper: 99900 },
-			classes: ['JETS'],
-			navigation: 'rnav'
+			classes: classed('JETS'),
+			// As adapted, in the record's order.
+			criteria: ['SMPQ 7', 'SMPN'],
+			navEquipment: null
 		});
+		expect(byId.A2.criteria).toEqual([]);
 		expect(byId.E1).toMatchObject({
 			source: 'event',
 			notes: ['Sample Night: 2026-06-01 23:00Z to 2026-06-02 03:00Z']
@@ -76,29 +89,81 @@ describe('route search', () => {
 		// A CDR without its airports, and with no altitudes or classes of its own.
 		expect(byId.SMASMB2B).toMatchObject({
 			source: 'cdr',
+			artcc: null,
 			label: 'SMASMB2B',
 			route: 'SMPCC Q900 SMPCD',
 			altitudes: null,
-			navigation: 'rnav',
+			// The FAA's number, and none of the criteria ICT judges one by.
+			criteria: [],
+			navEquipment: 3,
 			notes: ['Needs coordination']
 		});
 		expect(byId.D1).toMatchObject({
 			source: 'adr',
+			artcc: 'ZYY',
 			arrivals: [],
 			route: 'SMPDP1 SMPTF',
 			notes: ['Transition fix SMPTF']
 		});
 		expect(byId.D2).toMatchObject({
 			route: 'SMPDP2 SMPSF',
-			navigation: 'point-to-point',
+			criteria: ['SMPN'],
+			navEquipment: null,
 			notes: ['Silent']
 		});
+	});
+
+	it.each([
+		['its clearance text without DIRECT', 'SMPSA SMPSB DIRECT', 'SMPSA SMPSB', []],
+		['the word DIRECT when that is all its text says', 'DIRECT', 'DIRECT', []],
+		['its silent route, as Silent, with no text', null, 'SMPSF', ['Silent']]
+	])('lists a silent ADAR or ADR by %s', (_, clearanceSupportAlphas, route, notes) => {
+		const silent = {
+			routeString: null,
+			silentRouteString: '..SMPSF..',
+			clearanceSupportAlphas,
+			transitionFixes: []
+		};
+		const held = { classes, adars: [adar('S1', silent)], cdrs: [], adrs: [adr('S2', silent)] };
+		expect(searchRoutes(held, {})).toMatchObject([
+			{ source: 'adar', id: 'S1', route, notes },
+			{ source: 'adr', id: 'S2', route, notes }
+		]);
 	});
 
 	it('finds by departure, and by arrival without leaving out an ADR, which has none', () => {
 		expect(ids({ departure: 'KSMZ' })).toEqual(['D2']);
 		expect(ids({ arrival: 'KSMD' })).toEqual(['R1', 'D1', 'D2']);
 		expect(ids({ departure: 'KSMA', arrival: 'KSMD' })).toEqual(['R1', 'D1']);
+	});
+
+	it('converts only the CDRs of the airports searched for', () => {
+		const read: string[] = [];
+		// A CDR's route text is read only to convert it.
+		const watched = (code: string, departure: string, arrival: string) => {
+			const made = cdr(code, { departure, arrival });
+			const { routeString } = made;
+			return Object.defineProperty(made, 'routeString', {
+				get: () => (read.push(code), routeString)
+			});
+		};
+		const held = {
+			...lists,
+			cdrs: [
+				watched('SMPAB1', 'KSMA', 'KSMB'),
+				watched('SMPAC1', 'KSMA', 'KSMC'),
+				watched('SMPDB1', 'KSMD', 'KSMB')
+			]
+		};
+		const converted = (filters: Filters) => {
+			read.length = 0;
+			searchRoutes(held, filters);
+			return [...new Set(read)];
+		};
+		expect(converted({ departure: 'KSMA' })).toEqual(['SMPAB1', 'SMPAC1']);
+		expect(converted({ arrival: 'KSMB' })).toEqual(['SMPAB1', 'SMPDB1']);
+		expect(converted({ departure: 'KSMA', arrival: 'KSMB' })).toEqual(['SMPAB1']);
+		expect(converted({})).toEqual(['SMPAB1', 'SMPAC1', 'SMPDB1']);
 	});
 
 	it('finds by words in the route, its id or its notes, all of which must be there', () => {
@@ -115,11 +180,6 @@ describe('route search', () => {
 		expect(ids({ source: 'cdr' })).toEqual(['SMASMB1A', 'SMASMB2B']);
 	});
 
-	it('finds by navigation', () => {
-		expect(ids({ navigation: 'rnav' })).toEqual(['A1', 'SMASMB2B']);
-		expect(ids({ navigation: 'point-to-point' })).toEqual(['D2']);
-	});
-
 	it('leaves out a route whose classes do not take the aircraft, or whose altitudes do not hold it', () => {
 		expect(ids({ aircraft: 'C172', source: 'adar' })).toEqual(['A2']);
 		// A type in no class fits only a route for any aircraft.
@@ -130,12 +190,27 @@ describe('route search', () => {
 		expect(ids({ aircraft: 'C172', altitude: '8000', source: 'cdr' })).toHaveLength(2);
 	});
 
+	it('leaves out a route that excludes the type, and keeps one whose classes say nothing of it', () => {
+		const held = {
+			...lists,
+			adars: [
+				adar('X1', { classCriteria: excluding('PROPS') }),
+				adar('X2', { classCriteria: classed('UNHEARD') })
+			]
+		};
+		const found = (aircraft: string) =>
+			searchRoutes(held, { aircraft, source: 'adar' }).map(({ id }) => id);
+		expect(found('C172')).toEqual(['X2']);
+		expect(found('B738')).toEqual(['X1', 'X2']);
+	});
+
 	it('reads its filters from the address, an FAA code as its airport, and drops what means nothing', () => {
 		const params = new URLSearchParams({
 			departure: ' sma ',
 			arrival: 'ksmb',
 			text: ' smpaa ',
 			source: 'nonsense',
+			// A filter there was, which an old link may still carry.
 			navigation: 'rnav',
 			aircraft: 'b738',
 			altitude: 'high'
@@ -144,7 +219,6 @@ describe('route search', () => {
 			departure: 'KSMA',
 			arrival: 'KSMB',
 			text: 'smpaa',
-			navigation: 'rnav',
 			aircraft: 'B738'
 		});
 		expect(readFilters(new URLSearchParams())).toEqual({});

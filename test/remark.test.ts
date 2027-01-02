@@ -43,4 +43,8 @@ describe('the strip remark', () => {
 	it('is FRC alone when no route was filed', () => {
 		expect(remark(flight(''), 'SMPX1 SMPBB')).toBe('FRC');
 	});
+
+	it('is FRC alone when the route given is direct, with no fix', () => {
+		expect(remark(flight('SMPAA SMPBB'), '')).toBe('FRC');
+	});
 });

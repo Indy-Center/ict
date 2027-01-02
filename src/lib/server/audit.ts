@@ -41,9 +41,7 @@ const SHOWN = {
 	assignedId: flights.assignedId,
 	assignedLabel: flights.assignedLabel,
 	adrMatch: flights.adrMatch,
-	navDeparture: flights.navDeparture,
-	navArrival: flights.navArrival,
-	navPointToPoint: flights.navPointToPoint,
+	assignedCriteria: flights.assignedCriteria,
 	neededReroute: flights.neededReroute,
 	choiceKind: flights.choiceKind,
 	choiceRoute: flights.choiceRoute,
@@ -67,19 +65,20 @@ const SHOWN = {
 	group
 };
 
-/** Live flights first seen in the range. A sweatbox's are never in the audit. */
+/** A sweatbox's flights are never in the audit. */
+const isLive = eq(flights.universe, 'live');
+
+/** Live flights first seen in the range. */
 const inRange = ({ from, to }: AuditFilters) =>
-	and(
-		eq(flights.universe, 'live'),
-		gte(flights.firstSeenAt, startOf(from)),
-		lt(flights.firstSeenAt, endOf(to))
-	);
+	and(isLive, gte(flights.firstSeenAt, startOf(from)), lt(flights.firstSeenAt, endOf(to)));
 
 function matching(filters: AuditFilters): SQL | undefined {
-	const { departure, result } = filters;
+	const { departure, center, result } = filters;
 	return and(
 		inRange(filters),
 		departure ? eq(flights.departure, departure) : undefined,
+		// A flight with no center is under none of them, only under all.
+		center ? eq(flights.center, center) : undefined,
 		result === 'open' ? isOpen() : undefined,
 		result && result !== 'open' ? eq(flights.result, result) : undefined,
 		filters.group ? sql`${group} = ${filters.group}` : undefined,
@@ -142,11 +141,20 @@ async function departuresIn(db: Database, filters: AuditFilters): Promise<string
 	return [...found].sort();
 }
 
+/** The centers to filter by: every one with a live flight, whatever its date, and the one picked. */
+async function centersHeld(db: Database, picked: string | null): Promise<string[]> {
+	const rows = await db.selectDistinct({ center: flights.center }).from(flights).where(isLive);
+	const found = new Set(rows.flatMap(({ center }) => center ?? []));
+	if (picked) found.add(picked);
+	return [...found].sort();
+}
+
 /** One page of the audit. A page past the end is the last. */
 export async function readAudit(db: Database, filters: AuditFilters, wanted: number) {
-	const [counts, departures] = await Promise.all([
+	const [counts, departures, centers] = await Promise.all([
 		countFlights(db, filters),
-		departuresIn(db, filters)
+		departuresIn(db, filters),
+		centersHeld(db, filters.center)
 	]);
 	const pageCount = Math.max(1, Math.ceil(counts.total.flights / PAGE_SIZE));
 	const page = Math.min(Math.max(1, wanted), pageCount);
@@ -157,7 +165,7 @@ export async function readAudit(db: Database, filters: AuditFilters, wanted: num
 		.orderBy(desc(flights.firstSeenAt), desc(flights.id))
 		.limit(PAGE_SIZE)
 		.offset((page - 1) * PAGE_SIZE);
-	return { filters, counts, departures, flights: shown, page, pageCount };
+	return { filters, counts, departures, centers, flights: shown, page, pageCount };
 }
 
 /** One flight as the page is sent it. */
@@ -175,8 +183,9 @@ const COLUMNS = Object.entries(getTableColumns(flights)) as [keyof FlightRow, { 
 function cell(value: FlightRow[keyof FlightRow]): string {
 	if (value === null) return '';
 	if (value instanceof Date) return value.toISOString();
-	if (typeof value !== 'string') return String(value);
-	const text = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+	// The criteria of the assigned route, the one list the table holds.
+	const plain = Array.isArray(value) ? JSON.stringify(value) : String(value);
+	const text = typeof value === 'string' && /^[=+\-@\t\r]/.test(plain) ? `'${plain}` : plain;
 	return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 

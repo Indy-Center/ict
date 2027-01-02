@@ -82,10 +82,11 @@ const flagged = {
 		kind: 'issue',
 		issue: 'reroute',
 		filed: null,
-		route: { id: 'T', source: 'adar', text: 'SMPAA SMPAB', label: null },
+		route: { artcc: 'ZYY', id: 'T', source: 'adar', text: 'SMPAA SMPAB', label: null },
 		note: null
 	},
-	navBasis: { departure: 'unsure', arrival: 'unsure', pointToPoint: 'shown' }
+	assumedCriteria: [{ facility: 'ZYY', id: 'SMPQ 7' }],
+	unchecked: []
 };
 /** The same flight, settled another way. */
 const settledAs = (extra: object) => ({
@@ -131,6 +132,51 @@ describe('route page', () => {
 		expect(terms('TST9')).toEqual(['Reroute', 'Remarks', 'Filed', 'Flight', 'Navigation']);
 		// The same, without the two that go with a route to give.
 		expect(terms('TST1')).toEqual(['Filed', 'Flight', 'Navigation']);
+	});
+
+	describe("a flight with records ICT can't evaluate", () => {
+		// Two centers' records may share an id, and here a reason too.
+		const lost = {
+			source: 'adar',
+			id: 'SMPR1',
+			label: null,
+			reason: "class ZYY SMPC isn't defined"
+		};
+		const unchecked = [
+			lost,
+			{ source: 'adr', id: 'SMPADR1', label: 'SMPADR1', reason: "criteria ZXX SMPN isn't defined" },
+			lost
+		];
+		const noRoute = { kind: 'valid', reason: 'no-route', filed: null, route: null };
+		const cdr = { id: 'SMPINDO2', source: 'cdr', text: 'SMPFC SMPFD', label: 'SMPINDO2' };
+		const rows: [string, object, 'flights' | 'valid'][] = [
+			['a reroute', flagged, 'flights'],
+			['a CDR to coordinate', settledAs({ issue: 'coordinate', filed: cdr }), 'flights'],
+			['a valid flight', { ...flagged, settlement: noRoute }, 'valid']
+		];
+		const shown = (flight: object, list: 'flights' | 'valid') => {
+			show({ scope: { kind: 'all', staffed: [] }, flights: [], [list]: [flight] });
+			const row = screen.getByText('TST9').closest('details')!;
+			return { row, line: within(row.querySelector('summary')!) };
+		};
+
+		it.each(rows)('marks the closed row of %s, and opens to each last', (_, flight, list) => {
+			const { row, line } = shown({ ...flight, unchecked }, list);
+			expect(line.getByText('Not checked')).toBeInTheDocument();
+			const last = row.querySelector('dl > div:last-child')!;
+			expect(last.querySelector('dt')).toHaveTextContent(/^Not checked$/);
+			expect([...last.querySelectorAll('dd')].map((dd) => dd.textContent?.trim())).toEqual([
+				"ADAR SMPR1: class ZYY SMPC isn't defined",
+				"ADR SMPADR1: criteria ZXX SMPN isn't defined",
+				"ADAR SMPR1: class ZYY SMPC isn't defined"
+			]);
+			expect(last.previousElementSibling!.querySelector('dt')).toHaveTextContent('Navigation');
+		});
+
+		it.each(rows)('says nothing of it on %s without any', (_, flight, list) => {
+			const { row } = shown(flight, list);
+			expect(within(row).queryByText('Not checked')).not.toBeInTheDocument();
+		});
 	});
 
 	it('gives a route that needs RNAV 1 the plan only lets us assume, unmarked on the line, and asks nothing', () => {
@@ -235,6 +281,32 @@ describe('route page', () => {
 		expect(copied).toHaveBeenLastCalledWith('SMPFC SMPFD');
 	});
 
+	describe('a route to give with no fix in it', () => {
+		const direct = { artcc: 'ZYY', id: 'D', source: 'adar', text: '', label: null };
+		const sky = 'https://skyvector.com/?fpl=KIND%20KORD';
+
+		it('reads DIRECT, closed and open, with only the remark to copy', async () => {
+			show({ scope: { kind: 'all', staffed: [] }, flights: [settledAs({ route: direct })] });
+			const row = screen.getByText('TST9').closest('details')!;
+			const line = within(row.querySelector('summary')!).getByText('DIRECT').closest('.w-full')!;
+			expect(line).toHaveTextContent(/^DIRECT · FRC$/);
+			expect(names(besideRow('TST9'))).toEqual([]);
+			const reroute = within(row).getByText('Reroute', { selector: 'dt' }).parentElement!;
+			expect(reroute.querySelector('dd')).toHaveTextContent(/^DIRECT$/);
+			expect(within(reroute).getByRole('link')).toHaveAttribute('href', sky);
+			const copies = within(row).getAllByRole('button', { name: /^Copy/ });
+			expect(names(copies)).toEqual(["Copy TST9's remarks"]);
+		});
+
+		it('reads DIRECT among the other routes, to assign and not to copy', () => {
+			const others = [{ ...direct, notes: [], needsCoordination: false }];
+			show({ scope: { kind: 'all', staffed: [] }, flights: [{ ...flagged, others }] });
+			const more = screen.getByText('More routes (1)').closest('details')!;
+			expect(within(more).getByText('DIRECT')).toBeInTheDocument();
+			expect(names(within(more).getAllByRole('button'))).toEqual(['Assign ADAR D to TST9']);
+		});
+	});
+
 	it('has no More routes when there are none', () => {
 		show({ scope: { kind: 'all', staffed: [] }, flights: [flagged] });
 		expect(screen.queryByText(/More routes/)).not.toBeInTheDocument();
@@ -298,28 +370,26 @@ describe('route page', () => {
 		expect(within(row).queryByRole('button', { name: /Copy/ })).not.toBeInTheDocument();
 	});
 
-	it('names the navigation the plan shows, by phase where they differ', () => {
-		const as = (callsign: string, departure: string, arrival: string, pointToPoint: string) => ({
+	it('names by its id each criteria assumed, two of one id too, and has no line for none', () => {
+		const as = (callsign: string, ...assumedCriteria: object[]) => ({
 			...flagged,
 			callsign,
-			navBasis: { departure, arrival, pointToPoint }
+			assumedCriteria
 		});
-		const flights = [
-			flagged,
-			as('TST8', 'shown', 'ruled-out', 'shown'),
-			as('TST7', 'shown', 'shown', 'shown'),
-			as('TST6', 'ruled-out', 'ruled-out', 'shown'),
-			as('TST5', 'ruled-out', 'ruled-out', 'ruled-out')
-		];
+		const shared = { facility: 'ZXX', id: 'SMPQ 7' };
+		const flights = [flagged, as('TST8', ...flagged.assumedCriteria, shared), as('TST7')];
 		show({ scope: { kind: 'all', staffed: [] }, flights });
-		const navigation = (callsign: string) =>
-			screen.getByText(callsign).closest('details')!.querySelector('dl > div:last-child dd');
-		// Neither shown nor ruled out: taken as RNAV 1, and marked.
-		expect(navigation('TST9')).toHaveTextContent(/^RNAV 1 Assumed$/);
-		expect(navigation('TST8')).toHaveTextContent('RNAV 1 on departure, General RNAV on arrival');
-		expect(navigation('TST7')).toHaveTextContent(/^RNAV 1$/);
-		expect(navigation('TST6')).toHaveTextContent(/^General RNAV$/);
-		expect(navigation('TST5')).toHaveTextContent(/^Conventional$/);
+		const navigation = (callsign: string) => {
+			const open = within(screen.getByText(callsign).closest('details')!);
+			const term = open.queryByText('Navigation', { selector: 'dt' });
+			if (!term) return 'no line';
+			return [...term.parentElement!.querySelectorAll('dd')].map((dd) =>
+				dd.textContent?.replace(/\s+/g, ' ').trim()
+			);
+		};
+		expect(navigation('TST9')).toEqual(['SMPQ 7 Assumed']);
+		expect(navigation('TST8')).toEqual(['SMPQ 7 Assumed', 'SMPQ 7 Assumed']);
+		expect(navigation('TST7')).toBe('no line');
 	});
 
 	it('keeps an open row open when the list refreshes', async () => {
@@ -581,7 +651,8 @@ describe('route page', () => {
 			altitude: 36000,
 			filedRoute: 'SMPFA SMPFB',
 			status: 'ground',
-			navBasis: { departure: 'shown', arrival: 'shown' },
+			assumedCriteria: [],
+			unchecked: [],
 			settlement: { kind: 'valid', reason, filed, route: null },
 			...extra
 		});
@@ -667,6 +738,13 @@ describe('route page', () => {
 				expect(within(line).queryByText('SMPKA SMPKB SMPYY')).not.toBeInTheDocument();
 				expect(within(line).getByText('SMPXX SMPKB SMPYY')).toBeInTheDocument();
 				expect(within(line).queryByRole('button', { name: /Copy/ })).toBeNull();
+			});
+
+			it('says nothing of a silent ADAR either', () => {
+				const on = { id: 'SMPR9', source: 'adar', text: 'SMPKA SMPKB', label: null };
+				show({ scope: all, flights: [], valid: [fine('TST5', 'accepted', on)] });
+				expect(within(row('TST5')).queryByText(/SMPR9/)).not.toBeInTheDocument();
+				expect(within(row('TST5')).queryByText('SMPKA SMPKB')).not.toBeInTheDocument();
 			});
 
 			it("has no silent ADR's words on a CDR row", () => {
@@ -804,6 +882,14 @@ describe('route page', () => {
 			expect(inRow().queryByRole('radio')).not.toBeInTheDocument();
 		});
 
+		it("offers two centers' routes that are alike in all but whose they are", () => {
+			const alternatives = ['ZXX', 'ZYY'].map((artcc) => ({ ...tied[0], artcc }));
+			show(watching(settledAs({ route: first, alternatives })));
+			const list = inRow().getByRole('list', AS_GOOD);
+			const assign = { name: 'Assign ADR SMPADR2 to TST9' };
+			expect(within(list).getAllByRole('button', assign)).toHaveLength(2);
+		});
+
 		it('gives the route a controller assigned everywhere on the row, with no undo', async () => {
 			const at = '2026-12-27T14:02:00.000Z';
 			const choice = { kind: 'assigned', position: 'IND_GND', at };
@@ -848,6 +934,7 @@ describe('route page', () => {
 			...by(kind)
 		});
 		const other = (needsCoordination: boolean) => ({
+			artcc: 'ZYY',
 			id: 'LOW',
 			source: 'adar',
 			label: null,
@@ -950,7 +1037,7 @@ describe('route page', () => {
 			expect(sent[0].fields.filedRoute).toBe('SMPXX');
 		});
 
-		const chosen = { source: 'adar', id: 'LOW', route: 'SMPLA SMPLB' };
+		const chosen = { artcc: 'ZYY', source: 'adar', id: 'LOW', route: 'SMPLA SMPLB' };
 
 		it.each([
 			['a flight that needs a reroute', { flights: [{ ...flagged, others: [other(false)] }] }],
@@ -983,16 +1070,26 @@ describe('route page', () => {
 			]);
 		});
 
+		it('asks about a route with no fix in it as DIRECT, and sends it empty', async () => {
+			show({ scope: all, flights: [{ ...flagged, others: [{ ...other(true), text: '' }] }] });
+			await fireEvent.click(button('Assign ADAR LOW to TST9')!);
+			const asked = await question();
+			expect(asked).toHaveTextContent('TST9 gets DIRECT.');
+			await fireEvent.click(within(asked).getByRole('button', { name: 'Coordinated' }));
+			await reloaded();
+			expect(sent[0].fields).toEqual({ ...plan, ...chosen, route: '', confirmed: 'true' });
+		});
+
 		it('assigns a filed CDR the route that applies, without a question', async () => {
 			show({ scope: all, flights: [coordinate] });
-			const { source, id, text } = coordinate.settlement.route!;
+			const { artcc, source, id, text } = coordinate.settlement.route!;
 			// Beside "Coordinated", and named as the route is.
 			const assign = within(attention()).getByRole('button', { name: /^Assign ADAR .* to TST9$/ });
 			await fireEvent.click(assign);
 			await reloaded();
 			expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
 			expect(sent).toEqual([
-				{ address: to('assign'), fields: { ...plan, source, id, route: text } }
+				{ address: to('assign'), fields: { ...plan, artcc, source, id, route: text } }
 			]);
 		});
 
@@ -1274,13 +1371,43 @@ describe('route page', () => {
 	});
 
 	it('shows a ramp why the tool is empty, with no list or settings', () => {
-		show({ scope: { kind: 'unused', reason: 'ramp', callsign: 'IND_RMP' }, flights: [] });
+		show({ scope: { kind: 'unused', callsign: 'IND_RMP' }, flights: [] });
 		expect(
 			screen.getByRole('heading', { name: "You're not on a position that uses this tool" })
 		).toBeInTheDocument();
 		expect(screen.getByText(/IND_RMP is a ramp position/)).toBeInTheDocument();
 		expect(screen.queryByText(/Needs attention/)).not.toBeInTheDocument();
 		expect(screen.queryByRole('region', { name: 'Settings' })).not.toBeInTheDocument();
+	});
+
+	it.each([
+		[['ZYY'], 'ZYY'],
+		[['ZXX', 'ZYY'], 'ZXX and ZYY'],
+		[['ZWW', 'ZXX', 'ZYY'], 'ZWW, ZXX and ZYY']
+	])('says %j has no routes loaded, with no list or settings', (centers, named) => {
+		show({ scope: { kind: 'unloaded', centers }, flights: [] });
+		expect(
+			screen.getByRole('heading', { name: `No routes loaded for ${named}` })
+		).toBeInTheDocument();
+		expect(
+			screen.getByText(`Routing needs ${named}'s routes in the CMS before it can check departures.`)
+		).toBeInTheDocument();
+		expect(screen.queryByText(/Needs attention/)).not.toBeInTheDocument();
+		expect(screen.queryByRole('region', { name: 'Settings' })).not.toBeInTheDocument();
+	});
+
+	it('names the centers with no routes loaded above the lists of the others', () => {
+		const unloaded = ['ZXX', 'ZYY'];
+		show({ scope: { ...session(['KIND']), unloaded }, flights: [flagged] });
+		const notice = screen.getByText('No routes loaded for ZXX and ZYY.');
+		const list = screen.getByRole('heading', { name: /Needs attention \(1\)/ });
+		expect(notice.compareDocumentPosition(list)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+		expect(screen.getByRole('region', { name: 'Settings' })).toBeInTheDocument();
+	});
+
+	it('says nothing of routes loaded when every center has them', () => {
+		show({ scope: session(['KIND']), flights: [flagged] });
+		expect(screen.queryByText(/No routes loaded/)).not.toBeInTheDocument();
 	});
 
 	describe("an instructor's flights on a sweatbox", () => {
@@ -1339,10 +1466,7 @@ describe('route page', () => {
 					}
 				}
 			}
-			for (const scope of [
-				{ kind: 'offline' },
-				{ kind: 'unused', reason: 'ramp', callsign: 'IND_RMP' }
-			]) {
+			for (const scope of [{ kind: 'offline' }, { kind: 'unused', callsign: 'IND_RMP' }]) {
 				const page = show({ scope, flights: [] });
 				expect(panel()).toBeNull();
 				page.unmount();
@@ -1511,15 +1635,6 @@ describe('route page', () => {
 		});
 	});
 
-	it('says the same to a position outside Indy Center', () => {
-		const scope = { kind: 'unused', reason: 'outside', callsign: 'ZZZ_CTR' };
-		show({ scope, flights: [] });
-		expect(
-			screen.getByRole('heading', { name: "You're not on a position that uses this tool" })
-		).toBeInTheDocument();
-		expect(screen.getByText(/ZZZ_CTR isn't an Indy Center position/)).toBeInTheDocument();
-	});
-
 	it("says so when the member's sign-in can't be checked", () => {
 		render(Page, { props: { data: { signedIn: false, sample: false, watch: null } } } as never);
 		expect(screen.getByText(/couldn't check your sign-in/)).toBeInTheDocument();
@@ -1540,7 +1655,10 @@ describe('route page', () => {
 
 	it('says so when the list cannot load', () => {
 		show(null);
-		expect(screen.getByText(/couldn't load the flights to watch/)).toBeInTheDocument();
+		expect(screen.getByText(/couldn't load the flights to watch/)).toHaveTextContent(
+			"They'll come back when VATSIM, vNAS and the CMS all answer again."
+		);
+		expect(screen.queryByText(/No routes loaded|uses this tool/)).not.toBeInTheDocument();
 	});
 
 	it('keeps the sound in a Settings panel of its own, there even when the list fails', () => {

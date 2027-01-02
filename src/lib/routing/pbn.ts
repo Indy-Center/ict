@@ -1,11 +1,10 @@
 /**
  * What a flight plan's equipment says about the navigation a route needs.
  *
- * A route names its needs as criteria; all must be met, and none means anyone can fly it:
- *   - `rnav-departure`: starts with an RNAV SID, needs RNAV 1.
- *   - `rnav-arrival`: ends with an RNAV STAR, needs RNAV 1.
- *   - `point-to-point`: goes direct between waypoints, needs any area navigation, which the FAA
- *     calls general RNAV: "the ability to fly direct from one navaid or waypoint to another".
+ * A route names its needs as criteria; all must be met, and none means anyone can fly it. What one
+ * asks is its record's to say, never its id's (ict 0034): equipment letters, a level in a phase
+ * such as RNAV 1 on departure, or both. Letters alone can ask for any area navigation, which the
+ * FAA calls general RNAV: "the ability to fly direct from one navaid or waypoint to another".
  *
  * The FAA's own account of how ERAM reads a plan is its En Route Automation Flight Planning
  * Interface Guide, version 3.2 of 2025-08-20, cited here as "the FAA guide". Section 4.2.3:
@@ -36,64 +35,42 @@
  *     necessary for FAA processing" (Appendix C.3).
  *
  * Two places ICT differs from ERAM on purpose. A plan with `R` or `G` and no PBN/ code has no
- * RNAV 1 eligibility in ERAM; ICT assumes it (ict 0025). And `point-to-point` is met here by
- * the Item 10 letters ZID's adaptation names; the FAA guide says only that any PBN/ code is
- * sufficient for general RNAV.
+ * RNAV 1 eligibility in ERAM; ICT assumes it (ict 0025). And a criteria of letters alone is met
+ * here by those Item 10 letters; the FAA guide says only that any PBN/ code is sufficient for
+ * general RNAV.
  */
 
 /**
- * What one named criteria asks of a flight plan, as ERAM's adaptation defines it (ict 0017).
- * The equipment lists are Item 10 letters.
+ * What one criteria asks of a flight plan, as `GET /api/routing/v2/nav-criteria` serves it in
+ * ERAM's terms (ict 0034), known by its facility and id together.
  */
 export type NavCriteria = {
-	criteria: string;
-	/** Any one of these will do. Empty asks for none. */
-	equipmentAnyOf: string[];
-	/** Every one of these is needed. */
-	equipmentAllOf: string[];
+	/** The center that owns it; `ICT` on one of ICT's own. */
+	facility: string;
+	/** As the file writes it. */
+	id: string;
+	/** False for one a record names that the CMS has no definition of: the rest is then empty. */
+	defined: boolean;
+	/** The equipment group the letters are from. */
+	group: { facility: string; id: string } | null;
+	/** Item 10 letters. Any one of these will do. Empty asks for none. */
+	icaoCommNavList: string[];
+	/** Item 10 letters. Every one of these is needed. */
+	corequisiteIcaoCommNavList: string[];
 	/** Served, but not judged: treated as met. */
-	surveillanceAnyOf: string[];
-	qualificationJoin: 'all' | 'any';
-	/** The accuracy (`level`, in nautical miles) needed in a phase: `D`, `A` or `E`. */
-	qualifications: { navClass: string; phase: string; level: number }[];
-};
-
-/**
- * The criteria the CMS's routes name, as ZID's adaptation defines them. A built-in copy: it stands
- * in for any the CMS doesn't serve (ict 0017).
- */
-export const DEFAULT_NAV_CRITERIA: NavCriteria[] = [
-	{
-		criteria: 'rnav-departure',
-		equipmentAnyOf: ['R'],
-		equipmentAllOf: [],
-		surveillanceAnyOf: [],
-		qualificationJoin: 'all',
-		qualifications: [{ navClass: 'RNV', phase: 'D', level: 1 }]
-	},
-	{
-		criteria: 'rnav-arrival',
-		equipmentAnyOf: ['R'],
-		equipmentAllOf: [],
-		surveillanceAnyOf: [],
-		qualificationJoin: 'all',
-		qualifications: [{ navClass: 'RNV', phase: 'A', level: 1 }]
-	},
-	{
-		criteria: 'point-to-point',
-		equipmentAnyOf: ['G', 'I', 'R', 'X'],
-		equipmentAllOf: [],
-		surveillanceAnyOf: [],
-		qualificationJoin: 'all',
-		qualifications: []
-	}
-];
-
-export type NavRequirement = {
-	/** The name of a `NavCriteria`, such as `rnav-departure`. */
-	criteria: string;
-	/** ERAM's RoutePriority, as published. Orders ADRs only; never used for judging. */
-	priority: number | null;
+	icaoSurvList: string | null;
+	/** The accuracy (`routeNavLevel`, in nautical miles) needed in a phase: `D`, `A` or `E`. */
+	navQualification: {
+		conjunction: 'AND' | 'OR';
+		data: {
+			routeNavMethod: string;
+			routeNavClass: string;
+			routeNavPhase: string;
+			routeNavLevel: number;
+		}[];
+	} | null;
+	/** Served, but not judged: treated as met. */
+	advancedNavCapabilityList: string[];
 };
 
 /** The parts of a VATSIM `flight_plan` this module reads. */
@@ -190,6 +167,11 @@ export type NavState = 'shown' | 'ruled-out' | 'unsure';
 
 export type Judgement = { state: NavState; reason: string | null };
 
+/** Which criteria: its facility and id together, never the id alone. */
+export type CriteriaId = Pick<NavCriteria, 'facility' | 'id'>;
+/** A criteria a route names, and what a plan says about it. */
+export type JudgedCriteria = CriteriaId & { state: NavState };
+
 /** The only place a plan's equipment is read. */
 export function judge(
 	plan: NavFlightPlan,
@@ -202,9 +184,11 @@ export function judge(
 
 	const equipment = parseEquipment(plan.aircraft);
 	const has = (letter: string) => equipment.includes(letter);
-	const { equipmentAnyOf, equipmentAllOf, qualifications } = criteria;
+	const { icaoCommNavList, corequisiteIcaoCommNavList, navQualification } = criteria;
+	const qualifications = navQualification?.data ?? [];
 	const equipped =
-		(equipmentAnyOf.length === 0 || equipmentAnyOf.some(has)) && equipmentAllOf.every(has);
+		(icaoCommNavList.length === 0 || icaoCommNavList.some(has)) &&
+		corequisiteIcaoCommNavList.every(has);
 
 	if (qualifications.length === 0) {
 		return equipped ? shown : ruledOut('no area navigation equipment filed');
@@ -218,17 +202,17 @@ export function judge(
 	const pbnLevel = rnav1 ? 1 : rnav2 ? 2 : null;
 	const stated = statedLevels(plan.remarks);
 	/** The plan's level where a qualification asks for one, null when it doesn't say. */
-	const levels = qualifications.map(({ navClass, phase }) => {
-		if (navClass !== 'RNV') return null;
+	const levels = qualifications.map(({ routeNavClass, routeNavPhase }) => {
+		if (routeNavClass !== 'RNV') return null;
 		// NAV/RNV can decline a phase and prove nothing: only PBN/ gives a level (ict 0026).
-		return stated.get(phase) === 0 ? 0 : pbnLevel;
+		return stated.get(routeNavPhase) === 0 ? 0 : pbnLevel;
 	});
 	const joined = (test: (level: number | null, i: number) => boolean) =>
-		criteria.qualificationJoin === 'any' ? levels.some(test) : levels.every(test);
+		navQualification?.conjunction === 'OR' ? levels.some(test) : levels.every(test);
 	const qualified = joined(
-		(level, i) => level !== null && level !== 0 && level <= qualifications[i].level
+		(level, i) => level !== null && level !== 0 && level <= qualifications[i].routeNavLevel
 	);
-	// Declined when what's left can't meet the join: one 0 under `all`, every one under `any`.
+	// Declined when what's left can't meet the join: one 0 under `AND`, every one under `OR`.
 	const declined = !joined((level) => level !== 0);
 
 	if (declined) return ruledOut('declined RNAV in NAV/RNV');

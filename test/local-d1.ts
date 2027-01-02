@@ -78,10 +78,24 @@ export const flight = (changes: Partial<NewFlight> = {}): NewFlight => ({
 	...changes
 });
 
-export function localD1(): D1Database {
+const migrations = () =>
+	readdirSync(MIGRATIONS)
+		.filter((name) => name.endsWith('.sql'))
+		.sort();
+const sqlOf = (file: string) => readFileSync(join(MIGRATIONS, file), 'utf8');
+
+/** Applies the migrations from this one on (`0004`), to a database made by `localD1` before it. */
+export async function migrateFrom(d1: D1Database, from: string): Promise<void> {
+	for (const file of migrations().filter((name) => name >= from)) {
+		for (const sql of sqlOf(file).split('--> statement-breakpoint')) await d1.prepare(sql).run();
+	}
+}
+
+/** With `before` (`0004`), only the migrations that come before that one are applied. */
+export function localD1({ before }: { before?: string } = {}): D1Database {
 	const sqlite = new sqliteModule.DatabaseSync(':memory:');
-	const files = readdirSync(MIGRATIONS).filter((name) => name.endsWith('.sql'));
-	for (const file of files.sort()) sqlite.exec(readFileSync(join(MIGRATIONS, file), 'utf8'));
+	const files = migrations().filter((name) => !before || name < before);
+	for (const file of files) sqlite.exec(sqlOf(file));
 
 	const d1 = {
 		prepare: (sql: string) => new Statement(sqlite, sql),

@@ -4,7 +4,7 @@ import { lineCrossing } from '$lib/routing/crossing';
 import { drawLegs, mapRoute, namesToLookUp, type RouteMapData } from '$lib/routing/path';
 import { routeTokens } from '$lib/routing/route-text';
 import { isAuditor } from '$lib/server/auditor';
-import { lookUpFixes, mapNavigation, routeData } from '$lib/server/routes-api';
+import { isUnread, lookUpFixes, mapNavigation, routeData } from '$lib/server/routes-api';
 import type { RequestHandler } from './$types';
 
 const AIRPORT = /^[A-Z0-9]{3,4}$/;
@@ -23,7 +23,8 @@ export const GET: RequestHandler = async ({ url, fetch, platform, locals }) => {
 	// The dev demo page draws its invented flights against the sample data, as its list does.
 	const demo = dev && url.searchParams.has('demo');
 	const env = demo ? undefined : platform?.env;
-	const [index, data] = await Promise.all([mapNavigation(fetch, env), routeData(fetch, env)]);
+	const reading = routeData(fetch, env);
+	const [index, data] = await Promise.all([mapNavigation(fetch, env, () => reading), reading]);
 	const routes = texts.map((text) => routeTokens(text, from, to));
 	const names = routes.flatMap((tokens) => namesToLookUp(tokens, index));
 	await lookUpFixes(fetch, env, index, names);
@@ -39,13 +40,15 @@ export const GET: RequestHandler = async ({ url, fetch, platform, locals }) => {
 				.filter((line) => line.points.length > 1)
 				.map((line) => ({
 					id: line.id,
+					artcc: adr.artcc,
 					adr: adr.id,
 					points: line.points,
 					crossing: lineCrossing(legs, line)?.point ?? null
 				}))
 		);
 	const body: RouteMapData = {
-		available: index.named.size > 0,
+		// A route that names no fix is drawn with none looked up.
+		available: !isUnread(index),
 		routes: texts.map((text) => mapRoute(text, from, to, index)),
 		lines
 	};

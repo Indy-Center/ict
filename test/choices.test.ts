@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { database } from '../src/lib/server/db';
 import { flights as flightRows } from '../src/lib/server/db/schema';
-import { controller, plan } from './fixtures/feed';
+import { controller, pilot, plan } from './fixtures/feed';
 import {
 	ADR,
 	CDR,
@@ -22,7 +22,12 @@ import { flight } from './local-d1';
 describe("controllers' choices, shared", () => {
 	/** Two ADRs alike but for the procedure, for a flight to KMEM. */
 	const TIED = 'SMPXX SMPGF SMPYY';
-	const ALTERNATIVE = { source: 'adr', id: 'SMPADR5', route: 'SMPDP9 SMPGE SMPGF SMPYY' };
+	const ALTERNATIVE = {
+		artcc: 'ZID',
+		source: 'adr',
+		id: 'SMPADR5',
+		route: 'SMPDP9 SMPGE SMPGF SMPYY'
+	};
 
 	const { env, sky, fetcher, file, view, sees, act, rows } = routingServer();
 
@@ -47,6 +52,7 @@ describe("controllers' choices, shared", () => {
 			{
 				...FLIGHT,
 				universe: 'live',
+				center: 'ZID',
 				firstRoute: FILED,
 				assignedRoute: GIVEN,
 				neededReroute: true,
@@ -82,8 +88,9 @@ describe("controllers' choices, shared", () => {
 		file(filed);
 		const applies = (await sees(ground)).flights[0].settlement.route!;
 		const { source, id, text: route } = applies;
+		const fields = { artcc: applies.artcc ?? '', source, id, route };
 		// The rules' own route for the flight: nothing to confirm.
-		expect(await act('assign', ground, { source, id, route }, filed)).toBeUndefined();
+		expect(await act('assign', ground, fields, filed)).toBeUndefined();
 		expect((await sees(approach)).flights[0]).toMatchObject({
 			settlement: { issue: 'reroute', route: { id } },
 			choice: { kind: 'assigned' },
@@ -194,6 +201,23 @@ describe("controllers' choices, shared", () => {
 			expect(flights[0]).not.toHaveProperty('choice');
 		});
 
+		it('names the criteria assumed for the route assigned, not for the one the rules give', async () => {
+			const gps = (route: string) => {
+				const flight_plan = plan({ route, aircraft: 'B738/M-SDGW/LB1', remarks: '/V/' });
+				sky.pilots = [{ ...sky.pilots[0], flight_plan }];
+			};
+			const assumed = async () => {
+				const { flights, valid } = await sees(ground);
+				return [...flights, ...valid].map((f) => f.assumedCriteria.map(({ id }) => id));
+			};
+			gps(FILED);
+			expect(await assumed()).toEqual([['SMP-IN']]);
+			await act('assign', ground, { ...ADR, ...confirmed });
+			expect(await assumed()).toEqual([['SMP-OUT']]);
+			gps(ADR.route);
+			expect(await assumed()).toEqual([['SMP-OUT']]);
+		});
+
 		it('is not asked to be coordinated again once a coordination CDR is filed', async () => {
 			await act('assign', ground, { ...COORDINATED_CDR, ...confirmed });
 			file(COORDINATED_CDR.route);
@@ -259,10 +283,44 @@ describe("controllers' choices, shared", () => {
 			else expect(flights[0].settlement.route?.text).toBe(GIVEN);
 		});
 
+		it('can be one with no fix in it, recorded as DIRECT, and amended once it departs direct', async () => {
+			const { SAMPLE_ADARS } = await import('../src/lib/server/sample-routes');
+			const direct = {
+				id: 'TST-DIRECT',
+				routeString: null,
+				silentRouteString: '..KORD..',
+				clearanceSupportAlphas: 'DIRECT',
+				classCriteria: [],
+				ierrCriteria: [],
+				order: 9
+			};
+			SAMPLE_ADARS.push({ ...SAMPLE_ADARS[0], ...direct });
+			const named = { artcc: 'ZID', source: 'adar', id: direct.id, route: '' };
+			expect(await act('assign', ground, { ...named, ...confirmed })).toBeUndefined();
+			const [given] = (await sees(approach)).flights;
+			expect(given.settlement.route).toMatchObject({ id: direct.id, text: '' });
+			// The row gives it, so it isn't among the others.
+			expect(given.others.map(({ id }) => id)).not.toContain(direct.id);
+			expect(await rows()).toMatchObject([{ choiceRoute: 'DIRECT', assignedRoute: GIVEN }]);
+
+			file('DCT');
+			expect((await sees(approach)).valid[0].settlement).toMatchObject({
+				reason: 'assigned',
+				filed: { id: direct.id }
+			});
+
+			const { recordDepartures } = await import('../src/lib/server/record');
+			sky.pilots = [pilot('TST1', { route: 'DCT' }, 140)];
+			vi.setSystemTime(Date.now() + 20_000);
+			await recordDepartures(env as never, new Date(), { fetcher, feedKey: 'departs direct' });
+			expect(await rows()).toMatchObject([{ departedRoute: 'DCT', result: 'amended' }]);
+		});
+
 		it('says an altitude to request is still to do', async () => {
 			const turboprop = { aircraft: 'DH8D/M-SDGR/L', aircraft_short: 'DH8D' };
 			sky.pilots[0].flight_plan = { ...plan({ route: FILED }), ...turboprop };
-			const low = { source: 'rmt', id: 'SAMPLE-IND-ORD-3', route: 'SMPAE SMPAD' };
+			const named = { artcc: 'ZID', source: 'rmt', id: 'SAMPLE-IND-ORD-3' };
+			const low = { ...named, route: 'SMPAE SMPAD' };
 			await act('assign', ground, { ...low, ...confirmed });
 			expect((await sees(ground)).flights[0].settlement).toMatchObject({
 				route: { id: low.id },
@@ -319,6 +377,7 @@ describe("controllers' choices, shared", () => {
 			['coordinated, on a reroute', 'coordinated', {}],
 			['return, on a reroute', 'return', {}],
 			['a route the row does not offer', 'assign', { ...ADR, id: 'SMPADR3' }],
+			["another center's route of the same id", 'assign', { ...ADR, artcc: 'ZYY' }],
 			['a route whose text has changed', 'assign', { ...ADR, route: 'SMPDP7 SMPGA' }]
 		])('refuses %s, as the flight is not as the row showed it', async (_, name, fields) => {
 			expect(await act(name, ground, { ...fields, ...confirmed })).toMatchObject(CHANGED);

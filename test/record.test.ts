@@ -9,7 +9,17 @@ import { SAMPLE_ADARS, SAMPLE_ADRS } from '$lib/server/sample-routes';
 import { runScheduled } from '$lib/server/scheduled';
 import { readRouting } from '$lib/server/watch';
 import demoWorker from '../src/demo-worker';
-import { controller, facilities, fakeFetch, pilot, plan, prefile } from './fixtures/feed';
+import {
+	centerRecord,
+	controller,
+	fakeFetch,
+	pilot,
+	plan,
+	prefile,
+	servedAirport,
+	tracon,
+	ZID
+} from './fixtures/feed';
 import { flight, localD1 } from './local-d1';
 
 // Invented flights, routes and controllers; real airport codes only. Routes are the sample ones:
@@ -25,8 +35,6 @@ const minute = (count: number) => new Date(START + count * 60_000);
 /** Every controller here has one CID: none of these tests tells them apart by it. */
 const CID = '1000001';
 
-const FACILITIES = facilities('IND', 'SDF');
-
 type Sky = {
 	pilots?: object[];
 	prefiles?: object[];
@@ -34,7 +42,9 @@ type Sky = {
 	/** What each feed answers instead, when a test needs it to fail. */
 	vatsim?: () => Response;
 	vnas?: () => Response;
-	/** What the CMS answers for an address, where it isn't the facilities. */
+	/** What vNAS answers for a center's record: ZID's unless given. */
+	center?: (url: string) => Response;
+	/** What the CMS answers for an address: an empty list unless given. */
 	cms?: (url: string) => Response | undefined;
 	/** The job from a Worker that has read nothing yet, in place of this file's. */
 	job?: typeof recordDepartures;
@@ -61,7 +71,8 @@ async function run(at: number, { pilots = [], prefiles = [], online = [], ...fai
 			const feed = { updatedAt: now.toISOString(), controllers: online };
 			return failing.vnas?.() ?? Response.json(feed);
 		},
-		cms: (url) => failing.cms?.(url) ?? Response.json(FACILITIES)
+		center: failing.center,
+		cms: (url) => failing.cms?.(url) ?? Response.json([])
 	});
 	// Feeds are kept a while by key, so each run has its own.
 	const feeds = { fetcher, feedKey: `run ${runs++}` };
@@ -85,6 +96,7 @@ describe('what is written', () => {
 			callsign: 'SMP1',
 			departure: 'KIND',
 			arrival: 'KORD',
+			center: 'ZID',
 			origin: 'feed',
 			firstRoute: FILED,
 			lastRoute: FILED,
@@ -100,9 +112,10 @@ describe('what is written', () => {
 			assignedId: 'SAMPLE-IND-ORD-1',
 			assignedLabel: null,
 			adrMatch: null,
-			navDeparture: 'shown',
-			navArrival: 'shown',
-			navPointToPoint: 'shown',
+			assignedCriteria: [{ facility: 'SMP', id: 'SMP-IN', state: 'shown' }],
+			navDeparture: null,
+			navArrival: null,
+			navPointToPoint: null,
 			neededReroute: true,
 			choiceKind: null,
 			listedAt: null,
@@ -133,11 +146,26 @@ describe('what is written', () => {
 
 	it.each([
 		['VFR', { flight_rules: 'V' }, 0],
-		['from outside Indy Center', { departure: 'KORD', arrival: 'KIND' }, 0],
+		['from an airport no center owns', { departure: 'KORD', arrival: 'KIND' }, 0],
+		// Though a sample route of another center's, ZYY's, departs it.
+		['from an airport whose center has no routes loaded', { departure: 'KXXA' }, 0],
+		['from an airport the CMS does not hold', { departure: 'KYYZ' }, 0],
 		['first seen already airborne', {}, 300]
 	])('makes no row for a flight %s', async (_, extra, groundspeed) => {
 		await run(0, { pilots: [pilot('SMP1', extra, groundspeed)] });
 		expect(await rows()).toEqual([]);
+	});
+
+	it('records a departure at a supported airport of any center, with the center that owns it', async () => {
+		const from = (callsign: string, departure: string) => pilot(callsign, { departure });
+		// The sample's second center, ZYY, has one route of its own, from neither of these.
+		await run(0, { pilots: [from('SMP1', 'KYYB'), from('SMP2', 'KIND'), from('SMP3', 'Y1Y')] });
+
+		expect((await rows()).map((r) => [r.callsign, r.departure, r.center]).sort()).toEqual([
+			['SMP1', 'KYYB', 'ZYY'],
+			['SMP2', 'KIND', 'ZID'],
+			['SMP3', 'Y1Y', 'ZYY']
+		]);
 	});
 
 	it.each([
@@ -213,8 +241,49 @@ describe('what is written', () => {
 		expect(await only()).toMatchObject({
 			lastRoute: FILED,
 			assignedId: 'SAMPLE-IND-ORD-2',
-			navArrival: 'ruled-out',
+			// The route given instead names none.
+			assignedCriteria: [],
 			remarks: 'PBN/B2C1'
+		});
+	});
+
+	it('keeps what the plan said of each criteria the assigned route names, none when none is', async () => {
+		const toMiami = { departure: 'KSDF', arrival: 'KMIA' };
+		const gps = { aircraft: 'B738/M-SDGW/LB1', remarks: '/V/' };
+		await run(0, {
+			pilots: [
+				pilot('SMP1', { ...toMiami, ...gps }),
+				pilot('SMP2', { ...toMiami, route: 'SMPDP6 SMPCE SMPCF', remarks: 'PBN/B2C1' })
+			]
+		});
+		const kept = (await rows()).map((row) => [row.callsign, row.assignedCriteria]);
+		expect(kept).toEqual([
+			[
+				'SMP1',
+				[
+					{ facility: 'SMP', id: 'SMP-AREA', state: 'shown' },
+					{ facility: 'SMP', id: 'SMP-OUT', state: 'unsure' }
+				]
+			],
+			// It filed the pair's only route, which the plan rules out.
+			['SMP2', null]
+		]);
+	});
+
+	it('adds the criteria to an open row from before they were kept, and leaves its three states', async () => {
+		await run(0, { pilots: [pilot('SMP1')] });
+		const before = {
+			navDeparture: 'unsure',
+			navArrival: 'shown',
+			navPointToPoint: 'shown'
+		} as const;
+		await database(env.DB)
+			.update(flights)
+			.set({ ...before, assignedCriteria: null });
+		await run(1, { pilots: [pilot('SMP1')] });
+		expect(await only()).toMatchObject({
+			...before,
+			assignedCriteria: [{ facility: 'SMP', id: 'SMP-IN', state: 'shown' }]
 		});
 	});
 
@@ -312,6 +381,31 @@ describe('how it ended', () => {
 		expect(await only()).toMatchObject({ assignedId: 'SMPADR1', result: 'amended' });
 	});
 
+	describe('for a route assigned with no fix in it', () => {
+		const adars = [...SAMPLE_ADARS];
+		afterEach(() => void SAMPLE_ADARS.splice(0, SAMPLE_ADARS.length, ...adars));
+
+		it.each([
+			['DCT', 'amended'],
+			['SMPWW', 'other']
+		])('stored as DIRECT, and departing on %s is %s', async (route, result) => {
+			const toKind = { departure: 'KSDF', arrival: 'KIND' };
+			await run(0, { pilots: [pilot('SMP1', { ...toKind, route: 'SMPXX' })] });
+			expect(await only()).toMatchObject({
+				assignedId: 'SAMPLE-SDF-IND-1',
+				assignedRoute: 'DIRECT',
+				neededReroute: true
+			});
+			// Gone since, so only the route stored can say.
+			SAMPLE_ADARS.splice(
+				SAMPLE_ADARS.findIndex(({ id }) => id === 'SAMPLE-SDF-IND-1'),
+				1
+			);
+			await run(1, { pilots: [pilot('SMP1', { ...toKind, route }, 140)] });
+			expect(await only()).toMatchObject({ assignedRoute: 'DIRECT', result });
+		});
+	});
+
 	// The page asks `hasFiled` whether a flight is on a route, to show it "Assigned". The record
 	// compares the same way, but the two don't look for an ADR alike. These are today's answers.
 	describe("where the page and the record differ on whether it's on the route", () => {
@@ -327,14 +421,15 @@ describe('how it ended', () => {
 		async function assigned(extra: object) {
 			await run(0, { pilots: [pilot('SMP1', extra)] });
 			const { assignedId, assignedSource, assignedRoute } = await only();
-			return { id: assignedId!, source: assignedSource!, text: assignedRoute!, label: null };
+			const named = { artcc: null, id: assignedId!, source: assignedSource! };
+			return { ...named, text: assignedRoute!, label: null };
 		}
 		/** What the page would say of the same flight, asked about that route. */
 		async function onThePage(extra: object, route: Awaited<ReturnType<typeof assigned>>) {
 			const made = toFlight('SMP1', plan(extra));
 			if ('problem' in made) throw new Error(made.problem);
-			const fetcher = (async () => Response.json(FACILITIES)) as typeof fetch;
-			return hasFiled(made.flight, route, await readRouting(fetcher, env));
+			// The sample routes: nothing is fetched.
+			return hasFiled(made.flight, route, await readRouting(vi.fn(), env));
 		}
 		const departs = async (extra: object) => {
 			await run(1, { pilots: [pilot('SMP1', extra, 140)] });
@@ -461,6 +556,71 @@ describe('how it ended', () => {
 			expect(await coverage({ vnas })).toEqual(['unknown', null]);
 			expect(error).toHaveBeenCalledTimes(1);
 		});
+
+		describe("from the record and the controllers of the flight's own center", () => {
+			// ZYY is invented. Only its own record says that Y1Y is under YYA's approach.
+			const ZYY = centerRecord('ZYY', tracon('YYA', [['YYA', 'Y1Y']]));
+			const inZyy = (callsign: string, facilityId: string) => {
+				const seat = controller(CID, callsign, { artccId: 'ZYY' });
+				seat.positions[0].facilityId = facilityId;
+				return seat;
+			};
+			const online = [
+				controller(CID, 'IND_81_CTR'),
+				inZyy('YYA_APP', 'YYA'),
+				inZyy('ZYY_12_CTR', 'ZYY')
+			];
+			const records = (url: string) => Response.json(url.endsWith('/ZYY') ? ZYY : ZID);
+			const at = (groundspeed: number) => [
+				pilot('SMP1', {}, groundspeed),
+				pilot('SMP2', { departure: 'Y1Y' }, groundspeed),
+				pilot('SMP3', { departure: 'KYYB' }, groundspeed)
+			];
+			const who = async () =>
+				Object.fromEntries(
+					(await rows()).map((r) => [r.callsign, [r.coverage, r.coverageCallsign]])
+				);
+
+			it('sorts each flight by its own, reading each once and only when one departs', async () => {
+				const center = vi.fn(records);
+				await run(0, { pilots: at(0), online, center });
+				expect(center).not.toHaveBeenCalled();
+
+				await run(1, { pilots: at(140), online, center });
+				expect(await who()).toEqual({
+					SMP1: ['center', 'IND_81_CTR'],
+					SMP2: ['tracon', 'YYA_APP'],
+					SMP3: ['center', 'ZYY_12_CTR']
+				});
+				expect(center.mock.calls.map(([url]) => url.split('/').pop()).sort()).toEqual([
+					'ZID',
+					'ZYY'
+				]);
+			});
+
+			it('is unknown for a center whose record cannot be read, and only for its flights', async () => {
+				const center = vi.fn((url: string) =>
+					url.endsWith('/ZYY') ? new Response('down', { status: 503 }) : records(url)
+				);
+				await run(0, { pilots: at(0), online });
+				await run(1, { pilots: at(140), online, center });
+				expect(await who()).toEqual({
+					SMP1: ['center', 'IND_81_CTR'],
+					SMP2: ['unknown', null],
+					SMP3: ['unknown', null]
+				});
+				expect((await rows()).map((r) => r.departedAt)).toEqual([minute(1), minute(1), minute(1)]);
+				// Asked once for both of its flights.
+				expect(error).toHaveBeenCalledTimes(1);
+			});
+
+			it('is unknown for a flight with no center', async () => {
+				await run(0, { pilots: [pilot('SMP1')] });
+				await database(env.DB).update(flights).set({ center: null });
+				await run(1, { pilots: [pilot('SMP1', {}, 140)], online });
+				expect(await who()).toEqual({ SMP1: ['unknown', null] });
+			});
+		});
 	});
 
 	it('is left once a prefile has been gone ten minutes, and not before', async () => {
@@ -518,8 +678,10 @@ describe('a minute that is skipped', () => {
 	it("writes nothing when the routes can't be read, and logs it", async () => {
 		env.ROUTES_SOURCE = 'cms';
 		env.CMS_API_TOKEN = 'smp-invented-token';
-		// The stand-in answers the CMS's addresses with facilities: no ADAR list.
-		await run(0, { pilots: [pilot('SMP1')] });
+		// The stand-in answers the CMS's other addresses with an empty list: no ADARs.
+		const cms = (url: string) =>
+			url.endsWith('/airports') ? Response.json({ airports: [servedAirport('IND')] }) : undefined;
+		await run(0, { pilots: [pilot('SMP1')], cms });
 
 		expect(await rows()).toEqual([]);
 		const logged = error.mock.calls.flat().map(String).join(' ');
@@ -527,43 +689,46 @@ describe('a minute that is skipped', () => {
 		expect(logged).not.toContain('smp-invented-token');
 	});
 
-	it.each(['adrs', 'cdrs', 'fixes'])(
-		"is skipped when the CMS's %s can't be read, which the page goes on without",
-		async (down) => {
-			env.ROUTES_SOURCE = 'cms';
-			env.CMS_API_TOKEN = 'smp-invented-token';
-			const answers: Record<string, object> = {
-				adars: { adars: [] },
-				'aircraft-classes': [],
-				cdrs: { file: { uploadedAt: null }, cdrs: [] },
-				'nav-criteria': { criteria: [] },
-				adrs: { adrs: [] },
-				fixes: { fixes: [] },
-				airports: { airports: [] },
-				airways: { airways: [] },
-				'departure-procedures': { procedures: [] },
-				'arrival-procedures': { procedures: [] }
-			};
-			const cms = (failing?: string) => (url: string) => {
-				const read = (url.split('/').pop() ?? '').split('?')[0];
-				if (read === failing) return new Response('down', { status: 503 });
-				return read in answers ? Response.json(answers[read]) : undefined;
-			};
-			// A Worker that holds no copy from an earlier read.
-			vi.resetModules();
-			const { recordDepartures: job } = await import('../src/lib/server/record');
+	// The page goes on without all but the criteria.
+	it.each([
+		['adrs', 'could not be read'],
+		['cdrs', 'could not be read'],
+		['airways', 'could not be read'],
+		['nav-criteria', 'CMS answered 503 for .*nav-criteria']
+	])("is skipped when the CMS's %s can't be read", async (down, why) => {
+		env.ROUTES_SOURCE = 'cms';
+		env.CMS_API_TOKEN = 'smp-invented-token';
+		const answers: Record<string, object> = {
+			adars: { adars: [] },
+			'aircraft-classes': { classes: [] },
+			cdrs: { file: { uploadedAt: null }, cdrs: [] },
+			'nav-criteria': { criteria: [] },
+			adrs: { adrs: [] },
+			airports: { airports: [servedAirport('IND')] },
+			airways: { airways: [] },
+			'departure-procedures': { procedures: [] },
+			'arrival-procedures': { procedures: [] }
+		};
+		const cms = (failing?: string) => (url: string) => {
+			const read = (url.split('/').pop() ?? '').split('?')[0];
+			if (read === failing) return new Response('down', { status: 503 });
+			return read in answers ? Response.json(answers[read]) : undefined;
+		};
+		// A Worker that holds no copy from an earlier read.
+		vi.resetModules();
+		const { recordDepartures: job } = await import('../src/lib/server/record');
 
-			await run(0, { cms: cms(down), job });
-			const logged = error.mock.calls.flat().map(String).join(' ');
-			expect(logged).toMatch(/Scheduled job failed: departures.*could not be read/s);
+		await run(0, { cms: cms(down), job });
+		const logged = error.mock.calls.flat().map(String).join(' ');
+		expect(logged).toMatch(new RegExp(`Scheduled job failed: departures.*${why}`, 's'));
 
-			error.mockClear();
-			vi.resetModules();
-			const again = await import('../src/lib/server/record');
-			await run(1, { cms: cms(), job: again.recordDepartures });
-			expect(error).not.toHaveBeenCalled();
-		}
-	);
+		error.mockClear();
+		vi.resetModules();
+		const again = await import('../src/lib/server/record');
+		await run(1, { cms: cms(), job: again.recordDepartures });
+		// Only the job's own failure: the skipped minute's other reads may still be logging theirs.
+		expect(error.mock.calls.flat().map(String).join(' ')).not.toContain('Scheduled job failed');
+	});
 });
 
 describe('the demo Worker, for trying the job by hand', () => {
@@ -576,14 +741,22 @@ describe('the demo Worker, for trying the job by hand', () => {
 	beforeEach(() => {
 		// As in wrangler.jsonc: the demo uses the sample routes all the same.
 		env.ROUTES_SOURCE = 'cms';
-		vi.stubGlobal('fetch', async () => Response.json(FACILITIES));
+		// Nothing is read from the network.
+		vi.stubGlobal('fetch', async (url: string) => {
+			throw new Error(`Unexpected read: ${url}`);
+		});
 	});
 	afterEach(() => vi.unstubAllGlobals());
 
 	it('records the demo flights once, then how two of them departed', async () => {
 		await demo(0, 'ground');
 		const count = (await rows()).length;
-		expect(count).toBeGreaterThan(2);
+		// Each of the demo's flights but the one from ZXX, which has no routes loaded.
+		const outOf = async (center: string) =>
+			(await rows()).filter((row) => row.center === center).map((row) => row.callsign);
+		expect((await outOf('ZYY')).sort()).toEqual(['DEMO18', 'DEMO19', 'DEMO20']);
+		expect(await outOf('ZID')).toHaveLength(25);
+		expect(count).toBe(28);
 		await demo(1, 'ground');
 		expect(batch).toHaveBeenCalledTimes(1);
 

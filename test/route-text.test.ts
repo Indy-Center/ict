@@ -10,6 +10,11 @@ describe('isOnRoute', () => {
 		expect(isOnRoute(longer, route, 'cdr')).toBe(false);
 		expect(isOnRoute(route, route, 'cdr')).toBe(true);
 	});
+
+	it('has only a flight that filed no fix on a route that names none', () => {
+		expect(isOnRoute([], [], 'adar')).toBe(true);
+		expect(isOnRoute(['SMPXX'], [], 'adar')).toBe(false);
+	});
 });
 
 describe('shownRoute', () => {

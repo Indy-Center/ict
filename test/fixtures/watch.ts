@@ -3,7 +3,17 @@
 import { vi } from 'vitest';
 import type { Adr } from '$lib/routing/types';
 import { watch } from '$lib/server/watch';
-import { CMS_ENV, controller, facilities, fakeFetch, pilot, prefile } from './feed';
+import {
+	CMS_ENV,
+	controller,
+	fakeFetch,
+	isCenterRecord,
+	pilot,
+	prefile,
+	servedAirport,
+	ZID
+} from './feed';
+import { NAV_CRITERIA } from './routes';
 
 /** The sample RNAV route for the pair: a flight that files it is valid. */
 const RNAV = 'SMPAA SMPAB SMPAR1';
@@ -21,16 +31,18 @@ export const feed = {
 	prefiles: [prefile('TST6', { route: RNAV, altitude: '25000' })]
 };
 export const now = new Date('2026-06-01T12:00:00Z');
-export const positions = facilities('IND', 'CMH');
-/** That feed for any address of VATSIM's, vNAS's included, and the facilities for any other. */
-export const fetcher = (async (url: string) =>
-	Response.json(url.includes('vatsim') ? feed : positions)) as typeof fetch;
+/** These flights for any address of VATSIM's, vNAS's controllers included, and its record of ZID. */
+const flying = (flights: object) =>
+	(async (url: string) => {
+		if (!url.includes('vatsim')) throw new Error(`Unexpected read: ${url}`);
+		return Response.json(isCenterRecord(url) ? ZID : flights);
+	}) as typeof fetch;
+/** That feed, and nothing of the CMS's: for the sample routes. */
+export const fetcher = flying(feed);
 
 /** The watch for one flight plan at KIND. */
 export async function watchOne(key: string, extra: object) {
-	const pilots = [pilot('TST1', extra)];
-	const one = (async (url: string) =>
-		Response.json(url.includes('vatsim') ? { pilots, prefiles: [] } : positions)) as typeof fetch;
+	const one = flying({ pilots: [pilot('TST1', extra)], prefiles: [] });
 	const session = { activeSession: controller('1', 'IND_TMU') } as never;
 	return watch(one, undefined, session, now, key);
 }
@@ -40,34 +52,37 @@ export const listed = async (key: string, extra: object) =>
 
 /** An invented ADR in the CMS's shape: from KIND, through one fix, at any altitude. */
 export const servedAdr = (id: string, extra: Partial<Adr> = {}): Adr => ({
+	artcc: 'ZID',
 	id,
 	airports: ['KIND'],
 	lowerAltitude: 0,
 	upperAltitude: 99900,
-	aircraftClasses: [],
-	navRequirements: [],
+	classCriteria: [],
+	ierrCriteria: [],
 	order: 1,
 	autoRouteLimit: null,
 	routeString: '..SMPHA..SMPHB..',
 	silentRouteString: null,
-	clearanceText: null,
+	clearanceSupportAlphas: null,
 	procedure: null,
 	contentCriteria: [],
 	transitionFixes: [{ fix: 'SMPHB', kind: 'explicit', index: null, procedure: null }],
 	crossingLines: [],
 	...extra
 });
-/** Navigation reads that answer, with nothing in them. */
+/** The airports read, with the two most flights here depart from. */
+export const AIRPORTS = { airports: [servedAirport('IND'), servedAirport('CMH')] };
+/** Navigation reads that answer, with nothing in them but those airports. */
 export const EMPTY_NAV: Record<string, object> = {
 	fixes: { fixes: [] },
-	airports: { airports: [] },
+	airports: AIRPORTS,
 	airways: { airways: [] },
 	'departure-procedures': { procedures: [] }
 };
 /**
  * The watch from one position, against a CMS that serves these ADRs and no routes or CDRs.
- * `nav` is what it answers for the navigation reads, by name: nothing in them unless given, and
- * with `{}` they answer no lists, a failed read.
+ * `nav` is what it answers for the navigation reads, by name: `EMPTY_NAV` unless given, and one
+ * left out answers no list, a failed read. `center` is vNAS's record of the member's center.
  */
 export async function watchAdrs(
 	adrs: Adr[],
@@ -75,16 +90,16 @@ export async function watchAdrs(
 	callsign: string,
 	others: object[] = [],
 	nav: Record<string, object> = EMPTY_NAV,
-	at = now
+	center: object = ZID
 ) {
-	const cms = adrCms(adrs, plans, others, nav);
+	const cms = adrCms(adrs, plans, others, nav, center);
 	vi.resetModules();
 	const fresh = await import('$lib/server/watch');
 	const session = { activeSession: controller('1', callsign) } as never;
-	const lists = await fresh.watch(cms, CMS_ENV, session, at, 'adrs');
+	const lists = await fresh.watch(cms, CMS_ENV, session, now, 'adrs');
 	/** The same Worker's lists this much later. */
 	const later = (ms: number) =>
-		fresh.watch(cms, CMS_ENV, session, new Date(at.getTime() + ms), 'adrs');
+		fresh.watch(cms, CMS_ENV, session, new Date(now.getTime() + ms), 'adrs');
 	return { ...lists, later };
 }
 /** That CMS, and the feeds beside it: a flight to KMEM for each plan, and these controllers on. */
@@ -92,22 +107,29 @@ export function adrCms(
 	adrs: Adr[],
 	plans: object[],
 	others: object[] = [],
-	nav: Record<string, object> = EMPTY_NAV
+	nav: Record<string, object> = EMPTY_NAV,
+	center: object = ZID
 ) {
 	const pilots = plans.map((extra, i) => pilot(`TST${i + 1}`, { arrival: 'KMEM', ...extra }));
 	return fakeFetch({
 		vatsim: () => Response.json({ pilots, prefiles: [] }),
 		vnas: () => vnasFeed(others),
+		center: () => Response.json(center),
 		cms: (url) => {
-			if (url.endsWith('/nav-criteria')) return Response.json({ release: {}, criteria: [] });
+			if (url.endsWith('/nav-criteria')) return Response.json({ criteria: NAV_CRITERIA });
+			if (url.endsWith('/aircraft-classes')) return Response.json({ classes: [] });
 			if (url.endsWith('/adrs')) return Response.json({ release: {}, adrs });
 			if (url.endsWith('/adars')) return Response.json({ adars: [] });
 			if (url.endsWith('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [] });
 			const [read, query] = (url.split('/').pop() ?? '').split('?');
-			// Fixes asked for by name: none beyond those the hourly read gives.
-			if (read === 'fixes' && query !== 'inArea=true') return Response.json({ fixes: [] });
+			// Fixes are asked for by name: those of `nav.fixes` that are asked for.
+			const held = (nav.fixes as { fixes?: { fix: string }[] } | undefined)?.fixes;
+			if (read === 'fixes' && held) {
+				const names = decodeURIComponent(query.slice('ids='.length)).split(',');
+				return Response.json({ fixes: held.filter(({ fix }) => names.includes(fix)) });
+			}
 			if (read in nav) return Response.json(nav[read]);
-			return Response.json(url.endsWith('/positions') ? positions : []);
+			return Response.json([]);
 		}
 	});
 }

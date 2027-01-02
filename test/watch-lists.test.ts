@@ -1,19 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
 import { canReturn } from '../src/lib/routing/overrides';
 import { drawRoute, mapRoute, navIndex } from '../src/lib/routing/path';
+import type { IerrCriterion } from '../src/lib/routing/types';
 import { demoWatch } from '../src/lib/server/demo';
 import { SAMPLE_NAV } from '../src/lib/server/sample-routes';
 import { watch } from '../src/lib/server/watch';
 import { criteriaNamed } from './fixtures/cms';
-import { CMS_ENV, controller, plan } from './fixtures/feed';
+import { CMS_ENV, controller, isCenterRecord, plan, ZID } from './fixtures/feed';
+import { adar as anAdar } from './fixtures/routes';
 import {
+	AIRPORTS,
 	EMPTY_NAV,
 	callsigns,
 	fetcher,
 	listed,
 	nothing,
 	now,
-	positions,
 	vnasFeed,
 	watchOne
 } from './fixtures/watch';
@@ -52,10 +54,11 @@ describe('watch', () => {
 				altitude: 24000,
 				filedRoute: 'SMPFA SMPFB',
 				status: 'ground',
-				navBasis: { departure: 'shown', arrival: 'shown', pointToPoint: 'shown' },
+				assumedCriteria: [],
 				// Everything else known for the pair, the route to go back to included.
 				others: [
 					{
+						artcc: 'ZID',
 						id: 'SAMPLE-IND-ORD-1',
 						source: 'adar',
 						text: 'SMPAA SMPAB SMPAR1',
@@ -64,6 +67,7 @@ describe('watch', () => {
 						needsCoordination: false
 					},
 					{
+						artcc: 'ZID',
 						id: 'SAMPLE-IND-ORD-2',
 						source: 'adar',
 						text: 'SMPAA SMPAC SMPAD SMPAC2',
@@ -72,6 +76,7 @@ describe('watch', () => {
 						needsCoordination: true
 					},
 					{
+						artcc: null,
 						id: 'SMPINDO2',
 						source: 'cdr',
 						text: 'SMPFC SMPFD',
@@ -81,11 +86,19 @@ describe('watch', () => {
 					}
 				],
 				adrTried: false,
+				unchecked: [],
 				settlement: {
 					kind: 'valid',
 					reason: 'accepted',
-					filed: { id: 'SMPINDO1', source: 'cdr', text: 'SMPFA SMPFB', label: 'SMPINDO1' },
+					filed: {
+						artcc: null,
+						id: 'SMPINDO1',
+						source: 'cdr',
+						text: 'SMPFA SMPFB',
+						label: 'SMPINDO1'
+					},
 					route: {
+						artcc: 'ZID',
 						id: 'SAMPLE-IND-ORD-1',
 						source: 'adar',
 						text: 'SMPAA SMPAB SMPAR1',
@@ -101,7 +114,7 @@ describe('watch', () => {
 		]);
 	});
 
-	it('carries how the flight was settled, and what its plan shows of RNAV 1', async () => {
+	it('carries how the flight was settled, and the criteria assumed of its plan', async () => {
 		const gps = { aircraft: 'B738/M-SDGW/LB1', remarks: '/V/' };
 		expect(await listed('unsure', { ...gps, route: 'SMPXX' })).toMatchObject({
 			settlement: {
@@ -109,34 +122,40 @@ describe('watch', () => {
 				route: { id: 'SAMPLE-IND-ORD-1', text: 'SMPAA SMPAB SMPAR1', assumed: true },
 				note: null
 			},
-			navBasis: { departure: 'unsure', arrival: 'unsure' }
+			assumedCriteria: [{ facility: 'SMP', id: 'SMP-IN' }]
 		});
 		const declined = { route: 'SMPAA SMPAB SMPAR1', remarks: 'PBN/D1 NAV/RNVD1A0' };
 		expect(await listed('phases', declined)).toMatchObject({
 			settlement: { route: { id: 'SAMPLE-IND-ORD-2' }, note: expect.any(String) },
-			navBasis: { departure: 'shown', arrival: 'ruled-out' }
+			assumedCriteria: []
 		});
 	});
 
+	it('names of a route with two criteria only the one assumed, and none when both are shown', async () => {
+		const toMiami = { departure: 'KSDF', arrival: 'KMIA', route: 'SMPXX' };
+		const gps = { aircraft: 'B738/M-SDGW/LB1', remarks: '/V/' };
+		const assumed = async (key: string, extra: object) =>
+			(await listed(key, { ...toMiami, ...extra }))?.assumedCriteria;
+		expect(await assumed('one-assumed', gps)).toEqual([{ facility: 'SMP', id: 'SMP-OUT' }]);
+		expect(await assumed('none-assumed', {})).toEqual([]);
+		// The same of a valid flight, on the route it filed; and none where no route applies.
+		const named = async (key: string, extra: object) =>
+			(await watchOne(key, { ...gps, ...extra })).valid.map((f) => f.assumedCriteria);
+		const filed = { ...toMiami, route: 'SMPDP6 SMPCE SMPCF' };
+		expect(await named('assumed-filed', filed)).toEqual([[{ facility: 'SMP', id: 'SMP-OUT' }]]);
+		expect(await named('assumed-none', { arrival: 'KMEM' })).toEqual([[]]);
+	});
+
 	it('asks nothing to be coordinated for the route the flight would be given at another altitude', async () => {
-		const adar = (
-			id: string,
-			routeString: string,
-			lowerAltitude: number,
-			upperAltitude: number
-		) => ({
-			id,
-			source: 'adar',
-			routeString,
-			departures: ['KIND'],
-			arrivals: ['KMEM'],
-			lowerAltitude,
-			upperAltitude,
-			aircraftClasses: [],
-			navRequirements: [],
-			order: 1,
-			event: null
-		});
+		const adar = (id: string, routeString: string, lowerAltitude: number, upperAltitude: number) =>
+			anAdar(id, {
+				artcc: 'ZID',
+				routeString,
+				departures: ['KIND'],
+				arrivals: ['KMEM'],
+				lowerAltitude,
+				upperAltitude
+			});
 		const adars = [
 			adar('SMPHIGH', '..SMPHA..SMPHB..', 18000, 60000),
 			adar('SMPLOW1', '..SMPLA..SMPLB..', 0, 17000),
@@ -146,14 +165,16 @@ describe('watch', () => {
 		const filed = plan({ arrival: 'KMEM', route: 'SMPXX SMPYY', altitude: '24000' });
 		const pilots = [{ callsign: 'TST1', flight_plan: filed, groundspeed: 0 }];
 		const cms = (async (url: string) => {
+			if (isCenterRecord(url)) return Response.json(ZID);
 			if (url.includes('vatsim')) return Response.json({ pilots, prefiles: [] });
+			if (url.endsWith('/airports')) return Response.json(AIRPORTS);
 			if (url.endsWith('/nav-criteria')) return Response.json({ release: {}, criteria: [] });
 			if (url.endsWith('/adrs')) return Response.json({ release: {}, adrs: [] });
 			if (url.endsWith('/adars')) return Response.json({ adars });
 			if (url.endsWith('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [] });
 			const read = (url.split('/').pop() ?? '').split('?')[0];
 			if (read in EMPTY_NAV) return Response.json(EMPTY_NAV[read]);
-			return Response.json(url.endsWith('/positions') ? positions : []);
+			return Response.json({ classes: [] });
 		}) as typeof fetch;
 		vi.resetModules();
 		const fresh = await import('../src/lib/server/watch');
@@ -186,19 +207,15 @@ describe('watch', () => {
 
 	it('recognises no CDR while an event route that fits is in its window', async () => {
 		const event = { name: 'Invented', start: '2026-06-01T10:00:00Z', end: '2026-06-01T14:00:00Z' };
-		const served = {
-			id: 'SMP-EVENT',
+		const served = anAdar('SMP-EVENT', {
+			artcc: 'ZID',
 			source: 'manual',
 			routeString: '..SMPEA..',
 			departures: ['KIND'],
 			arrivals: ['KORD'],
-			lowerAltitude: 0,
-			upperAltitude: 99900,
-			aircraftClasses: [],
-			navRequirements: [],
 			order: null,
 			event
-		};
+		});
 		const cdr = {
 			code: 'SMPINDO9',
 			departure: 'KIND',
@@ -209,12 +226,14 @@ describe('watch', () => {
 		};
 		const pilots = [{ callsign: 'TST1', flight_plan: plan({ route: 'SMPFA' }), groundspeed: 0 }];
 		const cms = (async (url: string) => {
+			if (isCenterRecord(url)) return Response.json(ZID);
 			if (url.includes('vatsim')) return Response.json({ pilots, prefiles: [] });
+			if (url.endsWith('/airports')) return Response.json(AIRPORTS);
 			if (url.endsWith('/nav-criteria')) return Response.json({ release: {}, criteria: [] });
 			if (url.endsWith('/adrs')) return Response.json({ release: {}, adrs: [] });
 			if (url.endsWith('/adars')) return Response.json({ adars: [served] });
 			if (url.endsWith('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [cdr] });
-			return Response.json(url.endsWith('/positions') ? positions : []);
+			return Response.json({ classes: [] });
 		}) as typeof fetch;
 		vi.resetModules();
 		const fresh = await import('../src/lib/server/watch');
@@ -229,31 +248,30 @@ describe('watch', () => {
 
 	/** One flight's listing against a CMS with one RNAV arrival route and these criteria. */
 	async function judgedBy(criteria: () => Response, extra: object) {
-		const route = (id: string, routeString: string, navRequirements: object[]) => ({
-			id,
-			source: 'manual',
-			routeString,
-			departures: ['KIND'],
-			arrivals: ['KORD'],
-			lowerAltitude: 0,
-			upperAltitude: 99900,
-			aircraftClasses: [],
-			navRequirements,
-			order: null,
-			event: null
-		});
+		const route = (id: string, routeString: string, ierrCriteria: IerrCriterion[]) =>
+			anAdar(id, {
+				artcc: 'ZID',
+				source: 'manual',
+				routeString,
+				departures: ['KIND'],
+				arrivals: ['KORD'],
+				ierrCriteria,
+				order: null
+			});
 		const routes = [
-			route('SMP-RNAV', '..SMPRA..', [{ criteria: 'rnav-arrival', priority: 1 }]),
+			route('SMP-RNAV', '..SMPRA..', [{ facility: 'ZYY', id: 'SMP-DOWN', routePriority: 1 }]),
 			route('SMP-PLAIN', '..SMPCA..', [])
 		];
 		const pilots = [{ callsign: 'TST1', flight_plan: plan(extra), groundspeed: 0 }];
 		const cms = (async (url: string) => {
+			if (isCenterRecord(url)) return Response.json(ZID);
 			if (url.includes('vatsim')) return Response.json({ pilots, prefiles: [] });
+			if (url.endsWith('/airports')) return Response.json(AIRPORTS);
 			if (url.endsWith('/nav-criteria')) return criteria();
 			if (url.endsWith('/adrs')) return Response.json({ release: {}, adrs: [] });
 			if (url.endsWith('/adars')) return Response.json({ adars: routes });
 			if (url.endsWith('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [] });
-			return Response.json(url.endsWith('/positions') ? positions : []);
+			return Response.json({ classes: [] });
 		}) as typeof fetch;
 		vi.resetModules();
 		const fresh = await import('../src/lib/server/watch');
@@ -261,34 +279,40 @@ describe('watch', () => {
 		return (await fresh.watch(cms, CMS_ENV, session, now, 'criteria')).flights[0] ?? null;
 	}
 
-	/** Level 2 and another letter, where the default asks for level 1 and `R`. */
+	/** Level 2, and a letter of its own. */
 	const servedArrival = () =>
 		Response.json({
 			release: {},
 			criteria: [
-				criteriaNamed('rnav-arrival', {
-					equipmentAnyOf: ['Z'],
-					qualifications: [{ navClass: 'RNV', phase: 'A', level: 2 }]
+				criteriaNamed('SMP-DOWN', {
+					icaoCommNavList: ['Z'],
+					navQualification: {
+						conjunction: 'AND',
+						data: [
+							{ routeNavMethod: '', routeNavClass: 'RNV', routeNavPhase: 'A', routeNavLevel: 2 }
+						]
+					}
 				})
 			]
 		});
 
-	it('judges a flight by the served criteria, for the route and for the RNAV basis', async () => {
+	it('judges a route by the served criteria, and names the one assumed as served', async () => {
 		const level2 = { route: 'SMPCA', aircraft: 'B738/M-SDZ/LB1', remarks: 'PBN/C2' };
 		expect(await judgedBy(servedArrival, level2)).toMatchObject({
 			settlement: { issue: 'reroute', route: { id: 'SMP-RNAV' } },
-			// The departure isn't served, so the default's level 1 still decides it.
-			navBasis: { departure: 'ruled-out', arrival: 'shown' }
+			assumedCriteria: []
+		});
+		expect(await judgedBy(servedArrival, { ...level2, remarks: '' })).toMatchObject({
+			settlement: { route: { id: 'SMP-RNAV', assumed: true } },
+			assumedCriteria: [{ facility: 'ZYY', id: 'SMP-DOWN' }]
 		});
 	});
 
-	it('still lists flights by the default criteria when the criteria read fails', async () => {
+	it('lists nothing when the criteria read fails with no copy held, and reroutes nobody', async () => {
 		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
 		const down = () => new Response('down', { status: 500 });
-		expect(await judgedBy(down, { route: 'SMPXX' })).toMatchObject({
-			settlement: { issue: 'reroute', route: { id: 'SMP-RNAV' } },
-			navBasis: { departure: 'shown', arrival: 'shown' }
-		});
+		// The RNAV route, filed: without its criteria it would be moved to the plain one.
+		await expect(judgedBy(down, { route: 'SMPRA' })).rejects.toThrow('CMS answered 500');
 		error.mockRestore();
 	});
 
@@ -301,6 +325,9 @@ describe('watch', () => {
 			['DEMO14', 'ground', 'accepted'],
 			['DEMO15', 'ground', 'no-route'],
 			['DEMO16', 'ground', 'no-route'],
+			['DEMO24', 'ground', 'as-filed'],
+			['DEMO26', 'ground', 'as-filed'],
+			['DEMO28', 'ground', 'accepted'],
 			['DEMO5', 'prefile', 'no-route'],
 			['DEMO7', 'ground', 'as-filed'],
 			['DEMO8', 'ground', 'accepted']
@@ -322,10 +349,24 @@ describe('watch', () => {
 			DEMO17: { route: true, assumed: false, note: false },
 			DEMO9: { route: true, assumed: false, note: false },
 			DEMO2: { route: true, assumed: true, note: false },
+			DEMO22: { route: true, assumed: false, note: false },
+			DEMO23: { route: true, assumed: false, note: false },
+			DEMO25: { route: true, assumed: false, note: false },
+			DEMO27: { route: true, assumed: false, note: false },
+			DEMO29: { route: true, assumed: false, note: false },
 			DEMO3: { route: true, assumed: true, note: false },
 			DEMO4: { route: true, assumed: false, note: false },
 			DEMO6: { route: true, assumed: false, note: true }
 		});
+		// Of DEMO3's two criteria one is assumed; DEMO1's are all shown.
+		const assuming = [...flights, ...valid]
+			.filter((f) => f.assumedCriteria.length > 0)
+			.map((f) => [f.callsign, f.assumedCriteria.map(({ id }) => id)]);
+		expect(assuming).toEqual([
+			['DEMO2', ['SMP-IN']],
+			['DEMO3', ['SMP-OUT']],
+			['DEMO7', ['SMP-IN']]
+		]);
 		// The ADRs: one to give, a pair to pick from, one by its crossing line, a silent one, and
 		// none that matched.
 		const onAdr = flights.filter((f) => f.settlement.route?.source === 'adr');
@@ -390,6 +431,61 @@ describe('watch', () => {
 		]);
 	});
 
+	it("shows in the demo the records a flight wasn't checked against, and a class left out", async () => {
+		const { flights, valid } = await demoWatch(fetcher);
+		const lists = { attention: flights, valid };
+		const withAny = Object.entries(lists).flatMap(([list, all]) =>
+			all.filter((f) => f.unchecked.length).map((f) => [list, f.callsign, f.unchecked])
+		);
+		const unchecked = [
+			{
+				source: 'adar',
+				id: 'SAMPLE-SDF-ORD-1',
+				label: null,
+				reason: "class ZID SMPLOST isn't defined"
+			}
+		];
+		expect(withAny).toEqual([
+			['attention', 'DEMO23', unchecked],
+			['valid', 'DEMO24', unchecked]
+		]);
+		const given = (callsign: string) =>
+			flights.find((f) => f.callsign === callsign)?.settlement.route?.id;
+		expect(given('DEMO23')).toBe('SAMPLE-SDF-ORD-3');
+		// A prop, which SAMPLE-IND-MDW-1 excludes.
+		expect(given('DEMO22')).toBe('SAMPLE-IND-ORD-2');
+	});
+
+	it('shows in the demo what a silent route with clearance text gives, and one without', async () => {
+		const { flights, valid } = await demoWatch(fetcher);
+		const settled = (callsign: string) =>
+			[...flights, ...valid].find((f) => f.callsign === callsign)?.settlement;
+		expect(settled('DEMO25')).toMatchObject({
+			issue: 'reroute',
+			route: { id: 'SAMPLE-CMH-IND-1', text: 'SMPHA SMPHB SMPHC' }
+		});
+		expect(settled('DEMO26')).toMatchObject({
+			reason: 'as-filed',
+			filed: { id: 'SAMPLE-SDF-IND-1' }
+		});
+		expect(settled('DEMO27')).toMatchObject({
+			issue: 'reroute',
+			route: { id: 'SAMPLE-SDF-IND-1', text: '' }
+		});
+		expect(settled('DEMO28')).toMatchObject({
+			reason: 'accepted',
+			filed: { id: 'SAMPLE-SDF-CMH-1' },
+			route: null
+		});
+		// Both kinds of text under "More routes", and not the silent route with none.
+		const offering = flights.find((f) => f.callsign === 'DEMO29');
+		expect(offering?.settlement.route?.id).toBe('SAMPLE-CMH-SDF-1');
+		expect(offering?.others.map(({ id, text }) => [id, text])).toEqual([
+			['SAMPLE-CMH-SDF-2', 'SMPHB'],
+			['SAMPLE-CMH-SDF-3', '']
+		]);
+	});
+
 	it('narrows to the airports a controller is working', async () => {
 		const session = { activeSession: controller('1', 'CMH_TWR') } as never;
 		const result = await watch(fetcher, undefined, session, now, 'tower');
@@ -409,7 +505,7 @@ describe('watch', () => {
 	/** What someone on this position watches, with vNAS answering so. */
 	async function watchedBy(callsign: string, key: string, vnas: () => Response) {
 		const withVnas = (async (url: string) =>
-			url.includes('vnas') ? vnas() : fetcher(url)) as typeof fetch;
+			url.includes('controllers.json') ? vnas() : fetcher(url)) as typeof fetch;
 		const session = { activeSession: controller('1', callsign) } as never;
 		return watch(withVnas, undefined, session, now, key);
 	}
@@ -439,24 +535,9 @@ describe('watch', () => {
 		for (const extra of [{}, { isObserver: true, isActive: false }]) {
 			const session = { activeSession: controller('1', 'IND_RMP', extra) } as never;
 			expect(await watch(asked, undefined, session, now, 'ramp')).toEqual({
-				scope: { kind: 'unused', reason: 'ramp', callsign: 'IND_RMP' },
+				scope: { kind: 'unused', callsign: 'IND_RMP' },
 				...nothing
 			});
-		}
-		expect(asked).not.toHaveBeenCalled();
-	});
-
-	it('has nothing for a position outside Indy Center, controlled or observed', async () => {
-		const asked = vi.fn();
-		for (const callsign of ['ZZZ_CTR', 'ZZZ_APP', 'ZZZ_TWR']) {
-			for (const extra of [{}, { isObserver: true, isActive: false }]) {
-				const activeSession = controller('1', callsign, { artccId: 'ZZZ', ...extra });
-				activeSession.positions[0].facilityId = 'ZZZ';
-				expect(await watch(asked, undefined, { activeSession } as never, now, 'outside')).toEqual({
-					scope: { kind: 'unused', reason: 'outside', callsign },
-					...nothing
-				});
-			}
 		}
 		expect(asked).not.toHaveBeenCalled();
 	});
@@ -477,7 +558,7 @@ describe('watch', () => {
 			return seat;
 		};
 		const withVnas = (async (url: string) =>
-			url.includes('vnas')
+			url.includes('controllers.json')
 				? vnasFeed([controller('2', 'IND_TWR'), controller('3', 'IND_APP')])
 				: fetcher(url)) as typeof fetch;
 		const see = async (position: string) =>

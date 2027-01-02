@@ -1,9 +1,12 @@
 import type { Candidate } from './candidate';
 import type { Flight } from './flight';
-import { judge, type NavCriteria, type NavState } from './pbn';
+import type { FinalSettlement } from './listed';
+import { judge, type JudgedCriteria, type NavState } from './pbn';
 import { routeTokens } from './route-text';
 
 export type SettledRoute = {
+	/** As on the candidate; null too on a saved choice's, whose row doesn't keep the center. */
+	artcc: string | null;
 	id: string;
 	source: Candidate['source'];
 	/** As a controller types it. */
@@ -40,8 +43,8 @@ export type Settlement =
 type Judged = {
 	candidate: Candidate;
 	state: NavState;
-	/** The criteria ruled out, and why. */
-	ruledOut: { criteria: string; reason: string }[];
+	/** The criteria ruled out, by id, and why. */
+	ruledOut: { id: string; reason: string }[];
 };
 
 /** A route the plan allows. */
@@ -60,12 +63,11 @@ export type Able = {
  */
 export function flyable(
 	flight: Flight,
-	candidates: Candidate[],
-	criteria: NavCriteria[]
+	candidates: Candidate[]
 ): { routes: Able[]; ruledOut: Judged[] } {
 	const judged = [...candidates]
 		.sort((a, b) => compareRanks(a.rank, b.rank))
-		.map((candidate) => judgeCandidate(flight, candidate, criteria));
+		.map((candidate) => judgeCandidate(flight, candidate));
 	return {
 		routes: judged
 			.filter(({ state }) => state !== 'ruled-out')
@@ -92,8 +94,9 @@ export function hasRoute(routes: Able[]): boolean {
 
 /**
  * The second step: of the routes the flight can fly, those of the first tier that has one, with
- * the CDRs that tier allows. A route that hides the rest (a silent ADR, ict 0020) ends the list.
- * `tier` is the tier's place, or one past the last when no tier has a route.
+ * the CDRs that tier allows. A route that hides the rest, a silent record with no clearance text
+ * (ict 0020, 0034), ends the list. `tier` is the tier's place, or one past the last when no tier has
+ * a route.
  */
 function cascade(routes: Able[]): { among: Able[]; tier: number } {
 	const found = TIERS.findIndex((tier) =>
@@ -116,11 +119,11 @@ function cascade(routes: Able[]): { among: Able[]; tier: number } {
  */
 export function rule(
 	flight: Flight,
-	candidates: Candidate[],
-	criteria: NavCriteria[]
+	candidates: Candidate[]
 ): { settlement: Settlement; among: Candidate[] } {
 	const path = routeTokens(flight.filedRoute, flight.departure, flight.arrival);
 	const toRoute = ({ candidate, assumed }: Able): SettledRoute => ({
+		artcc: candidate.artcc,
 		id: candidate.id,
 		source: candidate.source,
 		text: candidate.amendTo(path),
@@ -129,7 +132,7 @@ export function rule(
 		...(candidate.byLine ? { byLine: true } : {})
 	});
 
-	const { routes, ruledOut } = flyable(flight, candidates, criteria);
+	const { routes, ruledOut } = flyable(flight, candidates);
 	const { among, tier } = cascade(routes);
 	const settled = (settlement: Settlement) => ({
 		settlement,
@@ -182,8 +185,8 @@ export function rule(
 	}
 
 	// What was filed may be a route the plan rules out: it is named, and the row says why. Not one
-	// of a tier behind the one that applies, which was never looked at, nor a silent ADR, which
-	// any route files and which counts as if it weren't there (the user, 2026-12-25).
+	// of a tier behind the one that applies, which was never looked at, nor a silent record with no
+	// clearance text, which any route files and which counts as if it weren't there (ict 0034).
 	const refused = ruledOut.find(
 		({ candidate }) =>
 			!candidate.hidesRest &&
@@ -203,12 +206,8 @@ export function rule(
 	});
 }
 
-export function settle(
-	flight: Flight,
-	candidates: Candidate[],
-	criteria: NavCriteria[]
-): Settlement {
-	return rule(flight, candidates, criteria).settlement;
+export function settle(flight: Flight, candidates: Candidate[]): Settlement {
+	return rule(flight, candidates).settlement;
 }
 
 /**
@@ -233,12 +232,14 @@ function arePeers(a: Candidate, b: Candidate): boolean {
  */
 export function needsCoordination(
 	settlement: Settlement,
-	chosen: Pick<Candidate, 'id' | 'source' | 'needsCoordination'> | 'filed',
+	chosen: Pick<Candidate, 'artcc' | 'id' | 'source' | 'needsCoordination'> | 'filed',
 	candidates: Candidate[]
 ): boolean {
 	if (chosen === 'filed') return settlement.kind === 'issue' && settlement.issue === 'reroute';
-	const settledFrom = ({ id, source }: Pick<Candidate, 'id' | 'source'>) =>
-		candidates.find((candidate) => candidate.id === id && candidate.source === source);
+	const settledFrom = ({ artcc, id, source }: Pick<Candidate, 'artcc' | 'id' | 'source'>) =>
+		candidates.find(
+			(candidate) => candidate.artcc === artcc && candidate.id === id && candidate.source === source
+		);
 	const best = settlement.route && settledFrom(settlement.route);
 	const same = settledFrom(chosen);
 	if (best && same && (same === best || arePeers(same, best))) return false;
@@ -253,20 +254,52 @@ export function compareRanks(a: number[], b: number[]): number {
 	return a.length - b.length;
 }
 
+/**
+ * The route that applies to a flight: on a reroute the one to give, otherwise the one it filed.
+ * Null when no route fits, though the pilot filed one the plan rules out.
+ */
+export function applyingRoute(settlement: FinalSettlement): SettledRoute | null {
+	if (settlement.kind === 'issue') {
+		return settlement.issue === 'reroute' ? settlement.route : settlement.filed;
+	}
+	return settlement.reason === 'no-route' ? null : settlement.filed;
+}
+
+/**
+ * What the plan says of each criteria a settled route names, in the record's order; null when none
+ * of these candidates is that route. A saved choice's route keeps no center, so of two with its id
+ * the one with its text is meant.
+ */
+export function criteriaOf(
+	flight: Flight,
+	{ artcc, id, source, text }: SettledRoute,
+	candidates: Candidate[]
+): JudgedCriteria[] | null {
+	const path = routeTokens(flight.filedRoute, flight.departure, flight.arrival);
+	const named = candidates.filter(
+		(candidate) =>
+			candidate.source === source &&
+			candidate.id === id &&
+			(artcc === null || candidate.artcc === artcc)
+	);
+	const found = named.find((candidate) => candidate.amendTo(path) === text) ?? named.at(0);
+	if (!found) return null;
+	return found.requirements.map((criteria) => ({
+		facility: criteria.facility,
+		id: criteria.id,
+		state: judge(flight.plan, criteria).state
+	}));
+}
+
 /** The worst of what the plan says about each requirement; none means shown. */
-function judgeCandidate(flight: Flight, candidate: Candidate, criteria: NavCriteria[]): Judged {
+function judgeCandidate(flight: Flight, candidate: Candidate): Judged {
 	let state: NavState = 'shown';
 	const ruledOut: Judged['ruledOut'] = [];
-	for (const name of candidate.requirements) {
-		const found = criteria.find((known) => known.criteria === name);
-		if (!found) {
-			warnUnknown(name);
-			continue;
-		}
-		const verdict = judge(flight.plan, found);
+	for (const criteria of candidate.requirements) {
+		const verdict = judge(flight.plan, criteria);
 		if (verdict.state === 'ruled-out') {
 			state = 'ruled-out';
-			ruledOut.push({ criteria: name, reason: verdict.reason ?? '' });
+			ruledOut.push({ id: criteria.id, reason: verdict.reason ?? '' });
 		} else if (verdict.state === 'unsure' && state === 'shown') {
 			state = 'unsure';
 		}
@@ -274,19 +307,10 @@ function judgeCandidate(flight: Flight, candidate: Candidate, criteria: NavCrite
 	return { candidate, state, ruledOut };
 }
 
-const warned = new Set<string>();
-
-/** Once for each name: every flight is settled again on each refresh. */
-function warnUnknown(name: string): void {
-	if (warned.has(name)) return;
-	warned.add(name);
-	console.warn(`No definition for navigation criteria "${name}": treated as shown`);
-}
-
 function ruledOutNote({ candidate, ruledOut }: Judged): string {
-	const needing = ruledOut.some(({ criteria }) => criteria !== 'point-to-point')
-		? 'RNAV 1'
-		: 'RNAV';
-	const reasons = [...new Set(ruledOut.map(({ reason }) => reason))].join(' and ');
+	const each = (words: string[]) => [...new Set(words)].join(' and ');
+	// By id alone, as its record writes it (ict 0034).
+	const needing = each(ruledOut.map(({ id }) => id));
+	const reasons = each(ruledOut.map(({ reason }) => reason));
 	return `Filed ${candidate.label ?? 'a route'} needing ${needing}, but the plan shows ${reasons}.`;
 }

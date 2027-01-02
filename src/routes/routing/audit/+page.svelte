@@ -122,7 +122,7 @@
 		class="space-y-4"
 	>
 		{#each standIn as [name, value] (name)}<input type="hidden" {name} {value} />{/each}
-		<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-5">
+		<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
 			<Field label="First seen from" hint="A UTC day." required>
 				{#snippet children(control)}
 					<Input {...control} type="date" name="from" value={data.filters.from} />
@@ -138,6 +138,14 @@
 					<Select {...control} name="departure" value={data.filters.departure ?? ''}>
 						<option value="">All airports</option>
 						{#each data.departures as code (code)}<option value={code}>{code}</option>{/each}
+					</Select>
+				{/snippet}
+			</Field>
+			<Field label="Center">
+				{#snippet children(control)}
+					<Select {...control} name="center" value={data.filters.center ?? ''}>
+						<option value="">All centers</option>
+						{#each data.centers as center (center)}<option value={center}>{center}</option>{/each}
 					</Select>
 				{/snippet}
 			</Field>

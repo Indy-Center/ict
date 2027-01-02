@@ -1,4 +1,5 @@
 import type { OnlineController } from '@indy-center/identity';
+import type { Facility } from '$lib/routing/coverage';
 import type { Universe } from '$lib/routing/listed';
 import { cached } from './cache';
 
@@ -41,4 +42,43 @@ export async function readControllers(
 		throw new Error(`vNAS ${universe} controller feed is from ${feed.updatedAt}`);
 	}
 	return feed.controllers;
+}
+
+/** vNAS's own record of each center: its facilities and the airports under them. Public, no key. */
+const CENTERS = 'https://data-api.vnas.vatsim.net/api/artccs';
+const centerCache = cached<Facility>(60 * 60 * 1000);
+
+/** What is read of a facility in that record, which is about 1 MB: only this much is kept. */
+type FacilityRecord = {
+	id: string;
+	/** `Artcc`, `Tracon` or `Atct`, or one of the last two together, such as `AtctTracon`. */
+	type: string;
+	childFacilities: FacilityRecord[];
+	/** A TRACON's: each area lists the airports under it. */
+	starsConfiguration?: { areas?: { underlyingAirports?: string[] | null }[] | null } | null;
+};
+
+const facilityOf = (record: FacilityRecord): Facility => ({
+	id: record.id,
+	hasTower: record.type.startsWith('Atct'),
+	airports: (record.starsConfiguration?.areas ?? []).flatMap((a) => a.underlyingAirports ?? []),
+	children: record.childFacilities.map(facilityOf)
+});
+
+/**
+ * vNAS's record of this center, by its id (`ZID`), kept an hour, the last good copy after that.
+ * Throws when it can't be read and none is kept.
+ */
+export function readCenter(
+	fetcher: typeof fetch,
+	artccId: string,
+	key = 'center'
+): Promise<Facility> {
+	return centerCache(`${key}:${artccId}`, async () => {
+		const res = await fetcher(`${CENTERS}/${encodeURIComponent(artccId)}`);
+		if (!res.ok) throw new Error(`vNAS answered ${res.status} for its record of ${artccId}`);
+		const { facility } = (await res.json()) as { facility?: FacilityRecord };
+		if (!facility) throw new Error(`vNAS sent no facilities for ${artccId}`);
+		return facilityOf(facility);
+	});
 }

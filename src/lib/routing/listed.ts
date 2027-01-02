@@ -3,8 +3,9 @@
  * choices make of it, and whose airports they are. Types only: the server makes the lists
  * (`src/lib/server/watch.ts`) and the page draws them.
  */
+import type { Unchecked } from './candidate';
 import type { OtherRoute } from './others';
-import type { NavState } from './pbn';
+import type { CriteriaId, JudgedCriteria } from './pbn';
 import type { SettledRoute, Settlement } from './settle';
 
 /** The live network and VATSIM's two sweatboxes. Nothing crosses from one to another. */
@@ -32,9 +33,6 @@ export type FinalSettlement =
 	  })
 	| Issue;
 
-/** What the plan shows of each criteria; point-to-point is only ever shown or ruled out. */
-export type NavBasis = { departure: NavState; arrival: NavState; pointToPoint: NavState };
-
 /** What the page shows about any flight, whichever list it's in. */
 export type ListedFlight = {
 	callsign: string;
@@ -46,11 +44,17 @@ export type ListedFlight = {
 	filedRoute: string;
 	/** `prefile` hasn't connected yet; `ground` is connected and not yet moving. */
 	status: 'prefile' | 'ground';
-	navBasis: NavBasis;
+	/**
+	 * Of the criteria the route that applies names, those the plan neither shows nor rules out: it is
+	 * taken to have them (ict 0016). Empty for most flights.
+	 */
+	assumedCriteria: CriteriaId[];
 	/** Other routes the controller could give, best first, for the row's "More routes". */
 	others: OtherRoute[];
 	/** No route fits, so ERAM's departure routes were looked at, with some for this airport. */
 	adrTried: boolean;
+	/** The records it was settled without, since ICT can't evaluate them. Empty for most flights. */
+	unchecked: Unchecked[];
 	/** The controller's choice the row shows, and who made it. Absent while none applies. */
 	choice?: MadeChoice;
 	/**
@@ -89,10 +93,19 @@ export type ValidFlight = ListedFlight & {
 
 export type Lists = { flights: WatchedFlight[]; valid: ValidFlight[] };
 
+/** What the shared record keeps and the page isn't sent. */
+type ForTheRecord = {
+	/** What the plan says of each criteria the route that applies names; null when none applies. */
+	criteria: JudgedCriteria[] | null;
+};
+
 /** A flight as the rules alone settle it, before any controller's choice. */
-export type RuledFlight =
-	WatchedFlight | (Omit<ValidFlight, 'settlement'> & { settlement: ValidSettlement });
-export type RuledLists = { flights: WatchedFlight[]; valid: Exclude<RuledFlight, WatchedFlight>[] };
+export type RuledFlight = ForTheRecord &
+	(WatchedFlight | (Omit<ValidFlight, 'settlement'> & { settlement: ValidSettlement }));
+export type RuledLists = {
+	flights: Extract<RuledFlight, WatchedFlight>[];
+	valid: Exclude<RuledFlight, WatchedFlight>[];
+};
 
 /**
  * Where the member is on: which universe, and whether they're instructing there. `observer`: they
@@ -100,27 +113,35 @@ export type RuledLists = { flights: WatchedFlight[]; valid: Exclude<RuledFlight,
  */
 export type Seat = { universe: Universe; instructor: boolean; observer: boolean };
 
+/**
+ * A member with lists. `unloaded`: the centers, sorted, that own airports of theirs and have no
+ * routes loaded, so those airports are left out. Absent when there are none.
+ */
+type Listing = Seat & { unloaded?: string[] };
+
 export type Watch = {
 	/**
-	 * Whose airports. `session`: a cab's or TRACON's own. `all`: a center's, all of Indy Center.
-	 * `pick`: a position that's no cab, TRACON or center (traffic management), so the page lets
-	 * them choose. `offline`: the member isn't on a position, so there's nothing to show.
-	 * `unused`: a ramp, or a position outside Indy Center, which has no use for the tool.
+	 * Whose airports, of those where routing is supported. `session`: a cab's or TRACON's own. `all`:
+	 * a center's, all of that center. `pick`: a position that's no cab, TRACON or center (traffic
+	 * management), so the page lets them choose. `offline`: the member isn't on a position, so
+	 * there's nothing to show. `unused`: a ramp, which has no use for the tool. `unloaded`: routing
+	 * is supported at none of their airports, for want of routes from these centers, sorted.
 	 *
 	 * `staffed` are the airports among them staffed at a level below. Both lists have their flights
 	 * too: the page leaves them out unless the member asks to see them, or is an instructor.
 	 */
 	scope:
-		| (Seat & {
+		| (Listing & {
 				kind: 'session';
 				level: 'cab' | 'tracon';
 				callsigns: string[];
 				airports: string[];
 				staffed: string[];
 		  })
-		| (Seat & { kind: 'all'; staffed: string[] })
-		| (Seat & { kind: 'pick'; airports: string[] })
-		| { kind: 'unused'; reason: 'ramp' | 'outside'; callsign: string }
+		| (Listing & { kind: 'all'; staffed: string[] })
+		| (Listing & { kind: 'pick'; airports: string[] })
+		| { kind: 'unloaded'; centers: string[] }
+		| { kind: 'unused'; callsign: string }
 		| { kind: 'offline' };
 	/** Both lists have the controllers' choices made already, the same for everyone (ict 0015). */
 	flights: WatchedFlight[];

@@ -3,6 +3,7 @@
 	import { mdiAirplaneCheck } from '@mdi/js';
 	import type { Snippet } from 'svelte';
 	import { canReturn } from '$lib/routing/overrides';
+	import { saysNothing } from '$lib/routing/silent';
 	import { MANUALLY_ASSIGNED, routeName } from '$lib/routing/wording';
 	import type { ValidFlight } from '$lib/routing/listed';
 	import Choice from './Choice.svelte';
@@ -55,16 +56,14 @@
 	{:else}
 		<ul class="divide-border divide-y">
 			{#each flights as flight (flight.callsign)}
-				{@const { reason, filed } = flight.settlement}
 				<!--
-					A silent ADR, which ERAM applies for its own track, leaves the controller nothing to
-					do, so the row says nothing of it (the user, 2026-12-27): no chip, as a flight nothing
-					applies to has none.
+					A silent record, ADAR or ADR, with no clearance text, which ERAM applies for its own track, leaves
+					the controller nothing to do, so the row says nothing of it (ict 0034): no chip, as a
+					flight nothing applies to has none.
 				-->
-				{@const silent = reason === 'accepted' && filed?.source === 'adr'}
 				<FlightRow
 					{flight}
-					named={silent ? null : filed}
+					named={saysNothing(flight.settlement) ? null : flight.settlement.filed}
 					tags={tags(flight)}
 					bind:open={
 						() => openRows[flight.callsign] ?? openAll, (open) => (openRows[flight.callsign] = open)

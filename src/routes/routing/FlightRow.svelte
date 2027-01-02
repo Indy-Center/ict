@@ -15,10 +15,9 @@
 	import type { SettledRoute } from '$lib/routing/settle';
 	import {
 		COPIED_ON_LEFT,
-		navigationAssumed,
-		navigationName,
 		NEW_TAB,
 		routeName,
+		routeWords,
 		skyVectorUrl
 	} from '$lib/routing/wording';
 	import type { WatchedFlight } from '$lib/routing/listed';
@@ -53,7 +52,8 @@
 			| 'altitude'
 			| 'filedRoute'
 			| 'status'
-			| 'navBasis'
+			| 'assumedCriteria'
+			| 'unchecked'
 		> &
 			Partial<Pick<WatchedFlight, 'others' | 'choice'>>;
 		open?: boolean;
@@ -121,8 +121,12 @@
 	const given = $derived(amend ? remark(flight, amend.text) : null);
 </script>
 
-<!-- A route's text, opening the whole route in SkyVector (the user, 2026-12-26). -->
-{#snippet onSkyVector(text: string)}
+<!--
+	A route's text, opening the whole route in SkyVector (the user, 2026-12-26). One with no fix in it
+	reads DIRECT, and has no copy button anywhere on the row (ict 0034).
+-->
+{#snippet onSkyVector(route: string)}
+	{@const text = routeWords(route)}
 	<Link
 		href={skyVectorUrl(flight.departure, text, flight.arrival)}
 		target="_blank"
@@ -136,7 +140,8 @@
 
 <!-- Routes the controller could give instead, each to copy or to assign for everyone (ict 0015). -->
 {#snippet offer(routes: Offered[])}
-	{#each routes as route (route.source + route.id + route.text)}
+	<!-- By center too: two centers' routes can share an id and a text. -->
+	{#each routes as route (`${route.artcc} ${route.source} ${route.id} ${route.text}`)}
 		{@const name = routeName(route)}
 		<li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
 			<div class="min-w-0 flex-1 basis-48 space-y-1">
@@ -156,7 +161,13 @@
 				{/each}
 			</div>
 			<div class="flex items-center gap-2">
-				<CopyButton text={route.text} label="{name} for {flight.callsign}" class={COPIED_ON_LEFT} />
+				{#if route.text}
+					<CopyButton
+						text={route.text}
+						label="{name} for {flight.callsign}"
+						class={COPIED_ON_LEFT}
+					/>
+				{/if}
 				<Choice {flight} action="assign" label="Assign" route={{ ...route, name }} />
 			</div>
 		</li>
@@ -187,6 +198,10 @@
 				{#each tags as tag (tag)}
 					<Badge variant="gray" size="sm" pill>{tag}</Badge>
 				{/each}
+				<!-- Records ICT can't evaluate are never left out silently (ict 0034): the open row names them. -->
+				{#if flight.unchecked.length > 0}
+					<Badge variant="gray" size="sm" pill>Not checked</Badge>
+				{/if}
 				<!--
 					The action line: always a line of its own, the row's second (the user, 2026-12-27).
 					Beside the chips it was there or not by the width left over, so no two rows read alike.
@@ -202,7 +217,7 @@
 					<span class="flex w-full min-w-0 flex-wrap items-baseline gap-x-2 text-sm">
 						<span class="max-w-full min-w-0 truncate">
 							{actionLine}
-							{#if amend}<span class="font-mono">{amend.text}</span>{/if}
+							{#if amend}<span class="font-mono">{routeWords(amend.text)}</span>{/if}
 						</span>
 						{#if given}
 							<!-- A dot between the two (the user, 2026-12-28), which stays with the remark. -->
@@ -236,11 +251,13 @@
 							<p class="min-w-0 flex-1 font-mono font-semibold break-words">
 								{@render onSkyVector(amend.text)}
 							</p>
-							<CopyButton
-								text={amend.text}
-								label="{flight.callsign}'s new route"
-								class={COPIED_ON_LEFT}
-							/>
+							{#if amend.text}
+								<CopyButton
+									text={amend.text}
+									label="{flight.callsign}'s new route"
+									class={COPIED_ON_LEFT}
+								/>
+							{/if}
 						</dd>
 					</div>
 					<div>
@@ -275,15 +292,27 @@
 						· {flight.status === 'prefile' ? 'Prefiled' : 'On the ground'}
 					</dd>
 				</div>
-				<div>
-					<dt>Navigation</dt>
-					<dd class="flex flex-wrap items-center gap-2">
-						{navigationName(flight.navBasis)}
-						{#if navigationAssumed(flight.navBasis)}<Badge variant="gray" size="sm" pill>
-								Assumed
-							</Badge>{/if}
-					</dd>
-				</div>
+				{#if flight.assumedCriteria.length > 0}
+					<div>
+						<dt>Navigation</dt>
+						<!-- No key: two facilities' criteria can share an id. -->
+						{#each flight.assumedCriteria as { id }}
+							<dd class="flex flex-wrap items-center gap-2">
+								{id}
+								<Badge variant="gray" size="sm" pill>Assumed</Badge>
+							</dd>
+						{/each}
+					</div>
+				{/if}
+				{#if flight.unchecked.length > 0}
+					<div>
+						<dt>Not checked</dt>
+						<!-- No key: two centers' records can share an id, and a reason with it. -->
+						{#each flight.unchecked as record}
+							<dd class="break-words">{routeName(record)}: {record.reason}</dd>
+						{/each}
+					</div>
+				{/if}
 			</DescriptionList>
 			{@render children?.()}
 			{#if others.length > 0}
@@ -314,7 +343,7 @@
 		</div>
 	</Disclosure>
 	<!-- The route the line names, without opening the row. -->
-	{#if amend && copyClosed && !open}
+	{#if amend?.text && copyClosed && !open}
 		<CopyButton
 			text={amend.text}
 			label="{flight.callsign}'s new route"

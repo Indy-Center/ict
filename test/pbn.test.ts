@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import {
-	DEFAULT_NAV_CRITERIA,
-	judge,
-	parseEquipment,
-	parsePbnCodes,
-	type NavCriteria
-} from '../src/lib/routing/pbn';
+import { judge, parseEquipment, parsePbnCodes, type NavCriteria } from '../src/lib/routing/pbn';
+import { criteriaNamed } from './fixtures/cms';
+import { criterion } from './fixtures/routes';
 
 // Invented flight plans, in the shapes the VATSIM feed uses.
 const plan = (aircraft: string, aircraft_faa: string, remarks: string) => ({
@@ -43,16 +39,7 @@ describe('parseEquipment', () => {
 });
 
 describe('judge', () => {
-	const criteria = (name: string): NavCriteria => {
-		const found = DEFAULT_NAV_CRITERIA.find((c) => c.criteria === name);
-		if (!found) throw new Error(name);
-		return found;
-	};
-	const [departure, arrival, pointToPoint] = [
-		'rnav-departure',
-		'rnav-arrival',
-		'point-to-point'
-	].map(criteria);
+	const [departure, arrival, lettersAlone] = ['SMP-UP', 'SMP-DOWN', 'SMP-ANY'].map(criterion);
 	/** A plan with these Item 10 letters and remarks, and no FAA suffix. */
 	const filed = (equipment: string, remarks = '') => plan(`B738/M-${equipment}/LB1`, '', remarks);
 
@@ -119,13 +106,13 @@ describe('judge', () => {
 		expect(judge(plan('B738', '', ''), departure)).toEqual(NO_RNAV);
 	});
 
-	it.each(['G', 'I', 'R', 'X'])('shows point-to-point on %s alone', (letter) => {
-		expect(judge(filed(letter), pointToPoint)).toEqual(SHOWN);
+	it.each(['G', 'I', 'R', 'X'])('shows a criteria of letters alone on %s', (letter) => {
+		expect(judge(filed(letter), lettersAlone)).toEqual(SHOWN);
 	});
 
-	it('is never unsure of point-to-point', () => {
-		expect(judge(filed('SDW'), pointToPoint)).toEqual(NO_AREA_NAV);
-		expect(judge(plan('B738/M-SDW/C', 'B738/G', ''), pointToPoint)).toEqual(NO_AREA_NAV);
+	it('is never unsure of a criteria of letters alone', () => {
+		expect(judge(filed('SDW'), lettersAlone)).toEqual(NO_AREA_NAV);
+		expect(judge(plan('B738/M-SDW/C', 'B738/G', ''), lettersAlone)).toEqual(NO_AREA_NAV);
 	});
 
 	it('leaves PBN/D3 out unless told to accept it', () => {
@@ -134,44 +121,45 @@ describe('judge', () => {
 	});
 
 	describe('with invented criteria', () => {
-		const invented = (extra: Partial<NavCriteria>): NavCriteria => ({
-			criteria: 'smp-rule',
-			equipmentAnyOf: [],
-			equipmentAllOf: [],
-			surveillanceAnyOf: [],
-			qualificationJoin: 'all',
-			qualifications: [],
-			...extra
+		const invented = (extra: Partial<NavCriteria>) => criteriaNamed('smp-rule', extra);
+		const rnv = (routeNavPhase: string, routeNavLevel: number) => ({
+			routeNavMethod: 'SMP',
+			routeNavClass: 'RNV',
+			routeNavPhase,
+			routeNavLevel
 		});
-		const rnv = (phase: string, level: number) => ({ navClass: 'RNV', phase, level });
+		const level = (phase: string, asked: number) =>
+			invented({ navQualification: { conjunction: 'AND', data: [rnv(phase, asked)] } });
 
-		it('needs every letter of an all-of list, and one of an any-of list', () => {
-			const rule = invented({ equipmentAnyOf: ['I', 'X'], equipmentAllOf: ['G', 'R'] });
+		it('needs every letter of the corequisite list, and one of the other', () => {
+			const rule = invented({
+				icaoCommNavList: ['I', 'X'],
+				corequisiteIcaoCommNavList: ['G', 'R']
+			});
 			expect(judge(filed('GIR'), rule)).toEqual(SHOWN);
 			expect(judge(filed('GI'), rule)).toEqual(NO_AREA_NAV);
 			expect(judge(filed('GR'), rule)).toEqual(NO_AREA_NAV);
 		});
 
-		it('does not judge surveillance codes', () => {
-			expect(judge(filed('V'), invented({ surveillanceAnyOf: ['SMP'] }))).toEqual(SHOWN);
+		it('does not judge surveillance codes or advanced capabilities', () => {
+			expect(judge(filed('V'), invented({ icaoSurvList: 'SMP' }))).toEqual(SHOWN);
+			expect(judge(filed('V'), invented({ advancedNavCapabilityList: ['SMP1'] }))).toEqual(SHOWN);
 		});
 
 		it('meets a level with the same or a finer one', () => {
-			const rule = invented({ qualifications: [rnv('E', 2)] });
+			const rule = level('E', 2);
 			// RNAV 2 by a C code, RNAV 1 by a D code; C3, DME/DME only, is neither.
 			expect(judge(filed('R', 'PBN/C2'), rule)).toEqual(SHOWN);
 			expect(judge(filed('R', 'PBN/D1'), rule)).toEqual(SHOWN);
 			expect(judge(filed('R', 'PBN/C3'), rule)).toEqual(NOT_RNAV1);
 			expect(judge(filed('R', 'NAV/RNVE2'), rule)).toEqual(UNSURE);
-			expect(judge(filed('R', 'PBN/C2'), invented({ qualifications: [rnv('E', 1)] }))).toEqual(
-				NOT_RNAV1
-			);
+			expect(judge(filed('R', 'PBN/C2'), level('E', 1))).toEqual(NOT_RNAV1);
 		});
 
-		it('joins qualifications by all or any', () => {
-			const qualifications = [rnv('D', 1), rnv('A', 1)];
-			const all = invented({ qualifications });
-			const any = invented({ qualifications, qualificationJoin: 'any' });
+		it('joins qualifications by AND or OR', () => {
+			const data = [rnv('D', 1), rnv('A', 1)];
+			const all = invented({ navQualification: { conjunction: 'AND', data } });
+			const any = invented({ navQualification: { conjunction: 'OR', data } });
 			const departureOnly = filed('R', 'PBN/D1 NAV/RNVD1A0');
 			expect(judge(departureOnly, all)).toEqual(DECLINED);
 			expect(judge(departureOnly, any)).toEqual(SHOWN);

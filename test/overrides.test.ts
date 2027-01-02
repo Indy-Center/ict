@@ -7,7 +7,8 @@ const route = (
 	text: string,
 	source: SettledRoute['source'] = 'adar',
 	label: string | null = null
-): SettledRoute => ({ id: text, source, text, label });
+	// No center, as on a route read back from a saved choice.
+): SettledRoute => ({ artcc: null, id: text, source, text, label });
 const FILED = 'SMPFA SMPFB';
 const cdr = route(FILED, 'cdr', 'SMPINDO1');
 const best = route('SMPAA SMPAB');

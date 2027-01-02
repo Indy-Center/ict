@@ -5,7 +5,15 @@
  */
 import { toFlight, type Flight, type VatsimFlightPlan } from '../../src/lib/routing/flight';
 import type { Fix } from '../../src/lib/routing/path';
-import type { Adar, Adr, AircraftClass, Cdr } from '../../src/lib/routing/types';
+import type { NavCriteria } from '../../src/lib/routing/pbn';
+import type {
+	Adar,
+	Adr,
+	AircraftClass,
+	Cdr,
+	ClassCriterion,
+	IerrCriterion
+} from '../../src/lib/routing/types';
 
 /** A filed IFR plan, KSMA to KSMB at FL350, of a B738 that shows RNAV 1. */
 export function plan(overrides: Partial<VatsimFlightPlan> = {}): VatsimFlightPlan {
@@ -30,18 +38,75 @@ export function flight(overrides: Partial<VatsimFlightPlan> = {}, callsign = 'TS
 	return made.flight;
 }
 
+/** A record's list naming these of `aircraftClass`'s, all included. */
+export const classed = (...ids: string[]): ClassCriterion[] =>
+	ids.map((id) => ({ facility: 'ZYY', id, isExcluded: false }));
+
+/** The same, all excluded. */
+export const excluding = (...ids: string[]): ClassCriterion[] =>
+	classed(...ids).map((named) => ({ ...named, isExcluded: true }));
+
+/** A criteria of ZYY's: RNAV 1 in a phase or, with none, any area navigation. */
+const navCriteria = (
+	id: string,
+	icaoCommNavList: string[],
+	routeNavPhase?: string
+): NavCriteria => ({
+	facility: 'ZYY',
+	id,
+	defined: true,
+	group: null,
+	icaoCommNavList,
+	corequisiteIcaoCommNavList: [],
+	icaoSurvList: null,
+	navQualification: routeNavPhase
+		? {
+				conjunction: 'AND',
+				data: [{ routeNavMethod: '', routeNavClass: 'RNV', routeNavPhase, routeNavLevel: 1 }]
+			}
+		: null,
+	advancedNavCapabilityList: []
+});
+
+/** The criteria the records here name. */
+export const NAV_CRITERIA: NavCriteria[] = [
+	navCriteria('SMP-UP', ['R'], 'D'),
+	navCriteria('SMP-DOWN', ['R'], 'A'),
+	navCriteria('SMP-ANY', ['G', 'I', 'R', 'X'])
+];
+
+/** A record's need of one of `NAV_CRITERIA`. */
+export const needs = (id: string, routePriority: number | null = 1): IerrCriterion => ({
+	facility: 'ZYY',
+	id,
+	routePriority
+});
+
+/** That criteria itself, as a candidate carries it. */
+export function criterion(id: string): NavCriteria {
+	const found = NAV_CRITERIA.find((known) => known.id === id);
+	if (!found) throw new Error(`No criteria ${id}`);
+	return found;
+}
+
 /** An ADAR route, KSMA to KSMB, for any altitude, aircraft and equipment; it gives `SMP<id>`. */
 export function adar(id: string, overrides: Partial<Adar> = {}): Adar {
 	return {
+		artcc: 'ZYY',
 		id,
 		source: 'adar',
 		routeString: `..SMP${id}..`,
+		silentRouteString: null,
+		clearanceSupportAlphas: null,
 		departures: ['KSMA'],
 		arrivals: ['KSMB'],
 		lowerAltitude: 0,
 		upperAltitude: 99900,
-		aircraftClasses: [],
-		navRequirements: [],
+		autoRouteLimit: null,
+		classCriteria: [],
+		ierrCriteria: [],
+		departureContentCriteria: [],
+		destinationContentCriteria: [],
 		order: 1,
 		event: null,
 		...overrides
@@ -82,7 +147,7 @@ export function crossingLine(
 		lowerAltitude: 0,
 		upperAltitude: 99900,
 		airports: ['KSMA'],
-		aircraftClasses: [],
+		classCriteria: [],
 		applicability: 'direct-or-adapted',
 		prefersLine: false,
 		routeList: null,
@@ -97,17 +162,18 @@ export function crossingLine(
 /** A conventional ADR from KSMA that gives `SMPD1 SMPYY`, by the fix SMPYY; its order is 10. */
 export function adr(id: string, overrides: Partial<Adr> = {}): Adr {
 	return {
+		artcc: 'ZYY',
 		id,
 		airports: ['KSMA'],
 		lowerAltitude: 0,
 		upperAltitude: 99900,
-		aircraftClasses: [],
-		navRequirements: [],
+		classCriteria: [],
+		ierrCriteria: [],
 		order: 10,
 		autoRouteLimit: null,
 		routeString: '.SMPD1.SMPYY..',
 		silentRouteString: null,
-		clearanceText: null,
+		clearanceSupportAlphas: null,
 		procedure: null,
 		contentCriteria: [],
 		transitionFixes: [transitionFix('SMPYY')],
@@ -116,9 +182,19 @@ export function adr(id: string, overrides: Partial<Adr> = {}): Adr {
 	};
 }
 
-/** An aircraft class that covers nothing until it is given types or carriers. */
-export function aircraftClass(code: string, overrides: Partial<AircraftClass> = {}): AircraftClass {
-	return { code, label: '', types: [], carriers: [], ...overrides };
+/** An aircraft class with no filter until it is given types or carriers. */
+export function aircraftClass(id: string, overrides: Partial<AircraftClass> = {}): AircraftClass {
+	return {
+		facility: 'ZYY',
+		id,
+		label: '',
+		defined: true,
+		aircraftTypes: null,
+		carrierIds: null,
+		engineTypes: null,
+		performance: null,
+		...overrides
+	};
 }
 
 /** A fix as navigation data names one inside an airway or procedure. */
@@ -126,7 +202,7 @@ export function fixRef(fix: string, region = 'X1'): Pick<Fix, 'fix' | 'region'> 
 	return { fix, region };
 }
 
-/** A waypoint near ZID at a position, for navigation data. */
+/** A waypoint at a position, for navigation data. */
 export function fixAt(fix: string, latitude: number, longitude: number, region = 'X1'): Fix {
-	return { ...fixRef(fix, region), kind: 'WAYPOINT', latitude, longitude, inArea: true };
+	return { ...fixRef(fix, region), kind: 'WAYPOINT', latitude, longitude };
 }

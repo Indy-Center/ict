@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { routeCandidates } from '../src/lib/routing/candidate';
-import { cdrCandidates } from '../src/lib/routing/cdr';
-import type { VatsimFlightPlan } from '../src/lib/routing/flight';
-import { DEFAULT_NAV_CRITERIA } from '../src/lib/routing/pbn';
+import { cdrCandidates as fromPairs, cdrsByPair } from '../src/lib/routing/cdr';
+import type { Flight, VatsimFlightPlan } from '../src/lib/routing/flight';
 import { routeTokens } from '../src/lib/routing/route-text';
 import { settle } from '../src/lib/routing/settle';
 import type { Cdr } from '../src/lib/routing/types';
@@ -15,7 +14,31 @@ const flight = (extra: Partial<VatsimFlightPlan> = {}) =>
 
 const filedPath = (route: string) => routeTokens(route, 'KSMA', 'KSMB');
 
+/** The candidates from a list of CDRs, indexed as the CMS read indexes it. */
+const cdrCandidates = (of: Flight, cdrs: Cdr[]) => fromPairs(of, cdrsByPair(cdrs));
+
 describe('cdrCandidates', () => {
+	it('has none for a pair no CDR serves', () => {
+		const held = cdrsByPair([cdr('SMPAAAA1', { departure: 'KSMB', arrival: 'KSMA' })]);
+		expect(fromPairs(flight(), held)).toEqual([]);
+	});
+
+	it('answers each flight from one index, and leaves the index as it was', () => {
+		const held = cdrsByPair([
+			cdr('SMPCCCC1'),
+			cdr('SMPBBBB1', { arrival: 'KSMC' }),
+			cdr('SMPAAAA1')
+		]);
+		const ids = (of: Flight) => fromPairs(of, held).map((c) => c.id);
+		expect(ids(flight())).toEqual(['SMPAAAA1', 'SMPCCCC1']);
+		expect(ids(flight({ arrival: 'KSMC' }))).toEqual(['SMPBBBB1']);
+		expect([...held.values()].flat().map((c) => c.code)).toEqual([
+			'SMPCCCC1',
+			'SMPAAAA1',
+			'SMPBBBB1'
+		]);
+	});
+
 	it("takes only the flight's airport pair", () => {
 		const all = [
 			cdr('SMPAAAA1'),
@@ -63,11 +86,19 @@ describe('cdrCandidates', () => {
 	});
 
 	it('needs RNAV at both ends for equipment 2 or 3', () => {
+		const rnav1 = (routeNavPhase: string) => ({
+			data: [{ routeNavClass: 'RNV', routeNavPhase, routeNavLevel: 1 }]
+		});
 		const requirements = (navEquipment: Cdr['navEquipment']) =>
 			cdrCandidates(flight(), [cdr('SMPAAAA1', { navEquipment })])[0].requirements;
 		expect(requirements(1)).toEqual([]);
-		expect(requirements(2)).toEqual(['rnav-departure', 'rnav-arrival']);
-		expect(requirements(3)).toEqual(['rnav-departure', 'rnav-arrival']);
+		// ICT's own: RNAV 1 in each phase, on `R`.
+		const both = [
+			{ facility: 'ICT', icaoCommNavList: ['R'], navQualification: rnav1('D') },
+			{ facility: 'ICT', icaoCommNavList: ['R'], navQualification: rnav1('A') }
+		];
+		expect(requirements(2)).toMatchObject(both);
+		expect(requirements(3)).toMatchObject(both);
 		expect(requirements(null)).toEqual([]);
 	});
 });
@@ -76,8 +107,8 @@ describe('settling a flight with CDRs', () => {
 	const now = new Date('2026-06-01T12:00:00Z');
 	const outcome = (cdrs: Cdr[], extra: Partial<VatsimFlightPlan> = {}, routes = [route('A')]) => {
 		const f = flight(extra);
-		const candidates = [...routeCandidates(f, routes, [], now), ...cdrCandidates(f, cdrs)];
-		return settle(f, candidates, DEFAULT_NAV_CRITERIA);
+		const { candidates } = routeCandidates(f, routes, [], [], now);
+		return settle(f, [...candidates, ...cdrCandidates(f, cdrs)]);
 	};
 
 	it('accepts a filed no-coordination CDR, with the route that applies as the way back', () => {
@@ -111,7 +142,7 @@ describe('settling a flight with CDRs', () => {
 		expect(outcome([cdr('SMPAAAA1', { navEquipment: 3 })], declined)).toMatchObject({
 			issue: 'reroute',
 			route: { id: 'A' },
-			note: 'Filed SMPAAAA1 needing RNAV 1, but the plan shows declined RNAV in NAV/RNV.'
+			note: 'Filed SMPAAAA1 needing rnav-departure, but the plan shows declined RNAV in NAV/RNV.'
 		});
 	});
 
@@ -147,7 +178,7 @@ describe('settling a flight with CDRs', () => {
 			[made, 'SMPBBBB1'],
 			[made.filter((c) => c.needsCoordination), 'SMPAAAA1']
 		] as const) {
-			expect(settle(flight(), [...extra], DEFAULT_NAV_CRITERIA)).toMatchObject({
+			expect(settle(flight(), [...extra])).toMatchObject({
 				filed: { id: expected }
 			});
 		}

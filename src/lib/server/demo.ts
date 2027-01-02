@@ -24,10 +24,11 @@ const plan = (extra: object) => ({
 
 const DEMO_FEED = {
 	pilots: [
-		// PBN/ shows RNAV 1: the RNAV route, outright. What it filed goes by a fix far outside the
-		// area, so its map shows a route leaving the view.
+		// PBN/ shows RNAV 1, all the route's criteria ask: the RNAV route, outright. What it filed goes
+		// by a fix far from its departure, so its map shows a route leaving the view.
 		{ callsign: 'DEMO1', groundspeed: 0, flight_plan: plan({ route: 'SMPXX SMPWW SMPYY' }) },
-		// G but no R, and the only route needs RNAV 1: given, marked as assumed.
+		// G but no R, and the only route needs RNAV 1: given, marked as assumed. Of the route's two
+		// criteria the plan shows one, SMP-AREA, and SMP-OUT is assumed.
 		{
 			callsign: 'DEMO3',
 			groundspeed: 0,
@@ -122,6 +123,66 @@ const DEMO_FEED = {
 				altitude: '23000',
 				remarks: '/V/'
 			})
+		},
+		// Out of the second center: under a TRACON with a route to give, at a tower under no TRACON,
+		// and under its other TRACON.
+		{ callsign: 'DEMO18', groundspeed: 0, flight_plan: plan({ departure: 'KYYA' }) },
+		{ callsign: 'DEMO19', groundspeed: 0, flight_plan: plan({ departure: 'PYYD' }) },
+		{ callsign: 'DEMO20', groundspeed: 0, flight_plan: plan({ departure: 'KYYC' }) },
+		// Out of the third, which has no routes loaded: on nobody's lists.
+		{ callsign: 'DEMO21', groundspeed: 0, flight_plan: plan({ departure: 'KXXA' }) },
+		// In the class the pair's first route excludes: given the next one.
+		{
+			callsign: 'DEMO22',
+			groundspeed: 0,
+			flight_plan: plan({
+				aircraft: 'C172/L-SDGR/S',
+				aircraft_faa: 'C172/G',
+				aircraft_short: 'C172',
+				arrival: 'KMDW',
+				altitude: '8000'
+			})
+		},
+		// One of the pair's routes can't be evaluated: settled from the other, one to reroute and one
+		// that filed it.
+		{
+			callsign: 'DEMO23',
+			groundspeed: 0,
+			flight_plan: plan({ departure: 'KSDF' })
+		},
+		{
+			callsign: 'DEMO24',
+			groundspeed: 0,
+			flight_plan: plan({ departure: 'KSDF', route: 'SMPCC SMPAD' })
+		},
+		// A silent route with clearance text, and something else filed: that text, without DIRECT.
+		{
+			callsign: 'DEMO25',
+			groundspeed: 0,
+			flight_plan: plan({ departure: 'KCMH', arrival: 'KIND' })
+		},
+		// A silent route whose text is DIRECT alone: valid filed direct, and a reroute filed by a fix.
+		{
+			callsign: 'DEMO26',
+			groundspeed: 0,
+			flight_plan: plan({ departure: 'KSDF', arrival: 'KIND', route: 'DCT' })
+		},
+		{
+			callsign: 'DEMO27',
+			groundspeed: 0,
+			flight_plan: plan({ departure: 'KSDF', arrival: 'KIND', route: 'SMPXX' })
+		},
+		// A silent route with no text: valid, whatever was filed.
+		{
+			callsign: 'DEMO28',
+			groundspeed: 0,
+			flight_plan: plan({ departure: 'KSDF', arrival: 'KCMH' })
+		},
+		// Given an ordinary route, with two silent ones to give instead: one's text, and DIRECT.
+		{
+			callsign: 'DEMO29',
+			groundspeed: 0,
+			flight_plan: plan({ departure: 'KCMH', arrival: 'KSDF' })
 		}
 	],
 	prefiles: [
@@ -147,28 +208,83 @@ const DEMO_FEED = {
 	]
 };
 
-/** An invented controller on one position, in vNAS's shape. */
-const controller = (cid: string, callsign: string, role = 'Controller') => ({
-	artccId: 'ZID',
-	role,
-	isActive: true,
-	isObserver: false,
-	primaryPositionId: 'demo',
-	vatsimData: { cid, callsign },
-	positions: [
-		{
-			positionId: 'demo',
-			facilityId: /_(CTR|TMU)$/.test(callsign) ? 'ZID' : callsign.split('_')[0],
-			defaultCallsign: callsign,
-			isActive: true
-		}
-	]
+const tower = (id: string) => ({ id, type: 'Atct', childFacilities: [] });
+const tracon = (id: string, underlyingAirports: string[], ...towers: string[]) => ({
+	id,
+	type: 'AtctTracon',
+	childFacilities: towers.map(tower),
+	starsConfiguration: { areas: [{ underlyingAirports }] }
+});
+const center = (id: string, ...childFacilities: { id: string }[]) => ({
+	id,
+	facility: { id, type: 'Artcc', childFacilities }
 });
 
 /**
+ * Stands in for vNAS's record of each center, in its shape. ZID here is only the airports the
+ * sample routes depart from. ZYY and ZXX are made up, with all their airports (`SAMPLE_AIRPORTS`).
+ * ZYY has routes loaded: a TRACON with a tower and an untowered field under it, another that also
+ * lists an airport ZXX owns, and a tower under none. ZXX, one TRACON, has no routes loaded.
+ */
+const DEMO_CENTERS = [
+	center(
+		'ZID',
+		tracon('IND', ['IND']),
+		tracon('CMH', ['CMH', 'LCK'], 'LCK'),
+		tracon('SDF', ['SDF'])
+	),
+	center(
+		'ZYY',
+		tracon('YYA', ['YYA', 'YYB', 'Y1Y'], 'YYB'),
+		tracon('YYC', ['YYC', 'XXA']),
+		tower('YYD')
+	),
+	center('ZXX', tracon('XXA', ['XXA']))
+];
+
+/** What vNAS's record of a center would answer for this address; null for any other address. */
+function demoCenter(url: string): Response | null {
+	const asked = /data-api\.vnas\.vatsim\.net\/api\/artccs\/(\w+)$/.exec(url);
+	if (!asked) return null;
+	const found = DEMO_CENTERS.find(({ id }) => id === asked[1]);
+	return found ? Response.json(found) : new Response('', { status: 404 });
+}
+
+/** An invented controller on one position, in vNAS's shape: in the center its callsign is of. */
+const controller = (cid: string, callsign: string, role = 'Controller') => {
+	const named = callsign.split('_')[0];
+	const artccId = /^(ZYY|YY[ABCD])$/.test(named)
+		? 'ZYY'
+		: /^(ZXX|XXA)$/.test(named)
+			? 'ZXX'
+			: 'ZID';
+	return {
+		artccId,
+		role,
+		isActive: true,
+		isObserver: false,
+		primaryPositionId: 'demo',
+		vatsimData: { cid, callsign },
+		positions: [
+			{
+				positionId: 'demo',
+				facilityId: /_(CTR|TMU)$/.test(callsign) ? artccId : named,
+				defaultCallsign: callsign,
+				isActive: true
+			}
+		]
+	};
+};
+/** Online in every universe: IND's tower, and one in the second center. */
+const ONLINE = [controller('2', 'IND_TWR'), controller('3', 'YYB_TWR')];
+
+/**
  * As this position sees it, with IND's tower online in every universe: traffic management, which
- * sees everything, when none is named, and `none` for a member who isn't on a position. On the live
- * network unless a sweatbox is named, and a plain controller unless `instructor`.
+ * sees everything, when none is named, and `none` for a member who isn't on a position. A position
+ * of the invented second center (`ZYY_CTR`, `ZYY_TMU`, `YYA_APP`, `YYB_TWR`, `YYC_APP`, `YYD_TWR`)
+ * has that center's airports, with YYB's tower online, and one of the third (`ZXX_CTR`, `XXA_TWR`)
+ * has no routes loaded. On the live network unless a sweatbox is named, and a plain controller
+ * unless `instructor`. With `failing`, vNAS's record of the center can't be read, nor was it ever.
  */
 export function demoWatch(...as: Parameters<typeof demoMember>): Promise<Watch> {
 	const { fetcher, session, now, feedKey } = demoMember(...as);
@@ -181,7 +297,8 @@ export function demoMember(
 	callsign = '',
 	universe: Universe = 'live',
 	instructor = false,
-	observer = false
+	observer = false,
+	failing = false
 ) {
 	const now = new Date();
 	const role = instructor ? 'Instructor' : observer ? 'Observer' : 'Controller';
@@ -191,16 +308,19 @@ export function demoMember(
 	const demoFetch = ((input: RequestInfo | URL, init?: RequestInit) => {
 		const url = String(input);
 		if (url.includes('data.vatsim.net')) return Promise.resolve(Response.json(DEMO_FEED));
+		const record = demoCenter(url);
+		if (record) return Promise.resolve(failing ? new Response('', { status: 503 }) : record);
 		if (url.includes('vnas.vatsim.net')) {
 			const here = member && url.includes(`//${universe}.`) ? [member] : [];
-			const controllers = [...here, controller('2', 'IND_TWR')];
+			const controllers = [...here, ...ONLINE];
 			return Promise.resolve(Response.json({ updatedAt: now.toISOString(), controllers }));
 		}
 		return fetcher(input, init);
 	}) as typeof fetch;
 	const session = { user: { cid: '1' }, activeSession: universe === 'live' ? member : null };
-	// Feeds are kept a while by key, and these differ by who is asking.
-	const feedKey = `demo:${callsign}:${universe}:${role}`;
+	// Feeds are kept a while by key, and these differ by who is asking. A failing one has a key of its
+	// own, so no copy is ever kept for it.
+	const feedKey = `demo:${callsign}:${universe}:${role}${failing ? ':failing' : ''}`;
 	return { fetcher: demoFetch, session: session as unknown as SessionContext, now, feedKey };
 }
 
@@ -229,9 +349,10 @@ export function demoFeeds(fetcher: typeof fetch, sky: DemoSky, now: Date): Feeds
 	const demoFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 		const url = String(input);
 		if (url.includes('data.vatsim.net')) return DEMO_SKIES[sky]();
+		const record = demoCenter(url);
+		if (record) return record;
 		if (url.includes('vnas.vatsim.net')) {
-			const controllers = [controller('2', 'IND_TWR')];
-			return Response.json({ updatedAt: now.toISOString(), controllers });
+			return Response.json({ updatedAt: now.toISOString(), controllers: ONLINE });
 		}
 		return fetcher(input, init);
 	}) as typeof fetch;

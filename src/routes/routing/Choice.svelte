@@ -5,7 +5,7 @@
 	import { invalidate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { shownRoute } from '$lib/routing/route-text';
-	import { OBSERVING } from '$lib/routing/wording';
+	import { OBSERVING, routeWords } from '$lib/routing/wording';
 	import type { SettledRoute } from '$lib/routing/settle';
 	import type { WatchedFlight } from '$lib/routing/listed';
 
@@ -24,7 +24,7 @@
 		action: 'keep' | 'coordinated' | 'return' | 'undo' | 'assign';
 		label: string;
 		/** The route to assign, and its name as a chip has it. */
-		route?: Pick<SettledRoute, 'source' | 'id' | 'text'> & {
+		route?: Pick<SettledRoute, 'artcc' | 'source' | 'id' | 'text'> & {
 			name: string;
 			needsCoordination: boolean;
 		};
@@ -43,7 +43,7 @@
 			return { title: 'Keep the filed route?', what: `${callsign} stays on ${filed}.` };
 		}
 		if (!route?.needsCoordination) return null;
-		return { title: `Assign ${route.name}?`, what: `${callsign} gets ${route.text}.` };
+		return { title: `Assign ${route.name}?`, what: `${callsign} gets ${routeWords(route.text)}.` };
 	}
 
 	function saved() {
@@ -70,6 +70,7 @@
 		const fields = { callsign, departure, arrival, filedRoute };
 		for (const [name, value] of Object.entries(fields)) body.set(name, value);
 		if (route) {
+			body.set('artcc', route.artcc ?? '');
 			body.set('source', route.source);
 			body.set('id', route.id);
 			body.set('route', route.text);

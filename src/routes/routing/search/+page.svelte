@@ -17,8 +17,8 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { formatAltitude } from '$lib/routing/flight';
-	import { NAVIGATIONS, SOURCES, type FoundRoute, type Navigation } from '$lib/routing/search';
-	import { COPIED_ON_LEFT, NEW_TAB, routeName, skyVectorUrl } from '$lib/routing/wording';
+	import { SOURCES, type FoundRoute } from '$lib/routing/search';
+	import { COPIED_ON_LEFT, DIRECT, NEW_TAB, routeName, skyVectorUrl } from '$lib/routing/wording';
 	import { APP } from '$lib/tools';
 
 	/*
@@ -37,11 +37,6 @@
 		rmt: 'RMT',
 		cdr: 'CDR',
 		adr: 'ADR'
-	};
-	const NAVIGATION: Record<Navigation, string> = {
-		rnav: 'RNAV',
-		'point-to-point': 'General RNAV',
-		conventional: 'Conventional'
 	};
 
 	/** The dev demo's `?demo`, kept in every link so it isn't lost. */
@@ -82,6 +77,17 @@
 		if (lower <= 0) return `${formatAltitude(upper)} and below`;
 		return `${formatAltitude(lower)} to ${formatAltitude(upper)}`;
 	}
+
+	/** The classes it is for, then those it excludes (ict 0034): "Any, not SMPPROP". */
+	function classes({ classes }: FoundRoute): string {
+		const ids = (excluded: boolean) =>
+			classes.filter(({ isExcluded }) => isExcluded === excluded).map(({ id }) => id);
+		return [ids(false).join(' ') || 'Any', ...ids(true).map((id) => `not ${id}`)].join(', ');
+	}
+
+	/** Its criteria by id (ict 0034), or a CDR's FAA number. Commas: an id can have a space in it. */
+	const navigation = ({ criteria, navEquipment }: FoundRoute) =>
+		criteria.join(', ') || (navEquipment ?? 'None');
 </script>
 
 <svelte:head>
@@ -141,16 +147,6 @@
 					</Select>
 				{/snippet}
 			</Field>
-			<Field label="Navigation">
-				{#snippet children(control)}
-					<Select {...control} name="navigation" value={data.filters.navigation ?? ''}>
-						<option value="">Any navigation</option>
-						{#each NAVIGATIONS as navigation (navigation)}
-							<option value={navigation}>{NAVIGATION[navigation]}</option>
-						{/each}
-					</Select>
-				{/snippet}
-			</Field>
 			<Field label="Aircraft type" hint="Such as B738.">
 				{#snippet children(control)}
 					<Input {...control} name="aircraft" value={data.filters.aircraft ?? ''} />
@@ -204,7 +200,8 @@
 					</tr>
 				</thead>
 				<tbody>
-					{#each data.routes as route (route.source + route.id + route.route + route.departures)}
+					<!-- By its center too: an id is unique only within one (ict 0034). -->
+					{#each data.routes as route (`${route.source} ${route.artcc} ${route.id} ${route.route} ${route.departures}`)}
 						{@const name = routeName(route)}
 						<tr>
 							<Th scope="row"><Chip>{name}</Chip></Th>
@@ -229,11 +226,14 @@
 												{route.route}
 											{/if}
 										</p>
-										<CopyButton
-											text={route.route}
-											label={name}
-											class={['shrink-0', COPIED_ON_LEFT]}
-										/>
+										<!-- DIRECT is a word to read, not a route to paste (ict 0034). -->
+										{#if route.route !== DIRECT}
+											<CopyButton
+												text={route.route}
+												label={name}
+												class={['shrink-0', COPIED_ON_LEFT]}
+											/>
+										{/if}
 									</div>
 								{:else}
 									None
@@ -243,8 +243,8 @@
 								{/each}
 							</td>
 							<td class="whitespace-nowrap">{altitudes(route)}</td>
-							<td class="font-mono">{route.classes.join(' ') || 'Any'}</td>
-							<td class="whitespace-nowrap">{NAVIGATION[route.navigation]}</td>
+							<td class="font-mono">{classes(route)}</td>
+							<td class="font-mono">{navigation(route)}</td>
 						</tr>
 					{/each}
 				</tbody>

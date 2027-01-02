@@ -3,7 +3,7 @@ import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqli
 import type { Candidate } from '$lib/routing/candidate';
 import type { Level } from '$lib/routing/coverage';
 import type { ChoiceKind, Universe } from '$lib/routing/listed';
-import type { NavState } from '$lib/routing/pbn';
+import type { JudgedCriteria, NavState } from '$lib/routing/pbn';
 import type { Settlement } from '$lib/routing/settle';
 
 export type { ChoiceKind, Universe };
@@ -45,6 +45,11 @@ export const flights = sqliteTable(
 		callsign: text('callsign').notNull(),
 		departure: text('departure').notNull(),
 		arrival: text('arrival').notNull(),
+		/**
+		 * The center that owned the departure airport when the row was made, such as `ZID`. Never null
+		 * on a flight recorded; null on one filed on a sweatbox, which isn't.
+		 */
+		center: text('center'),
 
 		// Where it came from.
 		origin: text('origin').$type<FlightOrigin>().notNull(),
@@ -74,6 +79,13 @@ export const flights = sqliteTable(
 		assignedLabel: text('assigned_label'),
 		/** How an ADR matched: a transition fix on the filed route, or a crossing line. */
 		adrMatch: text('adr_match').$type<'fix' | 'line'>(),
+		/**
+		 * What the plan said of each criteria the assigned route names, in the record's order: empty
+		 * when it names none, null when no route was assigned and on a flight recorded before this was.
+		 */
+		assignedCriteria: text('assigned_criteria', { mode: 'json' }).$type<JudgedCriteria[]>(),
+		// What the plan said by three criteria of ICT's own, whatever the route named. No longer
+		// written: only flights recorded before `assignedCriteria` have them.
 		navDeparture: text('nav_departure').$type<NavState>(),
 		navArrival: text('nav_arrival').$type<NavState>(),
 		navPointToPoint: text('nav_point_to_point').$type<NavState>(),

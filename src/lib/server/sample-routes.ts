@@ -1,12 +1,63 @@
 import type { NavData } from '$lib/routing/path';
-import type { Adar, Adr, AircraftClass, Cdr } from '$lib/routing/types';
+import type { NavCriteria } from '$lib/routing/pbn';
+import type {
+	Adar,
+	Adr,
+	AircraftClass,
+	Cdr,
+	ClassCriterion,
+	IerrCriterion
+} from '$lib/routing/types';
+import type { ServedAirport } from './routes-api';
 
 /*
  * Invented routes, CDRs and ADRs, served when the app isn't reading the CMS. Every fix,
- * procedure, id, CDR code and class code here is made up (fixes start SMP, procedures end in a
+ * procedure, id, CDR code and class here is made up (fixes start SMP, procedures end in a
  * digit) and none comes from real ADAR, ADR or FAA data: never fly them. The page says they're
  * samples.
  */
+
+/** A class of the sample center's, as a route names it: included unless it says excluded. */
+const classed = (id: string, isExcluded = false): ClassCriterion => ({
+	facility: 'ZID',
+	id,
+	isExcluded
+});
+
+/** One of `SAMPLE_NAV_CRITERIA`, as a sample route names it. */
+const needs = (id: string, routePriority = 1): IerrCriterion => ({
+	facility: 'SMP',
+	id,
+	routePriority
+});
+
+/** A criteria of SMP's, an invented facility: these letters and, with a phase, RNAV 1 in it. */
+const sampleCriteria = (
+	id: string,
+	icaoCommNavList: string[],
+	routeNavPhase?: 'D' | 'A'
+): NavCriteria => ({
+	facility: 'SMP',
+	id,
+	defined: true,
+	group: null,
+	icaoCommNavList,
+	corequisiteIcaoCommNavList: [],
+	icaoSurvList: null,
+	navQualification: routeNavPhase
+		? {
+				conjunction: 'AND',
+				data: [{ routeNavMethod: '', routeNavClass: 'RNV', routeNavPhase, routeNavLevel: 1 }]
+			}
+		: null,
+	advancedNavCapabilityList: []
+});
+
+export const SAMPLE_NAV_CRITERIA: NavCriteria[] = [
+	sampleCriteria('SMP-OUT', ['R'], 'D'),
+	sampleCriteria('SMP-IN', ['R'], 'A'),
+	sampleCriteria('SMP-AREA', ['G', 'I', 'R', 'X'])
+];
 
 export const SAMPLE_CDR_FILE = { uploadedAt: '2026-01-01T00:00:00Z' };
 
@@ -69,17 +120,18 @@ function sampleAdr(
 	kind: Adr['transitionFixes'][number]['kind'] = 'explicit'
 ): Adr {
 	return {
+		artcc: 'ZID',
 		id,
 		airports: ['KIND'],
 		lowerAltitude: 0,
 		upperAltitude: 99900,
-		aircraftClasses: [],
-		navRequirements: [],
+		classCriteria: [],
+		ierrCriteria: [],
 		order,
 		autoRouteLimit: null,
 		routeString: null,
 		silentRouteString: null,
-		clearanceText: null,
+		clearanceSupportAlphas: null,
 		procedure: null,
 		contentCriteria: [],
 		transitionFixes: [{ fix, kind, index: null, procedure: null }],
@@ -94,7 +146,7 @@ export const SAMPLE_ADRS: Adr[] = [
 	sampleAdr('SMPADR1', 1, 'SMPGA', {
 		routeString: '.SMPDP7.SMPGA..',
 		procedure: 'SMPDP7',
-		navRequirements: [{ criteria: 'rnav-departure', priority: 1 }]
+		ierrCriteria: [needs('SMP-OUT')]
 	}),
 	sampleAdr('SMPADR2', 2, 'SMPGA', { routeString: '..SMPGB..SMPGA..' }),
 	// The transition fix goes after the route string.
@@ -116,7 +168,7 @@ export const SAMPLE_ADRS: Adr[] = [
 	sampleAdr('SMPADR8', 7, 'SMPGK', {
 		routeString: '.SMPDP4.SMPGK..',
 		procedure: 'SMPDP4',
-		navRequirements: [{ criteria: 'rnav-departure', priority: 1 }]
+		ierrCriteria: [needs('SMP-OUT')]
 	}),
 	// Matched by its crossing line: no sample flight files its fix, and one crosses the line.
 	sampleAdr('SMPADR9', 8, 'SMPGM', {
@@ -129,7 +181,7 @@ export const SAMPLE_ADRS: Adr[] = [
 				lowerAltitude: 0,
 				upperAltitude: 99900,
 				airports: ['KIND'],
-				aircraftClasses: [],
+				classCriteria: [],
 				applicability: 'direct-or-adapted',
 				prefersLine: false,
 				routeList: null,
@@ -143,148 +195,139 @@ export const SAMPLE_ADRS: Adr[] = [
 	})
 ];
 
+/** A class of the sample center's, with these filters alone. */
+const sampleClass = (id: string, label: string, filters: Partial<AircraftClass>) => ({
+	facility: 'ZID',
+	id,
+	label,
+	defined: true,
+	aircraftTypes: null,
+	carrierIds: null,
+	engineTypes: null,
+	performance: null,
+	...filters
+});
+
 export const SAMPLE_CLASSES: AircraftClass[] = [
-	{
-		code: 'SMPJET',
-		label: 'Jets (sample)',
-		types: ['A320', 'A321', 'B737', 'B738', 'B739', 'CRJ9', 'E175'],
-		carriers: []
-	},
-	{ code: 'SMPPROP', label: 'Props (sample)', types: ['C172', 'BE58', 'DH8D'], carriers: [] },
-	{ code: 'SMPAIR', label: '', types: [], carriers: ['DAL', 'SWA'] }
+	sampleClass('SMPJET', 'Jets (sample)', {
+		aircraftTypes: ['A320', 'A321', 'B737', 'B738', 'B739', 'CRJ9', 'E175']
+	}),
+	sampleClass('SMPPROP', 'Props (sample)', { aircraftTypes: ['C172', 'BE58', 'DH8D'] }),
+	sampleClass('SMPAIR', '', { carrierIds: ['DAL', 'SWA'] }),
+	// Named by a route and defined nowhere, so the route can't be evaluated.
+	sampleClass('SMPLOST', '', { defined: false })
 ];
 
-const always = { lowerAltitude: 0, upperAltitude: 99900 };
+/** At any altitude, for any aircraft and equipment, first in order, but for what's given. */
+function sampleAdar(
+	id: string,
+	routeString: string | null,
+	departures: string[],
+	arrivals: string[],
+	extra: Partial<Adar> = {}
+): Adar {
+	return {
+		artcc: 'ZID',
+		id,
+		source: 'adar',
+		routeString,
+		silentRouteString: null,
+		clearanceSupportAlphas: null,
+		departures,
+		arrivals,
+		lowerAltitude: 0,
+		upperAltitude: 99900,
+		autoRouteLimit: null,
+		classCriteria: [],
+		ierrCriteria: [],
+		departureContentCriteria: [],
+		destinationContentCriteria: [],
+		order: 1,
+		event: null,
+		...extra
+	};
+}
+
+const CHICAGO = ['KORD', 'KMDW'];
+const COLUMBUS = ['KCMH', 'KLCK'];
 
 export const SAMPLE_ADARS: Adar[] = [
-	{
-		id: 'SAMPLE-IND-ORD-1',
-		source: 'adar',
-		routeString: '..SMPAA..SMPAB.SMPAR1.',
-		departures: ['KIND'],
-		arrivals: ['KORD', 'KMDW'],
-		...always,
-		aircraftClasses: ['SMPJET'],
-		navRequirements: [{ criteria: 'rnav-arrival', priority: 1 }],
-		order: 1,
-		event: null
-	},
-	{
-		id: 'SAMPLE-IND-ORD-2',
-		source: 'adar',
-		routeString: '..SMPAA..SMPAC..SMPAD.SMPAC2.',
-		departures: ['KIND'],
-		arrivals: ['KORD', 'KMDW'],
-		...always,
-		aircraftClasses: [],
-		navRequirements: [],
-		order: 2,
-		event: null
-	},
-	{
-		id: 'SAMPLE-IND-ORD-3',
+	sampleAdar('SAMPLE-IND-ORD-1', '..SMPAA..SMPAB.SMPAR1.', ['KIND'], CHICAGO, {
+		classCriteria: [classed('SMPJET')],
+		ierrCriteria: [needs('SMP-IN')]
+	}),
+	sampleAdar('SAMPLE-IND-ORD-2', '..SMPAA..SMPAC..SMPAD.SMPAC2.', ['KIND'], CHICAGO, {
+		order: 2
+	}),
+	sampleAdar('SAMPLE-IND-ORD-3', '..SMPAE..SMPAD..', ['KIND'], ['KORD'], {
 		source: 'rmt',
-		routeString: '..SMPAE..SMPAD..',
-		departures: ['KIND'],
-		arrivals: ['KORD'],
-		lowerAltitude: 0,
 		upperAltitude: 17000,
-		aircraftClasses: ['SMPPROP'],
-		navRequirements: [],
-		order: 1,
-		event: null
-	},
-	{
-		id: 'SAMPLE-CMH-JFK-1',
-		source: 'adar',
-		routeString: '.SMPDP3.SMPBA..SMPBB..SMPBC.SMPBR4.',
-		departures: ['KCMH', 'KLCK'],
-		arrivals: ['KJFK'],
-		...always,
-		aircraftClasses: [],
-		navRequirements: [
-			{ criteria: 'rnav-departure', priority: 1 },
-			{ criteria: 'rnav-arrival', priority: 1 }
-		],
-		order: 1,
-		event: null
-	},
-	{
-		id: 'SAMPLE-CMH-JFK-2',
-		source: 'adar',
-		routeString: '..SMPBD..SMPBE..SMPBC..',
-		departures: ['KCMH', 'KLCK'],
-		arrivals: ['KJFK'],
-		...always,
-		aircraftClasses: ['SMPAIR'],
-		navRequirements: [],
-		order: 2,
-		event: null
-	},
-	{
-		id: 'SAMPLE-CMH-JFK-3',
-		source: 'adar',
-		routeString: '..SMPBF..SMPBG..SMPBC..',
-		departures: ['KCMH', 'KLCK'],
-		arrivals: ['KJFK'],
-		...always,
-		aircraftClasses: [],
-		navRequirements: [],
-		order: 3,
-		event: null
-	},
-	{
-		id: 'SAMPLE-CMH-JFK-EVENT',
+		classCriteria: [classed('SMPPROP')]
+	}),
+	// For any aircraft but a prop, which is given SAMPLE-IND-ORD-2 instead.
+	sampleAdar('SAMPLE-IND-MDW-1', '..SMPAA..SMPAD..', ['KIND'], ['KMDW'], {
+		classCriteria: [classed('SMPPROP', true)]
+	}),
+	sampleAdar('SAMPLE-CMH-JFK-1', '.SMPDP3.SMPBA..SMPBB..SMPBC.SMPBR4.', COLUMBUS, ['KJFK'], {
+		ierrCriteria: [needs('SMP-OUT'), needs('SMP-IN')]
+	}),
+	sampleAdar('SAMPLE-CMH-JFK-2', '..SMPBD..SMPBE..SMPBC..', COLUMBUS, ['KJFK'], {
+		classCriteria: [classed('SMPAIR')],
+		order: 2
+	}),
+	sampleAdar('SAMPLE-CMH-JFK-3', '..SMPBF..SMPBG..SMPBC..', COLUMBUS, ['KJFK'], { order: 3 }),
+	sampleAdar('SAMPLE-CMH-JFK-EVENT', '..SMPBH..SMPBC..', ['KCMH'], ['KJFK'], {
 		source: 'manual',
-		routeString: '..SMPBH..SMPBC..',
-		departures: ['KCMH'],
-		arrivals: ['KJFK'],
-		...always,
-		aircraftClasses: [],
-		navRequirements: [],
 		order: null,
 		// Over, so it's listed and never picked: shows that event times are checked.
 		event: { name: 'Sample event', start: '2026-01-10T18:00:00Z', end: '2026-01-10T23:00:00Z' }
-	},
-	{
-		id: 'SAMPLE-SDF-ATL-HIGH',
-		source: 'adar',
-		routeString: '..SMPCA.SMPCB..SMPCR5.',
-		departures: ['KSDF'],
-		arrivals: ['KATL'],
+	}),
+	sampleAdar('SAMPLE-SDF-ATL-HIGH', '..SMPCA.SMPCB..SMPCR5.', ['KSDF'], ['KATL'], {
 		lowerAltitude: 24000,
-		upperAltitude: 99900,
-		aircraftClasses: [],
-		navRequirements: [{ criteria: 'point-to-point', priority: 2 }],
-		order: 1,
-		event: null
-	},
-	{
-		id: 'SAMPLE-SDF-ATL-LOW',
-		source: 'adar',
-		routeString: '..SMPCC..SMPCD..',
-		departures: ['KSDF'],
-		arrivals: ['KATL'],
-		lowerAltitude: 0,
-		upperAltitude: 23000,
-		aircraftClasses: [],
-		navRequirements: [],
-		order: 1,
-		event: null
-	},
-	{
-		// The pair's only route, and it needs RNAV 1.
-		id: 'SAMPLE-SDF-MIA-1',
-		source: 'adar',
-		routeString: '.SMPDP6.SMPCE..SMPCF..',
-		departures: ['KSDF'],
-		arrivals: ['KMIA'],
-		...always,
-		aircraftClasses: [],
-		navRequirements: [{ criteria: 'rnav-departure', priority: 1 }],
-		order: 1,
-		event: null
-	}
+		ierrCriteria: [needs('SMP-AREA', 2)]
+	}),
+	sampleAdar('SAMPLE-SDF-ATL-LOW', '..SMPCC..SMPCD..', ['KSDF'], ['KATL'], {
+		upperAltitude: 23000
+	}),
+	// The pair's only route, and it needs RNAV 1. It names two criteria: a plan with G and no R shows
+	// the first and leaves the second to be assumed.
+	sampleAdar('SAMPLE-SDF-MIA-1', '.SMPDP6.SMPCE..SMPCF..', ['KSDF'], ['KMIA'], {
+		ierrCriteria: [needs('SMP-AREA', 2), needs('SMP-OUT')]
+	}),
+	// One no flight is ever given, for a class that isn't defined, and the route every flight of the
+	// pair is settled from instead.
+	sampleAdar('SAMPLE-SDF-ORD-1', '..SMPCE..SMPAD..', ['KSDF'], ['KORD'], {
+		classCriteria: [classed('SMPLOST')]
+	}),
+	sampleAdar('SAMPLE-SDF-ORD-3', '..SMPCC..SMPAD..', ['KSDF'], ['KORD'], { order: 3 }),
+	// Silent, each its pair's only route: with clearance text to give, with DIRECT alone, and with
+	// none, so never given.
+	sampleAdar('SAMPLE-CMH-IND-1', null, ['KCMH'], ['KIND'], {
+		silentRouteString: '..SMPHC..KIND..',
+		clearanceSupportAlphas: 'SMPHA SMPHB SMPHC DIRECT'
+	}),
+	sampleAdar('SAMPLE-SDF-IND-1', null, ['KSDF'], ['KIND'], {
+		silentRouteString: '..KIND..',
+		clearanceSupportAlphas: 'DIRECT'
+	}),
+	sampleAdar('SAMPLE-SDF-CMH-1', null, ['KSDF'], ['KCMH'], {
+		silentRouteString: '..SMPHD..'
+	}),
+	// Two silent ones behind an ordinary one, so both are other routes a flight could be given.
+	sampleAdar('SAMPLE-CMH-SDF-1', '..SMPHA..SMPHC..', ['KCMH'], ['KSDF']),
+	sampleAdar('SAMPLE-CMH-SDF-2', null, ['KCMH'], ['KSDF'], {
+		silentRouteString: '..SMPHB..',
+		clearanceSupportAlphas: 'SMPHB DIRECT',
+		order: 2
+	}),
+	sampleAdar('SAMPLE-CMH-SDF-3', null, ['KCMH'], ['KSDF'], {
+		silentRouteString: '..KSDF..',
+		clearanceSupportAlphas: 'DIRECT',
+		order: 3
+	}),
+	// The second center's only one, which makes it one with routes loaded. It names an airport of the
+	// third's too, which still has none.
+	sampleAdar('SAMPLE-YYA-ORD-1', '..SMPAE..SMPAD..', ['KYYA', 'KXXA'], ['KORD'], { artcc: 'ZYY' })
 ];
 
 /**
@@ -296,17 +339,57 @@ const place = (fix: string, latitude: number, longitude: number) => ({
 	region: 'X1',
 	kind: 'WAYPOINT',
 	latitude,
-	longitude,
-	inArea: true
+	longitude
 });
 const ref = (fix: string) => ({ fix, region: 'X1' });
+
+/**
+ * Real codes, as the sample routes use, at made-up positions and under made-up names. An owning
+ * center is given only to those departures are watched at.
+ */
+const airport = (
+	code: string,
+	letter: string,
+	latitude: number,
+	longitude: number,
+	artcc: string | null = null
+): ServedAirport => ({
+	code,
+	faa: code.slice(1),
+	icao: code,
+	name: `Sample Field ${letter}`,
+	latitude,
+	longitude,
+	artcc
+});
+export const SAMPLE_AIRPORTS: ServedAirport[] = [
+	airport('KIND', 'A', 38.4, -86.3, 'ZID'),
+	airport('KORD', 'B', 39.6, -84.4),
+	airport('KMDW', 'C', 39.4, -84.2),
+	airport('KMCO', 'D', 35.4, -84.1),
+	airport('KCMH', 'E', 40.1, -83.4, 'ZID'),
+	airport('KLCK', 'F', 39.9, -83.3, 'ZID'),
+	airport('KJFK', 'G', 40.9, -78.2),
+	airport('KSDF', 'H', 38.3, -85.6, 'ZID'),
+	airport('KATL', 'I', 35.9, -84.9),
+	airport('KMIA', 'J', 35.2, -84.3),
+	// The demo's second center, ZYY (`demo.ts`): it and its airports are all made up.
+	airport('KYYA', 'K', 43.2, -90.1, 'ZYY'),
+	airport('KYYB', 'L', 43.6, -90.4, 'ZYY'),
+	airport('KYYC', 'O', 43.9, -89.6, 'ZYY'),
+	airport('PYYD', 'M', 44.1, -91.2, 'ZYY'),
+	// No ICAO code.
+	{ ...airport('KY1Y', 'N', 43.1, -90.8, 'ZYY'), code: 'Y1Y', icao: null },
+	// Its third, ZXX, made up too: no sample route is its own, so it has none loaded.
+	airport('KXXA', 'P', 44.3, -88.9, 'ZXX')
+];
 
 export const SAMPLE_NAV: NavData = {
 	fixes: [
 		place('SMPXX', 38.6, -85.2),
 		place('SMPYY', 37.2, -84.1),
-		// Far outside the area, so a route through it leaves the map's view.
-		{ ...place('SMPWW', 44, -97), inArea: false },
+		// Far from every sample airport, so a route through it leaves the map's view.
+		place('SMPWW', 44, -97),
 		// The KIND to KORD routes and CDRs, each its own way, so one picked on the map looks different.
 		place('SMPAA', 38.8, -85.9),
 		place('SMPAB', 39.3, -85.3),
@@ -332,21 +415,13 @@ export const SAMPLE_NAV: NavData = {
 		place('SMPGM', 37.3, -85.2),
 		place('SMPBF', 40.3, -82.2),
 		place('SMPBG', 40.6, -80.9),
-		place('SMPBC', 40.8, -79.4)
+		place('SMPBC', 40.8, -79.4),
+		// The KCMH to KIND and KCMH to KSDF routes'.
+		place('SMPHA', 39.8, -84.1),
+		place('SMPHB', 39.3, -84.9),
+		place('SMPHC', 38.8, -85.7)
 	],
-	// Real codes, as the sample routes use, at made-up positions and under made-up names.
-	airports: [
-		{ code: 'KIND', name: 'Sample Field A', latitude: 38.4, longitude: -86.3 },
-		{ code: 'KORD', name: 'Sample Field B', latitude: 39.6, longitude: -84.4 },
-		{ code: 'KMDW', name: 'Sample Field C', latitude: 39.4, longitude: -84.2 },
-		{ code: 'KMCO', name: 'Sample Field D', latitude: 35.4, longitude: -84.1 },
-		{ code: 'KCMH', name: 'Sample Field E', latitude: 40.1, longitude: -83.4 },
-		{ code: 'KLCK', name: 'Sample Field F', latitude: 39.9, longitude: -83.3 },
-		{ code: 'KJFK', name: 'Sample Field G', latitude: 40.9, longitude: -78.2 },
-		{ code: 'KSDF', name: 'Sample Field H', latitude: 38.3, longitude: -85.6 },
-		{ code: 'KATL', name: 'Sample Field I', latitude: 35.9, longitude: -84.9 },
-		{ code: 'KMIA', name: 'Sample Field J', latitude: 35.2, longitude: -84.3 }
-	],
+	airports: SAMPLE_AIRPORTS,
 	airways: [],
 	procedures: [
 		{

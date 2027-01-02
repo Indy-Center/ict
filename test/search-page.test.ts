@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, within } from '@testing-library/svelte';
+import { cleanup, render, screen, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { page } from '$app/state';
 import { routeName } from '$lib/routing/wording';
@@ -49,6 +49,75 @@ describe('the route search page', () => {
 		unmount();
 		await shown('?demo&departure=KIND&arrival=MDW');
 		expect(link('SMPAA SMPAB SMPAR1')).toHaveAttribute('href', sky('KIND SMPAA SMPAB SMPAR1 KMDW'));
+	});
+
+	it('copies the route a silent record gives, but never the word DIRECT', async () => {
+		await show('?demo&arrival=KIND&source=adar');
+		const row = (id: string) => within(screen.getByText(`ADAR ${id}`).closest('tr')!);
+		const given = row('SAMPLE-CMH-IND-1');
+		expect(given.getByRole('link', { name: /^SMPHA SMPHB SMPHC / })).toBeInTheDocument();
+		expect(given.getByRole('button', { name: /^Copy/ })).toBeInTheDocument();
+		const direct = row('SAMPLE-SDF-IND-1');
+		expect(direct.getByRole('link', { name: /^DIRECT / })).toHaveAttribute(
+			'href',
+			`https://skyvector.com/?fpl=${encodeURIComponent('KSDF KIND')}`
+		);
+		expect(direct.queryByRole('button')).not.toBeInTheDocument();
+	});
+
+	it('names the classes of each route, an excluded one as not it', async () => {
+		const data = await show('?demo&arrival=MDW&source=adar');
+		const classesOf = (id: string) =>
+			within(screen.getByText(`ADAR ${id}`).closest('tr')!).getAllByRole('cell')[4];
+		expect(classesOf('SAMPLE-IND-MDW-1')).toHaveTextContent(/^Any, not SMPPROP$/);
+		expect(classesOf('SAMPLE-IND-ORD-1')).toHaveTextContent(/^SMPJET$/);
+		expect(classesOf('SAMPLE-IND-ORD-2')).toHaveTextContent(/^Any$/);
+
+		cleanup();
+		const classes = [
+			{ facility: 'ZYY', id: 'SMPOUT1', isExcluded: true },
+			{ facility: 'ZYY', id: 'SMPIN1', isExcluded: false },
+			{ facility: 'ZYY', id: 'SMPIN2', isExcluded: false },
+			{ facility: 'ZYY', id: 'SMPOUT2', isExcluded: true }
+		];
+		const routes = [{ ...data.routes[0], id: 'SMPBOTH', classes }];
+		render(SearchPage, { props: { data: { ...data, routes } } } as never);
+		expect(classesOf('SMPBOTH')).toHaveTextContent(/^SMPIN1 SMPIN2, not SMPOUT1, not SMPOUT2$/);
+	});
+
+	it("names each route's criteria by id, and a CDR's FAA equipment number, with no filter for either", async () => {
+		const data = await show('?demo');
+		expect(screen.queryByRole('combobox', { name: 'Navigation' })).not.toBeInTheDocument();
+		cleanup();
+
+		const one = (id: string, extra: object) => ({
+			...data.routes[0],
+			id,
+			source: 'adar',
+			...extra
+		});
+		const routes = [
+			one('SMPTWO', { criteria: ['SMPQ 7', 'SMPN'], navEquipment: null }),
+			one('SMPNONE', { criteria: [], navEquipment: null }),
+			one('SMPCDR2', { source: 'cdr', label: 'SMPCDR2', criteria: [], navEquipment: 2 }),
+			one('SMPCDR0', { source: 'cdr', label: 'SMPCDR0', criteria: [], navEquipment: null })
+		];
+		render(SearchPage, { props: { data: { ...data, routes } } } as never);
+		const navigationOf = (name: string) =>
+			within(screen.getByText(name).closest('tr')!).getAllByRole('cell')[5];
+		expect(navigationOf('ADAR SMPTWO')).toHaveTextContent(/^SMPQ 7, SMPN$/);
+		expect(navigationOf('ADAR SMPNONE')).toHaveTextContent(/^None$/);
+		expect(navigationOf('CDR SMPCDR2')).toHaveTextContent(/^2$/);
+		// The FAA's file doesn't say.
+		expect(navigationOf('CDR SMPCDR0')).toHaveTextContent(/^None$/);
+	});
+
+	it("lists two centers' routes that are alike in all but whose they are", async () => {
+		const data = await show('?demo&arrival=MDW&source=adar');
+		cleanup();
+		const routes = ['ZXX', 'ZYY'].map((artcc) => ({ ...data.routes[0], id: 'SMPSAME', artcc }));
+		render(SearchPage, { props: { data: { ...data, routes } } } as never);
+		expect(screen.getAllByText('ADAR SMPSAME')).toHaveLength(2);
 	});
 
 	it('fills the form from the address, and says when nothing fits', async () => {

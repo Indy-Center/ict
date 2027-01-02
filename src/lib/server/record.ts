@@ -1,12 +1,13 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
-import { coveredBy, type Staffing } from '$lib/routing/coverage';
+import { buildCoverage, coveredBy, routingSupport } from '$lib/routing/coverage';
 import type { VatsimFlightPlan } from '$lib/routing/flight';
 import { flightId } from '$lib/routing/identity';
 import type { RuledFlight } from '$lib/routing/listed';
 import { isOnRoute, isSamePath, routeTokens } from '$lib/routing/route-text';
-import type { SettledRoute } from '$lib/routing/settle';
+import { applyingRoute, type SettledRoute } from '$lib/routing/settle';
 import { ifrFlight, settleFlight } from '$lib/routing/settle-flight';
+import { routeOfWords, routeWords } from '$lib/routing/wording';
 import { database } from './db';
 import {
 	flights,
@@ -19,7 +20,7 @@ import {
 import { leftoverPrefiles } from './leftover';
 import { openIn, openRowOf } from './open-rows';
 import { readFeedNow, type FeedFlight } from './vatsim';
-import { readControllers } from './vnas';
+import { readCenter, readControllers } from './vnas';
 import { controlling, readRouting, settleWithFarFixes, TAXI_SPEED, type Routing } from './watch';
 
 const MINUTE = 60 * 1000;
@@ -36,12 +37,14 @@ type Filed = FeedFlight & { plan: VatsimFlightPlan };
 type Changes = Partial<FlightRow>;
 
 /**
- * The shared record's job (ict 0015), every minute: each departure `/routing` lists on the live
- * network, for all of Indy Center, as it was filed, what the rules assigned, and how it ended.
+ * The shared record's job (ict 0015), every minute: each departure on the live network from an
+ * airport where routing is supported (`routingSupport`), in any center (ict 0033), as it was filed,
+ * what the rules assigned, and how it ended.
  *
  * Only what changed is written, all of it at once. Throws, with nothing written, when the feed, the
- * routes, the classes, the facilities or the record itself can't be read, and when the ADRs, the
- * CDRs or the navigation data can't (the user, 2026-12-28), which the page goes on without.
+ * routes, the classes, the criteria, the airports or the shared record itself can't be read, and
+ * when the ADRs, the CDRs or the navigation data can't (the user, 2026-12-28), which the page goes
+ * on without.
  */
 export async function recordDepartures(
 	env: App.Platform['env'],
@@ -51,7 +54,8 @@ export async function recordDepartures(
 	const [feed, routing] = await Promise.all([readFeedNow(fetcher), readRouting(fetcher, env)]);
 	// What is settled without them would be written over what was settled with them.
 	if (routing.partial) throw new Error('The ADRs, CDRs or navigation data could not be read');
-	const airports = routing.coverage.all;
+	const { centerOf, isSupported } = routingSupport(routing.airports, routing.data);
+	const airports = new Set(routing.airports.map(({ code }) => code).filter(isSupported));
 	const leftover = await leftoverPrefiles(env.DB, feed.values(), airports, now);
 	const settled = await settleWithFarFixes('live', feed.values(), airports, routing, now, leftover);
 	const listed = new Map([...settled.flights, ...settled.valid].map((f) => [f.callsign, f]));
@@ -59,9 +63,7 @@ export async function recordDepartures(
 	const db = database(env.DB);
 	const open = await db.select().from(flights).where(openIn('live'));
 
-	// Asked only when something departs, and then once.
-	let online: Promise<Staffing[] | null> | undefined;
-	const whoIsOn = () => (online ??= readStaffing(fetcher, now, feedKey));
+	const coverageOf = coverageReader(routing.airports, now, { fetcher, feedKey });
 
 	const writes: BatchItem<'sqlite'>[] = [];
 	for (const row of open) {
@@ -70,10 +72,7 @@ export async function recordDepartures(
 		if (!entry || !isSameFlight(entry, row)) {
 			changes = whileMissing(row, now);
 		} else if (entry.groundspeed !== null && entry.groundspeed > TAXI_SPEED) {
-			changes = {
-				...asDeparted(row, entry, routing, now),
-				...coverageOf(row.departure, await whoIsOn(), routing)
-			};
+			changes = { ...asDeparted(row, entry, routing, now), ...(await coverageOf(row)) };
 		} else {
 			const flight = listed.get(row.callsign);
 			listed.delete(row.callsign);
@@ -89,7 +88,7 @@ export async function recordDepartures(
 		writes.push(
 			db
 				.insert(flights)
-				.values(newRow('live', flight, plan, now))
+				.values(newRow('live', flight, plan, centerOf(flight.departure), now))
 				// Someone else opened its row since `open` was read: the next run brings it up to date.
 				.onConflictDoNothing()
 		);
@@ -99,11 +98,12 @@ export async function recordDepartures(
 	if (first) await db.batch([first, ...rest]);
 }
 
-/** A flight's row as it's first seen. */
+/** A flight's row as it's first seen. `center` owns its departure airport. */
 function newRow(
 	universe: Universe,
 	flight: RuledFlight,
 	plan: VatsimFlightPlan,
+	center: string | null,
 	now: Date
 ): NewFlight {
 	return {
@@ -111,6 +111,7 @@ function newRow(
 		callsign: flight.callsign,
 		departure: flight.departure,
 		arrival: flight.arrival,
+		center,
 		origin: 'feed',
 		firstRoute: plan.route.trim(),
 		...planOf(plan),
@@ -135,21 +136,23 @@ export type NewChoice = {
 
 /**
  * Keeps a choice on the flight's open row, over any before it, or takes the last one back with
- * null. `flight` is as the rules alone settle it: it makes the row when the job hasn't yet. Only on
- * live: a sweatbox's flight is its row, so one that just departed or was deleted isn't made again.
+ * null. `flight` is as the rules alone settle it: it makes the row when the job hasn't yet, with
+ * `center`, the owner of its departure airport. Only on live: a sweatbox's flight is its row, so one
+ * that just departed or was deleted isn't made again.
  */
 export async function saveChoice(
 	d1: D1Database,
 	universe: Universe,
 	flight: RuledFlight,
 	plan: VatsimFlightPlan,
+	center: string | null,
 	choice: NewChoice | null,
 	now: Date
 ): Promise<void> {
 	const db = database(d1);
 	const made = {
 		choiceKind: choice?.kind ?? null,
-		choiceRoute: choice?.route?.text ?? null,
+		choiceRoute: choice?.route ? routeWords(choice.route.text) : null,
 		choiceSource: choice?.route?.source ?? null,
 		choiceId: choice?.route?.id ?? null,
 		choiceLabel: choice?.route?.label ?? null,
@@ -166,7 +169,7 @@ export async function saveChoice(
 	// One statement, so the job or another controller can't open a second row in between.
 	await db
 		.insert(flights)
-		.values({ ...newRow(universe, flight, plan, now), ...made })
+		.values({ ...newRow(universe, flight, plan, center, now), ...made })
 		.onConflictDoUpdate({
 			target: [flights.universe, flights.callsign, flights.departure, flights.arrival],
 			// As the index says it, or SQLite doesn't take this for its conflict.
@@ -250,9 +253,11 @@ function resultOf(row: FlightRow, entry: Filed, routing: Routing, now: Date): Fl
 	const tokens = (route: string) => routeTokens(route, row.departure, row.arrival);
 	const departed = tokens(entry.plan.route);
 	if (isSamePath(departed, tokens(row.firstRoute))) return 'as-filed';
+	/** Whether it departed on this route, as the row stores one. */
+	const isOn = (stored: string, source: FlightRow['assignedSource']) =>
+		isOnRoute(departed, tokens(routeOfWords(stored)), source);
 	// The route a controller chose counts as the rules' does (the user, 2026-12-28).
-	const chosen = row.choiceRoute && isOnRoute(departed, tokens(row.choiceRoute), row.choiceSource);
-	if (chosen) return 'amended';
+	if (row.choiceRoute !== null && isOn(row.choiceRoute, row.choiceSource)) return 'amended';
 	if (row.assignedRoute === null) return 'other';
 
 	// The rules say which route it filed: an ADR is only the start of one, which its text alone
@@ -263,31 +268,43 @@ function resultOf(row: FlightRow, entry: Filed, routing: Routing, now: Date): Fl
 	if (filed?.source === row.assignedSource && filed?.id === row.assignedId) return 'amended';
 
 	// The rules may name another it fits, or no longer have this one, as when an event ends.
-	const onIt = isOnRoute(departed, tokens(row.assignedRoute), row.assignedSource);
-	return onIt ? 'amended' : 'other';
+	return isOn(row.assignedRoute, row.assignedSource) ? 'amended' : 'other';
 }
 
-/** Who covered the airport, top-down. `online` is null when vNAS couldn't say. */
-function coverageOf(airport: string, online: Staffing[] | null, { coverage }: Routing): Changes {
-	if (!online) return { coverage: 'unknown', coverageCallsign: null };
-	const covering = coveredBy(airport, online, coverage);
-	return {
-		coverage: covering?.level ?? 'none',
-		coverageCallsign: covering?.primary.callsign ?? null
+/**
+ * Who covered a flight's departure airport, top-down, by vNAS's record of the flight's own center
+ * and the controllers on there. Unknown for a flight with no center, and when vNAS can't say. Each is
+ * asked only when something departs, and then once a run.
+ */
+function coverageReader(airports: Routing['airports'], now: Date, { fetcher, feedKey }: Feeds) {
+	const orUnknown = <T>(what: string, asked: Promise<T>) =>
+		asked.catch((error) => {
+			console.error(`${what} unavailable: who covered a departure is unknown`, error);
+			return null;
+		});
+	const readOnline = () =>
+		orUnknown('vNAS controllers', readControllers(fetcher, 'live', now, feedKey));
+	const readCoverage = (center: string) =>
+		orUnknown(
+			`vNAS's record of ${center}`,
+			readCenter(fetcher, center, feedKey).then((record) => buildCoverage(record, airports))
+		);
+	let online: ReturnType<typeof readOnline> | undefined;
+	const centers = new Map<string, ReturnType<typeof readCoverage>>();
+
+	return async ({ departure, center }: FlightRow): Promise<Changes> => {
+		const unknown: Changes = { coverage: 'unknown', coverageCallsign: null };
+		if (!center) return unknown;
+		const asked = centers.get(center) ?? readCoverage(center);
+		centers.set(center, asked);
+		const [everyone, coverage] = await Promise.all([(online ??= readOnline()), asked]);
+		if (!everyone || !coverage) return unknown;
+		const covering = coveredBy(departure, controlling(everyone, center), coverage);
+		return {
+			coverage: covering?.level ?? 'none',
+			coverageCallsign: covering?.primary.callsign ?? null
+		};
 	};
-}
-
-async function readStaffing(
-	fetcher: typeof fetch,
-	now: Date,
-	feedKey?: string
-): Promise<Staffing[] | null> {
-	try {
-		return controlling(await readControllers(fetcher, 'live', now, feedKey));
-	} catch (error) {
-		console.error('vNAS controllers unavailable: who covered a departure is unknown', error);
-		return null;
-	}
 }
 
 /** The plan as the pilot wrote it. */
@@ -303,23 +320,20 @@ function planOf(plan: VatsimFlightPlan) {
 }
 
 /** What the rules said, before any controller's choice. */
-function assignmentOf({ settlement, navBasis }: RuledFlight) {
-	const reason = settlement.kind === 'issue' ? settlement.issue : settlement.reason;
+function assignmentOf({ settlement, criteria }: RuledFlight) {
 	// The route the flight's chip names, but nothing for one the plan rules out with none to give.
-	const assigned =
-		reason === 'reroute' ? settlement.route : reason === 'no-route' ? null : settlement.filed;
+	const assigned = applyingRoute(settlement);
 	return {
 		settlementKind: settlement.kind,
-		settlementReason: reason,
-		assignedRoute: assigned?.text ?? null,
+		settlementReason: settlement.kind === 'issue' ? settlement.issue : settlement.reason,
+		// One with no fix in it as DIRECT, so that it doesn't read as none (ict 0034).
+		assignedRoute: assigned ? routeWords(assigned.text) : null,
 		assignedSource: assigned?.source ?? null,
 		assignedId: assigned?.id ?? null,
 		assignedLabel: assigned?.label ?? null,
 		adrMatch:
 			assigned?.source === 'adr' ? (assigned.byLine ? ('line' as const) : ('fix' as const)) : null,
-		navDeparture: navBasis.departure,
-		navArrival: navBasis.arrival,
-		navPointToPoint: navBasis.pointToPoint
+		assignedCriteria: criteria
 	};
 }
 
@@ -328,8 +342,9 @@ const needsReroute = ({ settlement }: RuledFlight) =>
 
 /** Those of `seen` the row doesn't have already. */
 function differences(row: FlightRow, seen: Changes): Changes {
+	// As JSON, since a list read back is never the same array.
 	const changed = Object.entries(seen).filter(([name, value]) => {
-		return row[name as keyof FlightRow] !== value;
+		return JSON.stringify(row[name as keyof FlightRow]) !== JSON.stringify(value);
 	});
 	return Object.fromEntries(changed);
 }

@@ -55,14 +55,15 @@ export function isSamePath(a: string[], b: string[]): boolean {
 
 /**
  * Whether a filed route is on a given one: a CDR only as the whole path, any other when the filed
- * route follows it.
+ * route follows it. A route that names nothing is direct: only a flight that filed no fix is on it.
  */
 export function isOnRoute(
 	filed: string[],
 	route: string[],
 	source: Candidate['source'] | null
 ): boolean {
-	return source === 'cdr' ? isSamePath(filed, route) : follows(filed, route);
+	const whole = source === 'cdr' || route.length === 0;
+	return whole ? isSamePath(filed, route) : follows(filed, route);
 }
 
 /** True when the filed route runs through the route's parts in order, side by side. */
