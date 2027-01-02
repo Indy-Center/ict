@@ -23,6 +23,7 @@ function flight(callsign: string, seen: Date, changes: Partial<NewFlight> = {}):
 		callsign,
 		departure: 'KIND',
 		arrival: 'KORD',
+		center: 'ZID',
 		origin: 'feed',
 		firstRoute: 'SMPXX DCT SMPYY',
 		lastRoute: 'SMPXX DCT SMPYY',

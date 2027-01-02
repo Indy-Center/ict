@@ -47,6 +47,7 @@ describe("controllers' choices, shared", () => {
 			{
 				...FLIGHT,
 				universe: 'live',
+				center: 'ZID',
 				firstRoute: FILED,
 				assignedRoute: GIVEN,
 				neededReroute: true,

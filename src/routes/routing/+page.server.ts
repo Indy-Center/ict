@@ -176,7 +176,8 @@ async function choose(
 				};
 	const { DB } = who.env ?? {};
 	if (!DB) throw new Error('No database to keep the choice in');
-	await saveChoice(DB, watcher.universe, flight, plan, choice, who.now);
+	const center = watcher.centerOf(flight.departure);
+	await saveChoice(DB, watcher.universe, flight, plan, center, choice, who.now);
 }
 
 const OBSERVING = "You're observing this position, so you can't change its flights.";

@@ -434,6 +434,8 @@ export type Watcher = {
 	feed: FeedIndex;
 	/** The departure airports their lists are made from. */
 	watched: ReadonlySet<string>;
+	/** The center that owns an airport, null for none. */
+	centerOf: (airport: string) => string | null;
 	/** Its open rows. */
 	open: OpenFlights;
 	/** As the rules alone settle them, flights held back for a far fix included. */
@@ -529,6 +531,7 @@ export async function watchAs(
 			observer: seat.observer,
 			feed,
 			watched,
+			centerOf,
 			open,
 			ruled: () => settleDepartures(feed.values(), watched, routing, now, leftover)
 		}
