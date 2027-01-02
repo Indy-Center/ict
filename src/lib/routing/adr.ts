@@ -211,6 +211,7 @@ function toCandidate(
 		);
 	};
 	return {
+		artcc: adr.artcc,
 		id: adr.id,
 		source: 'adr',
 		// None means conventional, even when the route names a procedure (ict 0021).

@@ -404,6 +404,7 @@ describe('whether giving a route needs coordination', () => {
 			const here = settleFlight(of, held, now);
 			expect(here.adrsTried).toBe(false);
 			const asked = {
+				artcc: 'ZYY',
 				id: 'D1',
 				source: 'adr' as const,
 				needsCoordination: false,

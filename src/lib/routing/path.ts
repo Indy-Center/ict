@@ -93,6 +93,8 @@ export type RouteMapData = {
 	routes: MapRoute[];
 	lines: {
 		id: string;
+		/** The center whose ADR it is: `adr` is unique only within one. */
+		artcc: string;
 		adr: string;
 		points: { latitude: number; longitude: number }[];
 		/**

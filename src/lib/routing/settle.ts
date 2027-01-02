@@ -4,6 +4,8 @@ import { judge, type NavState } from './pbn';
 import { routeTokens } from './route-text';
 
 export type SettledRoute = {
+	/** As on the candidate; null too on a saved choice's, whose row doesn't keep the center. */
+	artcc: string | null;
 	id: string;
 	source: Candidate['source'];
 	/** As a controller types it. */
@@ -119,6 +121,7 @@ export function rule(
 ): { settlement: Settlement; among: Candidate[] } {
 	const path = routeTokens(flight.filedRoute, flight.departure, flight.arrival);
 	const toRoute = ({ candidate, assumed }: Able): SettledRoute => ({
+		artcc: candidate.artcc,
 		id: candidate.id,
 		source: candidate.source,
 		text: candidate.amendTo(path),
@@ -227,12 +230,14 @@ function arePeers(a: Candidate, b: Candidate): boolean {
  */
 export function needsCoordination(
 	settlement: Settlement,
-	chosen: Pick<Candidate, 'id' | 'source' | 'needsCoordination'> | 'filed',
+	chosen: Pick<Candidate, 'artcc' | 'id' | 'source' | 'needsCoordination'> | 'filed',
 	candidates: Candidate[]
 ): boolean {
 	if (chosen === 'filed') return settlement.kind === 'issue' && settlement.issue === 'reroute';
-	const settledFrom = ({ id, source }: Pick<Candidate, 'id' | 'source'>) =>
-		candidates.find((candidate) => candidate.id === id && candidate.source === source);
+	const settledFrom = ({ artcc, id, source }: Pick<Candidate, 'artcc' | 'id' | 'source'>) =>
+		candidates.find(
+			(candidate) => candidate.artcc === artcc && candidate.id === id && candidate.source === source
+		);
 	const best = settlement.route && settledFrom(settlement.route);
 	const same = settledFrom(chosen);
 	if (best && same && (same === best || arePeers(same, best))) return false;

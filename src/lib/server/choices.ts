@@ -46,7 +46,10 @@ export async function openFlights(db: Database, universe: Universe): Promise<Ope
 /** The route a choice names, null when it names none. */
 function chosenRoute(row: OpenFlight): SettledRoute | null {
 	const { choiceRoute: text, choiceSource: source, choiceId: id, choiceLabel: label } = row;
-	return text !== null && source !== null && id !== null ? { id, source, text, label } : null;
+	// The row doesn't keep whose record it is.
+	return text !== null && source !== null && id !== null
+		? { artcc: null, id, source, text, label }
+		: null;
 }
 
 /**

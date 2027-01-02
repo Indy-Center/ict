@@ -61,6 +61,7 @@ export function cdrCandidates(flight: Flight, cdrs: CdrsByPair): Candidate[] {
 				const text = withoutAirports(cdr);
 				const rnav = cdr.navEquipment === 2 || cdr.navEquipment === 3;
 				return {
+					artcc: null,
 					id: cdr.code,
 					source: 'cdr',
 					requirements: rnav ? CDR_RNAV : [],

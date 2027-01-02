@@ -9,6 +9,9 @@ import type { Adar, AircraftClass } from './types';
  * what the route is and what it needs; `settle` decides what happens.
  */
 export type Candidate = {
+	/** The center whose record it is; null for a CDR, which is the FAA's. */
+	artcc: string | null;
+	/** Unique only within its center and source: find a route by all three (ict 0034). */
 	id: string;
 	source: 'event' | 'adar' | 'manual' | 'rmt' | 'cdr' | 'adr';
 	/** The criteria it names, found when the candidate is built; all are needed. */
@@ -113,6 +116,7 @@ export function routeCandidates(
 			const parts = routeTokens(text);
 			const conventional = criteria.length === 0;
 			return {
+				artcc: route.artcc,
 				id: route.id,
 				source: sourceOf(route),
 				requirements: criteria,

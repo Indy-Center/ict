@@ -220,6 +220,7 @@ describe('settle', () => {
 
 	function candidate(id: string, rank: number, extra: Partial<Candidate> = {}): Candidate {
 		return {
+			artcc: 'ZYY',
 			id,
 			source: 'adar',
 			requirements: [],
@@ -236,6 +237,7 @@ describe('settle', () => {
 	const rnav = { requirements: [criterion('rnav-departure')] };
 	const cdr = { source: 'cdr', assignable: false, label: 'SMPCODE1' } as const;
 	const as = (id: string, extra = {}) => ({
+		artcc: 'ZYY',
 		id,
 		source: 'adar',
 		text: `TEXT ${id}`,

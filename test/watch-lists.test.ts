@@ -58,6 +58,7 @@ describe('watch', () => {
 				// Everything else known for the pair, the route to go back to included.
 				others: [
 					{
+						artcc: 'ZID',
 						id: 'SAMPLE-IND-ORD-1',
 						source: 'adar',
 						text: 'SMPAA SMPAB SMPAR1',
@@ -66,6 +67,7 @@ describe('watch', () => {
 						needsCoordination: false
 					},
 					{
+						artcc: 'ZID',
 						id: 'SAMPLE-IND-ORD-2',
 						source: 'adar',
 						text: 'SMPAA SMPAC SMPAD SMPAC2',
@@ -74,6 +76,7 @@ describe('watch', () => {
 						needsCoordination: true
 					},
 					{
+						artcc: null,
 						id: 'SMPINDO2',
 						source: 'cdr',
 						text: 'SMPFC SMPFD',
@@ -87,8 +90,15 @@ describe('watch', () => {
 				settlement: {
 					kind: 'valid',
 					reason: 'accepted',
-					filed: { id: 'SMPINDO1', source: 'cdr', text: 'SMPFA SMPFB', label: 'SMPINDO1' },
+					filed: {
+						artcc: null,
+						id: 'SMPINDO1',
+						source: 'cdr',
+						text: 'SMPFA SMPFB',
+						label: 'SMPINDO1'
+					},
 					route: {
+						artcc: 'ZID',
 						id: 'SAMPLE-IND-ORD-1',
 						source: 'adar',
 						text: 'SMPAA SMPAB SMPAR1',

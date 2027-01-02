@@ -82,7 +82,7 @@ const flagged = {
 		kind: 'issue',
 		issue: 'reroute',
 		filed: null,
-		route: { id: 'T', source: 'adar', text: 'SMPAA SMPAB', label: null },
+		route: { artcc: 'ZYY', id: 'T', source: 'adar', text: 'SMPAA SMPAB', label: null },
 		note: null
 	},
 	navBasis: { departure: 'unsure', arrival: 'unsure', pointToPoint: 'shown' },
@@ -851,6 +851,14 @@ describe('route page', () => {
 			expect(inRow().queryByRole('radio')).not.toBeInTheDocument();
 		});
 
+		it("offers two centers' routes that are alike in all but whose they are", () => {
+			const alternatives = ['ZXX', 'ZYY'].map((artcc) => ({ ...tied[0], artcc }));
+			show(watching(settledAs({ route: first, alternatives })));
+			const list = inRow().getByRole('list', AS_GOOD);
+			const assign = { name: 'Assign ADR SMPADR2 to TST9' };
+			expect(within(list).getAllByRole('button', assign)).toHaveLength(2);
+		});
+
 		it('gives the route a controller assigned everywhere on the row, with no undo', async () => {
 			const at = '2026-12-27T14:02:00.000Z';
 			const choice = { kind: 'assigned', position: 'IND_GND', at };
@@ -895,6 +903,7 @@ describe('route page', () => {
 			...by(kind)
 		});
 		const other = (needsCoordination: boolean) => ({
+			artcc: 'ZYY',
 			id: 'LOW',
 			source: 'adar',
 			label: null,
@@ -997,7 +1006,7 @@ describe('route page', () => {
 			expect(sent[0].fields.filedRoute).toBe('SMPXX');
 		});
 
-		const chosen = { source: 'adar', id: 'LOW', route: 'SMPLA SMPLB' };
+		const chosen = { artcc: 'ZYY', source: 'adar', id: 'LOW', route: 'SMPLA SMPLB' };
 
 		it.each([
 			['a flight that needs a reroute', { flights: [{ ...flagged, others: [other(false)] }] }],
@@ -1032,14 +1041,14 @@ describe('route page', () => {
 
 		it('assigns a filed CDR the route that applies, without a question', async () => {
 			show({ scope: all, flights: [coordinate] });
-			const { source, id, text } = coordinate.settlement.route!;
+			const { artcc, source, id, text } = coordinate.settlement.route!;
 			// Beside "Coordinated", and named as the route is.
 			const assign = within(attention()).getByRole('button', { name: /^Assign ADAR .* to TST9$/ });
 			await fireEvent.click(assign);
 			await reloaded();
 			expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
 			expect(sent).toEqual([
-				{ address: to('assign'), fields: { ...plan, source, id, route: text } }
+				{ address: to('assign'), fields: { ...plan, artcc, source, id, route: text } }
 			]);
 		});
 

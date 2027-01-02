@@ -51,6 +51,7 @@ export function otherRoutes(
 			notes.push(`Update the requested altitude: ${formatAltitude(altitudes.lower)} or above.`);
 		}
 		others.push({
+			artcc: candidate.artcc,
 			id: candidate.id,
 			source: candidate.source,
 			text,

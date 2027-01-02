@@ -63,6 +63,7 @@ describe('the other routes for a flight', () => {
 		});
 		expect(found).toEqual([
 			{
+				artcc: 'ZYY',
 				id: 'A1',
 				source: 'adar',
 				label: null,
@@ -71,6 +72,7 @@ describe('the other routes for a flight', () => {
 				needsCoordination: false
 			},
 			{
+				artcc: null,
 				id: 'SMPSMAB1',
 				source: 'cdr',
 				label: 'SMPSMAB1',
@@ -79,6 +81,7 @@ describe('the other routes for a flight', () => {
 				needsCoordination: false
 			},
 			{
+				artcc: 'ZYY',
 				id: 'ADR1',
 				source: 'adr',
 				label: 'ADR1',
@@ -130,6 +133,27 @@ describe('the other routes for a flight', () => {
 		it('is no for the route given and one tied with it, and yes for a lower one', () => {
 			const adars = [given, route('A2', '..SMPAB.'), route('A3', '..SMPAC.', { order: 2 })];
 			expect(flags({ adars })).toEqual({ A1: false, A2: false, A3: true });
+		});
+
+		it("is yes for a lower route of another center's with the id of the one given", () => {
+			const found = (known: Parameters<typeof others>[1]) =>
+				others(flight(), known).map((o) => [o.artcc, o.id, o.text, o.needsCoordination]);
+			const adars = [
+				route('A1', '..SMPAA.', { artcc: 'ZXX' }),
+				route('A1', '..SMPAB.', { artcc: 'ZYY', order: 2 })
+			];
+			expect(found({ adars })).toEqual([
+				['ZXX', 'A1', 'SMPAA', false],
+				['ZYY', 'A1', 'SMPAB', true]
+			]);
+			const departures = [
+				adr('ADR1', { artcc: 'ZXX', order: 1 }),
+				adr('ADR1', { artcc: 'ZYY', order: 2, routeString: '.SMPD2.SMPYY..' })
+			];
+			expect(found({ adrs: departures })).toEqual([
+				['ZXX', 'ADR1', 'SMPD1 SMPYY', false],
+				['ZYY', 'ADR1', 'SMPD2 SMPYY', true]
+			]);
 		});
 
 		it('is yes for the conventional route when the RNAV one is given', () => {
