@@ -57,11 +57,11 @@
 			{#each flights as flight (flight.callsign)}
 				{@const { reason, filed } = flight.settlement}
 				<!--
-					A silent ADR, which ERAM applies for its own track, leaves the controller nothing to
-					do, so the row says nothing of it (the user, 2026-12-27): no chip, as a flight nothing
-					applies to has none.
+					A silent ADAR or ADR with no clearance text, which ERAM applies for its own track, leaves
+					the controller nothing to do, so the row says nothing of it (ict 0034): no chip, as a
+					flight nothing applies to has none. Only it and a CDR are ever accepted.
 				-->
-				{@const silent = reason === 'accepted' && filed?.source === 'adr'}
+				{@const silent = reason === 'accepted' && filed?.source !== 'cdr'}
 				<FlightRow
 					{flight}
 					named={silent ? null : filed}

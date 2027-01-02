@@ -5,7 +5,7 @@
 	import { invalidate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { shownRoute } from '$lib/routing/route-text';
-	import { OBSERVING } from '$lib/routing/wording';
+	import { OBSERVING, routeWords } from '$lib/routing/wording';
 	import type { SettledRoute } from '$lib/routing/settle';
 	import type { WatchedFlight } from '$lib/routing/listed';
 
@@ -43,7 +43,7 @@
 			return { title: 'Keep the filed route?', what: `${callsign} stays on ${filed}.` };
 		}
 		if (!route?.needsCoordination) return null;
-		return { title: `Assign ${route.name}?`, what: `${callsign} gets ${route.text}.` };
+		return { title: `Assign ${route.name}?`, what: `${callsign} gets ${routeWords(route.text)}.` };
 	}
 
 	function saved() {

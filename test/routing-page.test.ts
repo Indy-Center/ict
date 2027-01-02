@@ -281,6 +281,32 @@ describe('route page', () => {
 		expect(copied).toHaveBeenLastCalledWith('SMPFC SMPFD');
 	});
 
+	describe('a route to give with no fix in it', () => {
+		const direct = { artcc: 'ZYY', id: 'D', source: 'adar', text: '', label: null };
+		const sky = 'https://skyvector.com/?fpl=KIND%20KORD';
+
+		it('reads DIRECT, closed and open, with only the remark to copy', async () => {
+			show({ scope: { kind: 'all', staffed: [] }, flights: [settledAs({ route: direct })] });
+			const row = screen.getByText('TST9').closest('details')!;
+			const line = within(row.querySelector('summary')!).getByText('DIRECT').closest('.w-full')!;
+			expect(line).toHaveTextContent(/^DIRECT · FRC$/);
+			expect(names(besideRow('TST9'))).toEqual([]);
+			const reroute = within(row).getByText('Reroute', { selector: 'dt' }).parentElement!;
+			expect(reroute.querySelector('dd')).toHaveTextContent(/^DIRECT$/);
+			expect(within(reroute).getByRole('link')).toHaveAttribute('href', sky);
+			const copies = within(row).getAllByRole('button', { name: /^Copy/ });
+			expect(names(copies)).toEqual(["Copy TST9's remarks"]);
+		});
+
+		it('reads DIRECT among the other routes, to assign and not to copy', () => {
+			const others = [{ ...direct, notes: [], needsCoordination: false }];
+			show({ scope: { kind: 'all', staffed: [] }, flights: [{ ...flagged, others }] });
+			const more = screen.getByText('More routes (1)').closest('details')!;
+			expect(within(more).getByText('DIRECT')).toBeInTheDocument();
+			expect(names(within(more).getAllByRole('button'))).toEqual(['Assign ADAR D to TST9']);
+		});
+	});
+
 	it('has no More routes when there are none', () => {
 		show({ scope: { kind: 'all', staffed: [] }, flights: [flagged] });
 		expect(screen.queryByText(/More routes/)).not.toBeInTheDocument();
@@ -716,6 +742,13 @@ describe('route page', () => {
 				expect(within(line).queryByRole('button', { name: /Copy/ })).toBeNull();
 			});
 
+			it('says nothing of a silent ADAR either', () => {
+				const on = { id: 'SMPR9', source: 'adar', text: 'SMPKA SMPKB', label: null };
+				show({ scope: all, flights: [], valid: [fine('TST5', 'accepted', on)] });
+				expect(within(row('TST5')).queryByText(/SMPR9/)).not.toBeInTheDocument();
+				expect(within(row('TST5')).queryByText('SMPKA SMPKB')).not.toBeInTheDocument();
+			});
+
 			it("has no silent ADR's words on a CDR row", () => {
 				show({ scope: all, flights: [], valid: [onCdr] });
 				expect(within(row('TST2')).queryByText(/ERAM applies/)).not.toBeInTheDocument();
@@ -1037,6 +1070,16 @@ describe('route page', () => {
 			expect(sent).toEqual([
 				{ address: to('assign'), fields: { ...plan, ...chosen, confirmed: 'true' } }
 			]);
+		});
+
+		it('asks about a route with no fix in it as DIRECT, and sends it empty', async () => {
+			show({ scope: all, flights: [{ ...flagged, others: [{ ...other(true), text: '' }] }] });
+			await fireEvent.click(button('Assign ADAR LOW to TST9')!);
+			const asked = await question();
+			expect(asked).toHaveTextContent('TST9 gets DIRECT.');
+			await fireEvent.click(within(asked).getByRole('button', { name: 'Coordinated' }));
+			await reloaded();
+			expect(sent[0].fields).toEqual({ ...plan, ...chosen, route: '', confirmed: 'true' });
 		});
 
 		it('assigns a filed CDR the route that applies, without a question', async () => {
