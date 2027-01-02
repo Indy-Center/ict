@@ -189,7 +189,12 @@ const STATES: ((seen: Date) => Partial<NewFlight>)[] = [
 		navDeparture: null,
 		navArrival: null,
 		navPointToPoint: null
-	})
+	}),
+	// SEED15 and 16: from an airport of ZYY, an invented center; unstaffed, and amended.
+	() => ({ ...REROUTE, center: 'ZYY', departure: 'KYYA' }),
+	() => ({ ...AMENDED, ...covered('tracon', 'YYA_APP'), center: 'ZYY', departure: 'KYYA' }),
+	// SEED17: no center, so only under "All centers", and who covered it can't be known.
+	() => ({ center: null, coverage: 'unknown' })
 ];
 
 const rows = STATES.map((state, i) => {
