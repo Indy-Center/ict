@@ -23,7 +23,8 @@ export const GET: RequestHandler = async ({ url, fetch, platform, locals }) => {
 	// The dev demo page draws its invented flights against the sample data, as its list does.
 	const demo = dev && url.searchParams.has('demo');
 	const env = demo ? undefined : platform?.env;
-	const [index, data] = await Promise.all([mapNavigation(fetch, env), routeData(fetch, env)]);
+	const reading = routeData(fetch, env);
+	const [index, data] = await Promise.all([mapNavigation(fetch, env, () => reading), reading]);
 	const routes = texts.map((text) => routeTokens(text, from, to));
 	const names = routes.flatMap((tokens) => namesToLookUp(tokens, index));
 	await lookUpFixes(fetch, env, index, names);

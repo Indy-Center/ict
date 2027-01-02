@@ -126,7 +126,7 @@ export function fixRef(fix: string, region = 'X1'): Pick<Fix, 'fix' | 'region'> 
 	return { fix, region };
 }
 
-/** A waypoint near ZID at a position, for navigation data. */
+/** A waypoint at a position, for navigation data. */
 export function fixAt(fix: string, latitude: number, longitude: number, region = 'X1'): Fix {
-	return { ...fixRef(fix, region), kind: 'WAYPOINT', latitude, longitude, inArea: true };
+	return { ...fixRef(fix, region), kind: 'WAYPOINT', latitude, longitude };
 }

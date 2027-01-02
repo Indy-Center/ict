@@ -256,7 +256,8 @@ describe('reading the CMS', () => {
 		expect(asked.sort(byUrl)).toEqual(
 			[
 				{ url: 'https://cms.flyindycenter.com/api/public/v1/positions', authorization: null },
-				...Object.keys(bodies).map((name) => ({
+				// The fix the one route names is asked for as the navigation data is read.
+				...[...Object.keys(bodies), 'fixes?ids=SMPCA'].map((name) => ({
 					url: ROUTING + name,
 					authorization: `Bearer ${TOKEN}`
 				}))
@@ -296,24 +297,124 @@ describe('reading the CMS', () => {
 		expect(log()).not.toContain(TOKEN);
 	});
 
+	const LOOKUP = `${ROUTING}fixes?ids=`;
+	/** The names each lookup sent asked for, in order of name. */
+	const lookups = (asked: { url: string }[]) =>
+		asked
+			.filter(({ url }) => url.startsWith(LOOKUP))
+			.map(({ url }) => decodeURIComponent(url.slice(LOOKUP.length)).split(',').sort());
+	/** An invented ADAR, ADR with a crossing line, and CDR, with an airway and a procedure. */
+	const ref = (fix: string) => ({ fix, region: 'X1' });
+	const named: Record<string, unknown> = {
+		adars: { adars: [{ routeString: '..SMPRA..SMPRB.SMPV7.SMPRE..' }] },
+		adrs: {
+			adrs: [
+				{
+					lowerAltitude: 0,
+					upperAltitude: 99900,
+					routeString: '.SMPDP7.SMPRA..SMPRG..',
+					silentRouteString: null,
+					transitionFixes: [{ fix: 'SMPRH' }],
+					crossingLines: [
+						{
+							transitionFix: 'SMPRI',
+							routeList: { kind: 'required', routes: [{ type: 'DP', id: 'SMPDP5' }] }
+						}
+					]
+				}
+			]
+		},
+		cdrs: { file: { uploadedAt: null }, cdrs: [{ routeString: 'KIND SMPRZ KORD' }] },
+		airways: { airways: [{ id: 'SMPV7', fixes: ['SMPRB', 'SMPRC', 'SMPRE'].map(ref) }] },
+		'departure-procedures': {
+			procedures: [{ id: 'SMPDP5', commonRoute: [ref('SMPRJ')], transitions: [] }]
+		}
+	};
+	const naming = (name: string) => (name in named ? Response.json(named[name]) : served(name));
+
+	it('asks for the fixes the routes name, once an hour, and reads no fix list', async () => {
+		vi.spyOn(console, 'log').mockImplementation(() => {});
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(now);
+		const { asked, fetcher } = cms(naming);
+		const { navigation } = await fresh();
+		await navigation(fetcher, env);
+		await navigation(fetcher, env);
+
+		const wanted = [
+			// Filed as a procedure's name, which nothing holds, and the fix it is named for.
+			['SMPDP', 'SMPDP7'],
+			// The ADAR's, with the fix its airway passes.
+			['SMPRA', 'SMPRB', 'SMPRC', 'SMPRE'],
+			// The ADR's own, its transition fix, and its line's fix.
+			['SMPRG', 'SMPRH', 'SMPRI'],
+			// The procedure its line's route list names: its fix, and the one it is named for.
+			['SMPRJ']
+		];
+		// `SMPDP` is also what `SMPDP5` is named for. The CDR's `SMPRZ` is not asked for.
+		expect(lookups(asked)).toEqual([wanted.flat().sort()]);
+		expect(asked.filter(({ url }) => url.includes('inArea'))).toEqual([]);
+
+		vi.setSystemTime(now.getTime() + 61 * 60 * 1000);
+		await navigation(fetcher, env);
+		expect(lookups(asked)).toHaveLength(2);
+	});
+
+	it('leaves the names of a failed first lookup to be asked again', async () => {
+		logged();
+		vi.spyOn(console, 'log').mockImplementation(() => {});
+		let down = true;
+		const { asked, fetcher } = cms((name) =>
+			down && name.startsWith('fixes?') ? new Response('', { status: 500 }) : naming(name)
+		);
+		const { navigation } = await fresh();
+		const { lookUpFixes } = await import('../src/lib/server/routes-api');
+		const index = await navigation(fetcher, env);
+		down = false;
+		await lookUpFixes(fetcher, env, index, ['SMPRA']);
+
+		expect(lookups(asked).at(-1)).toEqual(['SMPRA']);
+	});
+
+	it('reads the rest of the navigation data when the routes cannot be read', async () => {
+		const log = logged();
+		vi.spyOn(console, 'log').mockImplementation(() => {});
+		const { asked, fetcher } = cms((name) =>
+			name === 'adars' ? new Response('', { status: 500 }) : served(name)
+		);
+		const { navigation } = await fresh();
+		const index = await navigation(fetcher, env);
+
+		expect(index.airports.get('KSMC')).toEqual(airport);
+		expect(lookups(asked)).toEqual([]);
+		expect(log()).toContain('Routes unavailable');
+	});
+
+	it('reads the routes once when the watch list reads them beside it', async () => {
+		vi.spyOn(console, 'log').mockImplementation(() => {});
+		const { asked, fetcher } = cms(served);
+		const { watch } = await fresh();
+		// The ADARs come last, after the navigation data's own reads are in.
+		const slow = (async (url: string, init?: RequestInit) => {
+			if (url.endsWith('/adars')) await new Promise((resolve) => setTimeout(resolve));
+			return fetcher(url, init);
+		}) as typeof fetch;
+		await watch(slow, env, session, now, 'once');
+
+		expect(asked.filter(({ url }) => url === `${ROUTING}adars`)).toHaveLength(1);
+	});
+
 	it('draws without airports when only that read fails', async () => {
 		const log = logged();
-		const fix = {
-			fix: 'SMPAA',
-			region: 'X1',
-			kind: 'WAYPOINT',
-			latitude: 38,
-			longitude: -86,
-			inArea: true
-		};
+		const fix = { fix: 'SMPCA', region: 'X1', kind: 'WAYPOINT', latitude: 38, longitude: -86 };
 		const { fetcher } = cms((name) => {
 			if (name === 'airports') return new Response('', { status: 500 });
-			return name === 'fixes?inArea=true' ? Response.json({ fixes: [fix] }) : served(name);
+			return name === 'fixes?ids=SMPCA' ? Response.json({ fixes: [fix] }) : served(name);
 		});
 		const { navigation } = await fresh();
 		const index = await navigation(fetcher, env);
 
-		expect(index.named.get('SMPAA')).toEqual([fix]);
+		expect(index.named.get('SMPCA')).toEqual([fix]);
 		expect(index.airports.size).toBe(0);
 		expect(log()).toContain('Airports unavailable');
 	});

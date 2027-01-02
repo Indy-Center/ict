@@ -1,6 +1,7 @@
 import type { Facility } from '$lib/routing/coverage';
 import {
 	addFixes,
+	namesToLookUp,
 	navIndex,
 	type ArrivalProcedure,
 	type NavData,
@@ -9,6 +10,7 @@ import {
 import { isParked } from '$lib/routing/adr';
 import { cdrsByPair, type CdrsByPair } from '$lib/routing/cdr';
 import { DEFAULT_NAV_CRITERIA, type NavCriteria } from '$lib/routing/pbn';
+import { routeTokens } from '$lib/routing/route-text';
 import type { Adar, Adr, AircraftClass, Cdr } from '$lib/routing/types';
 import { cached } from './cache';
 import {
@@ -237,20 +239,44 @@ export const isUnread = (index: NavIndex) => index === NO_INDEX;
 const askedFor = new WeakMap<NavIndex, Set<string>>();
 
 /**
- * The fixes, airports, airways, departure procedures and arrivals the route map draws from,
- * indexed. They change with the NASR cycle, so they're kept an hour. The fixes are those in Indy
- * Center's area: `lookUpFixes` adds others (ict 0027). Sample data unless `ROUTES_SOURCE=cms`;
- * empty when the CMS can't be read, or has none yet. Airports or arrivals alone failing leaves
- * only them out, until the hour is up.
+ * The fix names the ADARs and ADRs name, and those their airways and procedures pass. CDRs are
+ * left out: their fixes are asked for when a flight or a map needs them.
  */
-export function navigation(fetcher: typeof fetch, env: CmsEnv | undefined): Promise<NavIndex> {
+function routeFixNames({ adars, adrs }: RouteData, index: NavIndex): string[] {
+	const texts = [
+		...adars.map((adar) => adar.routeString),
+		...adrs.flatMap((adr) => [
+			adr.routeString ?? '',
+			...adr.transitionFixes.map(({ fix }) => fix),
+			// A line's points are positions with no names: its fix and its listed routes are named.
+			...adr.crossingLines.flatMap(({ transitionFix, routeList }) => [
+				transitionFix,
+				...(routeList?.routes.map(({ id }) => id) ?? [])
+			])
+		])
+	];
+	return texts.flatMap((text) => namesToLookUp(routeTokens(text), index));
+}
+
+/**
+ * The fixes, airports, airways, departure procedures and arrivals the route map draws from,
+ * indexed. They change with the NASR cycle, so they're kept an hour. No list of fixes is read:
+ * those the routes name are asked for as the rest is read, and `lookUpFixes` adds others (ict
+ * 0027). `routes` gives those routes; a caller that reads them anyway passes its own read. Sample
+ * data unless `ROUTES_SOURCE=cms`; empty when the CMS can't be read, or has none yet. Airports or
+ * arrivals alone failing leaves only them out, until the hour is up.
+ */
+export function navigation(
+	fetcher: typeof fetch,
+	env: CmsEnv | undefined,
+	routes: () => Promise<RouteData> = () => routeData(fetcher, env)
+): Promise<NavIndex> {
 	if (!fromCms(env)) return Promise.resolve(navIndex(SAMPLE_NAV));
 	return optional('Navigation data', NO_INDEX, () =>
 		navCache('all', async () => {
 			const started = Date.now();
 			const read = routingReader(fetcher, env);
-			const [fixes, airports, airways, procedures, arrivals] = await Promise.all([
-				read<{ fixes: NavData['fixes'] }>('fixes?inArea=true'),
+			const [airports, airways, procedures, arrivals] = await Promise.all([
 				// The map draws without airports, so their failure doesn't empty the rest.
 				optional<{ airports: NavData['airports'] }>('Airports', { airports: [] }, async () => {
 					const body = await read<{ airports: NavData['airports'] }>('airports');
@@ -267,7 +293,7 @@ export function navigation(fetcher: typeof fetch, env: CmsEnv | undefined): Prom
 				})
 			]);
 			const nav: NavData = {
-				fixes: fixes.fixes,
+				fixes: [],
 				airports: airports.airports,
 				airways: airways.airways,
 				procedures: procedures.procedures,
@@ -278,8 +304,11 @@ export function navigation(fetcher: typeof fetch, env: CmsEnv | undefined): Prom
 			}
 			const index = navIndex(nav);
 			askedFor.set(index, new Set());
+			// Without the routes, each fix is asked for when a flight or a map needs it.
+			const data = await optional<RouteData | null>('Routes', null, routes);
+			if (data) await lookUpFixes(fetcher, env, index, routeFixNames(data, index));
 			console.log(
-				`Navigation data read: ${nav.fixes.length} fixes, ${nav.airways.length} airways, ` +
+				`Navigation data read: ${index.exact.size} fixes, ${nav.airways.length} airways, ` +
 					`${nav.procedures.length} procedures, ${nav.airports.length} airports, ` +
 					`${Date.now() - started} ms`
 			);
@@ -297,9 +326,10 @@ const mapCopies = new WeakMap<NavIndex, NavIndex>();
  */
 export async function mapNavigation(
 	fetcher: typeof fetch,
-	env: CmsEnv | undefined
+	env: CmsEnv | undefined,
+	routes?: () => Promise<RouteData>
 ): Promise<NavIndex> {
-	const index = await navigation(fetcher, env);
+	const index = await navigation(fetcher, env, routes);
 	const asked = askedFor.get(index);
 	if (!asked) return index;
 	let copy = mapCopies.get(index);
@@ -318,7 +348,7 @@ const LOOKUP_LIMIT = 5 * 1000;
 
 /**
  * Asks the CMS for the fixes of these names and adds them to `index`, from `navigation()` or
- * `mapNavigation()`, so a route can be drawn and matched past Indy Center's area (ict 0027). Each
+ * `mapNavigation()`, so a route can be drawn and matched (ict 0027). Each
  * name is asked once for an index, whether or not a fix has it. A lookup that fails, or takes over
  * five seconds, is logged and leaves the index as it was, its names to be asked again: they are
  * what this returns. Nothing is asked for the sample data, or for the empty index that stands in

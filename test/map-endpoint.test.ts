@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RouteMapData } from '../src/lib/routing/path';
 import { ROUTING, airport, cms, fresh, logged, refused, served, session } from './fixtures/cms';
-import { CMS_ENV, controller } from './fixtures/feed';
-import { adrCms, now } from './fixtures/watch';
+import { CMS_ENV } from './fixtures/feed';
+import { now } from './fixtures/watch';
 
 describe('reading the CMS', () => {
 	const env = CMS_ENV;
@@ -14,20 +14,22 @@ describe('reading the CMS', () => {
 
 	describe('fixes', () => {
 		// Invented positions on one parallel, east of the airport.
-		const at = (fix: string, longitude: number, inArea: boolean, region = 'X1') => ({
+		const at = (fix: string, longitude: number, region = 'X1') => ({
 			fix,
 			region,
 			kind: 'WAYPOINT',
 			latitude: 37,
-			longitude,
-			inArea
+			longitude
 		});
-		const near = [at('SMPAA', -86, true), at('SMPAB', -85, true)];
-		const far = [at('SMPFA', -62, false), at('SMPAB', -61, false, 'X2')];
+		const near = [at('SMPAA', -86), at('SMPAB', -85)];
+		const far = [at('SMPFA', -62), at('SMPAB', -61, 'X2')];
 		const LOOKUP = 'fixes?ids=';
 		const namesIn = (name: string) =>
 			decodeURIComponent(name.slice(LOOKUP.length)).split(',').sort();
-		/** The reads served as `bodies` has them, but for the fixes, and those by name by `byName`. */
+		/**
+		 * The reads served as `bodies` has them, but for the fixes, by name by `byName`, and the
+		 * routes, of which there are none: only what a map draws is asked for.
+		 */
 		const answering =
 			(
 				byName: (names: string[]) => Response,
@@ -35,7 +37,7 @@ describe('reading the CMS', () => {
 			): ((name: string) => Response) =>
 			(name) => {
 				if (name.startsWith(LOOKUP)) return byName(namesIn(name));
-				if (name === 'fixes?inArea=true') return Response.json({ fixes: near });
+				if (name === 'adars') return Response.json({ adars: [] });
 				return name in more ? Response.json(more[name]) : served(name);
 			};
 		const holding = (names: string[]) =>
@@ -68,7 +70,7 @@ describe('reading the CMS', () => {
 			return () => log.mock.calls.map((parts) => parts.join(' '));
 		}
 
-		it('reads those in the area, never all of them, and logs each fresh read', async () => {
+		it('logs each fresh read', async () => {
 			const log = lines();
 			vi.useFakeTimers({ toFake: ['Date'] });
 			vi.setSystemTime(now);
@@ -77,15 +79,15 @@ describe('reading the CMS', () => {
 			await navigation(fetcher, env);
 			await navigation(fetcher, env);
 
-			const fixReads = () => asked.map(({ url }) => url).filter((url) => url.includes('/fixes'));
-			expect(fixReads()).toEqual([`${ROUTING}fixes?inArea=true`]);
+			const reads = () => asked.filter(({ url }) => url.endsWith('/airways'));
+			expect(reads()).toHaveLength(1);
 			expect(log()).toEqual([
-				'Navigation data read: 2 fixes, 0 airways, 0 procedures, 1 airports, 0 ms'
+				'Navigation data read: 0 fixes, 0 airways, 0 procedures, 1 airports, 0 ms'
 			]);
 
 			vi.setSystemTime(now.getTime() + 61 * 60 * 1000);
 			await navigation(fetcher, env);
-			expect(fixReads()).toHaveLength(2);
+			expect(reads()).toHaveLength(2);
 			expect(log()).toHaveLength(2);
 			for (const line of log()) expect(line).not.toMatch(new RegExp(`${TOKEN}|http`));
 		});
@@ -139,8 +141,8 @@ describe('reading the CMS', () => {
 
 		it("asks for an airway's and a procedure's fixes it doesn't hold, not those it does", async () => {
 			const ref = ({ fix, region }: { fix: string; region: string }) => ({ fix, region });
-			const inside = [at('SMPFB', -70, false), at('SMPFC', -75, false)];
-			const airway = [near[0], near[1], inside[0], far[0], at('SMPFD', -50, false)];
+			const inside = [at('SMPFB', -70), at('SMPFC', -75)];
+			const airway = [near[0], near[1], inside[0], far[0], at('SMPFD', -50)];
 			const more = {
 				airways: { airways: [{ id: 'SMPV1', fixes: airway.map(ref) }] },
 				'departure-procedures': {
@@ -163,12 +165,16 @@ describe('reading the CMS', () => {
 				)
 			);
 			const map = await mapper(fetcher);
+			await map('SMPAA SMPAB');
 
 			expect(names(await map('SMPDP1 SMPAA SMPV1 SMPFA'))).toEqual([
 				['KSMC', 'SMPFC', 'SMPAB', 'SMPAA', 'SMPAB', 'SMPFB', 'SMPFA']
 			]);
 			// Neither the airway nor the procedure by its own name, nor the airway past its exit.
-			expect(lookups(asked)).toEqual([['SMPAA', 'SMPFA', 'SMPFB', 'SMPFC']]);
+			expect(lookups(asked)).toEqual([
+				['SMPAA', 'SMPAB'],
+				['SMPFA', 'SMPFB', 'SMPFC']
+			]);
 		});
 
 		it('sends 150 names in two lookups of up to 100', async () => {
@@ -199,8 +205,8 @@ describe('reading the CMS', () => {
 			const map = await mapper(fetcher);
 
 			const { routes } = await map('SMPAA SMPFA');
-			expect(routes[0].points.map(({ name }) => name)).toEqual(['KSMC', 'SMPAA']);
-			expect(routes[0].missed).toEqual(['SMPFA']);
+			expect(routes[0].points.map(({ name }) => name)).toEqual(['KSMC']);
+			expect(routes[0].missed).toEqual(['SMPAA', 'SMPFA']);
 			expect(log()).toContain('Fixes by name unavailable');
 			expect(log()).not.toMatch(new RegExp(`${TOKEN}|https:`));
 
@@ -231,8 +237,9 @@ describe('reading the CMS', () => {
 			const index = await navigation(fetcher, env);
 			await lookUpFixes(fetcher, env, index, ['SMPFA', 'SMPNO']);
 			await lookUpFixes(fetcher, env, index, ['SMPFA', 'SMPNO']);
+			await lookUpFixes(fetcher, env, index, ['SMPQQ']);
 
-			expect(lookups(asked)).toEqual([['SMPFA', 'SMPNO']]);
+			expect(lookups(asked)).toEqual([['SMPFA', 'SMPNO'], ['SMPQQ']]);
 			// Those held already aren't added twice.
 			expect(index.named.get('SMPAA')).toEqual([near[0]]);
 			expect(index.named.get('SMPAB')).toEqual([near[1], far[1]]);
@@ -257,11 +264,11 @@ describe('reading the CMS', () => {
 		describe('arrivals on the map', () => {
 			const ref = (fix: string) => ({ fix, region: 'X1' });
 			const inside = [
-				at('SMPGA', -70, false),
-				at('SMPGB', -69, false),
-				at('SMPGC', -68, false),
-				at('SMPXX', -67, false),
-				at('SMPVB', -66, false)
+				at('SMPGA', -70),
+				at('SMPGB', -69),
+				at('SMPGC', -68),
+				at('SMPXX', -67),
+				at('SMPVB', -66)
 			];
 			const more = {
 				'arrival-procedures': {
@@ -326,9 +333,9 @@ describe('reading the CMS', () => {
 				const { asked, fetcher } = cms(answering(all, more));
 				const map = await mapper(fetcher);
 				await map('SMPAA SMPAR1', 'SMPFA SMPXX1', 'SMPVB2');
-				// Neither the other transition's fixes, nor those held.
+				// Not the other transition's fixes. With none of SMPAR1's held yet, its stand-in too.
 				expect(lookups(asked)).toEqual([
-					['SMPAA', 'SMPFA', 'SMPGA', 'SMPGB', 'SMPVB', 'SMPXX', 'SMPXX1']
+					['SMPAA', 'SMPAB', 'SMPAR', 'SMPFA', 'SMPGA', 'SMPGB', 'SMPVB', 'SMPXX', 'SMPXX1']
 				]);
 			});
 
@@ -375,15 +382,17 @@ describe('reading the CMS', () => {
 			it('asks for no transition from before the last point that is held', async () => {
 				const { asked, fetcher } = cms(answering(all, more));
 				const map = await mapper(fetcher);
+				await map('SMPAB');
 				await map('SMPAA SMPAB SMPAR1');
-				expect(lookups(asked)).toEqual([['SMPAA', 'SMPAB', 'SMPGB']]);
+				expect(lookups(asked)).toEqual([['SMPAB'], ['SMPAA', 'SMPGB']]);
 			});
 
 			it("asks for no stand-in when a fix of the procedure's name is held", async () => {
 				const { asked, fetcher } = cms(answering(all, more));
 				const map = await mapper(fetcher);
+				await map('SMPAB');
 				await map('SMPAB4');
-				expect(lookups(asked)).toEqual([['SMPAB4']]);
+				expect(lookups(asked)).toEqual([['SMPAB'], ['SMPAB4']]);
 			});
 
 			it.each([
@@ -411,7 +420,7 @@ describe('reading the CMS', () => {
 				);
 				const { navigation } = await fresh();
 				const index = await navigation(fetcher, env);
-				expect([...index.named.keys()]).toEqual(['SMPAA', 'SMPAB']);
+				expect([...index.named.keys()]).toEqual([]);
 				expect([...index.airports.keys()]).toEqual(['KSMC', 'KSMD']);
 				expect([...index.airways.keys()]).toEqual(['SMPV3']);
 				expect([...index.procedures.keys()]).toEqual(['SMPDP3']);
@@ -470,79 +479,5 @@ describe('reading the CMS', () => {
 			const response = await ask('from=KSMC&to=KSMD&route=SMPAA', cms(served).fetcher);
 			expect(await response.json()).toMatchObject({ available: false });
 		});
-	});
-});
-
-describe('which points of a mapped route are in view', () => {
-	// Invented positions on one parallel, where a degree of longitude is about 48 nmi.
-	const at = (fix: string, longitude: number, inArea: boolean) => ({
-		fix,
-		region: 'X1',
-		kind: 'WAYPOINT',
-		latitude: 37,
-		longitude,
-		inArea
-	});
-	const airport = (code: string, latitude: number, longitude: number) => ({
-		code,
-		name: null,
-		latitude,
-		longitude
-	});
-	const nav = {
-		fixes: {
-			fixes: [
-				at('SMPHX', -86, true),
-				// Not on either route: it only puts KSDF near the area.
-				at('SMPHZ', -82, true),
-				at('SMPOA', -84.6, false),
-				at('SMPOB', -83, false)
-			]
-		},
-		airports: {
-			airports: [
-				// About 48 nmi from the nearest fix in the area: in view as the departure only.
-				airport('KIND', 37, -87),
-				// About 12 nmi from SMPHZ.
-				airport('KSDF', 37.2, -82),
-				airport('KMEM', 37, -70)
-			]
-		},
-		airways: { airways: [] },
-		'departure-procedures': { procedures: [] }
-	};
-
-	async function inView(to: string) {
-		const fetch = adrCms([], [], [], nav);
-		vi.resetModules();
-		const { GET } = await import('../src/routes/routing/map/+server');
-		const url = new URL(`https://tools.flyindycenter.com/routing/map?from=KIND&to=${to}`);
-		url.searchParams.append('route', 'SMPHX SMPOA SMPOB');
-		const locals = { session: { roles: [], activeSession: controller('1', 'IND_TMU') } };
-		const response = await GET({ url, fetch, locals, platform: { env: CMS_ENV } } as never);
-		const { routes } = (await response.json()) as RouteMapData;
-		return routes[0].points.map((point) => [point.name, point.inView]);
-	}
-
-	it('has the departure, the fixes in the area and one point within 100 nmi past', async () => {
-		expect(await inView('KMEM')).toEqual([
-			['KIND', true],
-			['SMPHX', true],
-			// A far fix, about 67 nmi past the last point in view.
-			['SMPOA', true],
-			// Within 100 nmi of SMPOA, but only one point past counts.
-			['SMPOB', false],
-			['KMEM', false]
-		]);
-	});
-
-	it('has an arrival airport near the area, and none past it', async () => {
-		expect(await inView('KSDF')).toEqual([
-			['KIND', true],
-			['SMPHX', true],
-			['SMPOA', false],
-			['SMPOB', false],
-			['KSDF', true]
-		]);
 	});
 });

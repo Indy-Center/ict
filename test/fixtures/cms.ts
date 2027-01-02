@@ -40,7 +40,6 @@ export const bodies: Record<string, unknown> = {
 	'nav-criteria': { release: {}, criteria: [] },
 	adrs: { release: {}, adrs: [] },
 	cdrs: { file: { uploadedAt: null }, cdrs: [] },
-	'fixes?inArea=true': { fixes: [] },
 	airways: { airways: [] },
 	'departure-procedures': { procedures: [] },
 	'arrival-procedures': { procedures: [] },
@@ -65,8 +64,9 @@ export function cms(routing: (name: string) => Response) {
 	}) as typeof fetch;
 	return { asked, fetcher };
 }
-/** Every read answered as `bodies` has it. */
-export const served = (name: string) => Response.json(bodies[name]);
+/** Every read answered as `bodies` has it, and fixes asked for by name with none. */
+export const served = (name: string) =>
+	Response.json(name.startsWith('fixes?ids=') ? { fixes: [] } : bodies[name]);
 /** Every read refused, as with a token the CMS doesn't know. */
 export const refused = () => new Response('', { status: 401 });
 
