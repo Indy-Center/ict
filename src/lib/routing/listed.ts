@@ -102,10 +102,10 @@ export type Seat = { universe: Universe; instructor: boolean; observer: boolean 
 
 export type Watch = {
 	/**
-	 * Whose airports. `session`: a cab's or TRACON's own. `all`: a center's, all of Indy Center.
+	 * Whose airports. `session`: a cab's or TRACON's own. `all`: a center's, all of that center.
 	 * `pick`: a position that's no cab, TRACON or center (traffic management), so the page lets
 	 * them choose. `offline`: the member isn't on a position, so there's nothing to show.
-	 * `unused`: a ramp, or a position outside Indy Center, which has no use for the tool.
+	 * `unused`: a ramp, which has no use for the tool.
 	 *
 	 * `staffed` are the airports among them staffed at a level below. Both lists have their flights
 	 * too: the page leaves them out unless the member asks to see them, or is an instructor.
@@ -120,7 +120,7 @@ export type Watch = {
 		  })
 		| (Seat & { kind: 'all'; staffed: string[] })
 		| (Seat & { kind: 'pick'; airports: string[] })
-		| { kind: 'unused'; reason: 'ramp' | 'outside'; callsign: string }
+		| { kind: 'unused'; callsign: string }
 		| { kind: 'offline' };
 	/** Both lists have the controllers' choices made already, the same for everyone (ict 0015). */
 	flights: WatchedFlight[];

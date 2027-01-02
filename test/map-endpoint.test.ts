@@ -79,9 +79,7 @@ describe('reading the CMS', () => {
 
 			const fixReads = () => asked.map(({ url }) => url).filter((url) => url.includes('/fixes'));
 			expect(fixReads()).toEqual([`${ROUTING}fixes?inArea=true`]);
-			expect(log()).toEqual([
-				'Navigation data read: 2 fixes, 0 airways, 0 procedures, 1 airports, 0 ms'
-			]);
+			expect(log()).toEqual(['Navigation data read: 2 fixes, 0 airways, 0 procedures, 0 ms']);
 
 			vi.setSystemTime(now.getTime() + 61 * 60 * 1000);
 			await navigation(fetcher, env);

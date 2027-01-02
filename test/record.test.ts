@@ -9,7 +9,7 @@ import { SAMPLE_ADARS, SAMPLE_ADRS } from '$lib/server/sample-routes';
 import { runScheduled } from '$lib/server/scheduled';
 import { readRouting } from '$lib/server/watch';
 import demoWorker from '../src/demo-worker';
-import { controller, facilities, fakeFetch, pilot, plan, prefile } from './fixtures/feed';
+import { controller, fakeFetch, pilot, plan, prefile, servedAirport } from './fixtures/feed';
 import { flight, localD1 } from './local-d1';
 
 // Invented flights, routes and controllers; real airport codes only. Routes are the sample ones:
@@ -25,8 +25,6 @@ const minute = (count: number) => new Date(START + count * 60_000);
 /** Every controller here has one CID: none of these tests tells them apart by it. */
 const CID = '1000001';
 
-const FACILITIES = facilities('IND', 'SDF');
-
 type Sky = {
 	pilots?: object[];
 	prefiles?: object[];
@@ -34,7 +32,7 @@ type Sky = {
 	/** What each feed answers instead, when a test needs it to fail. */
 	vatsim?: () => Response;
 	vnas?: () => Response;
-	/** What the CMS answers for an address, where it isn't the facilities. */
+	/** What the CMS answers for an address: an empty list unless given. */
 	cms?: (url: string) => Response | undefined;
 	/** The job from a Worker that has read nothing yet, in place of this file's. */
 	job?: typeof recordDepartures;
@@ -61,7 +59,7 @@ async function run(at: number, { pilots = [], prefiles = [], online = [], ...fai
 			const feed = { updatedAt: now.toISOString(), controllers: online };
 			return failing.vnas?.() ?? Response.json(feed);
 		},
-		cms: (url) => failing.cms?.(url) ?? Response.json(FACILITIES)
+		cms: (url) => failing.cms?.(url) ?? Response.json([])
 	});
 	// Feeds are kept a while by key, so each run has its own.
 	const feeds = { fetcher, feedKey: `run ${runs++}` };
@@ -333,8 +331,8 @@ describe('how it ended', () => {
 		async function onThePage(extra: object, route: Awaited<ReturnType<typeof assigned>>) {
 			const made = toFlight('SMP1', plan(extra));
 			if ('problem' in made) throw new Error(made.problem);
-			const fetcher = (async () => Response.json(FACILITIES)) as typeof fetch;
-			return hasFiled(made.flight, route, await readRouting(fetcher, env));
+			// The sample routes: nothing is fetched.
+			return hasFiled(made.flight, route, await readRouting(vi.fn(), env));
 		}
 		const departs = async (extra: object) => {
 			await run(1, { pilots: [pilot('SMP1', extra, 140)] });
@@ -518,8 +516,10 @@ describe('a minute that is skipped', () => {
 	it("writes nothing when the routes can't be read, and logs it", async () => {
 		env.ROUTES_SOURCE = 'cms';
 		env.CMS_API_TOKEN = 'smp-invented-token';
-		// The stand-in answers the CMS's addresses with facilities: no ADAR list.
-		await run(0, { pilots: [pilot('SMP1')] });
+		// The stand-in answers the CMS's other addresses with an empty list: no ADARs.
+		const cms = (url: string) =>
+			url.endsWith('/airports') ? Response.json({ airports: [servedAirport('IND')] }) : undefined;
+		await run(0, { pilots: [pilot('SMP1')], cms });
 
 		expect(await rows()).toEqual([]);
 		const logged = error.mock.calls.flat().map(String).join(' ');
@@ -539,7 +539,7 @@ describe('a minute that is skipped', () => {
 				'nav-criteria': { criteria: [] },
 				adrs: { adrs: [] },
 				fixes: { fixes: [] },
-				airports: { airports: [] },
+				airports: { airports: [servedAirport('IND')] },
 				airways: { airways: [] },
 				'departure-procedures': { procedures: [] },
 				'arrival-procedures': { procedures: [] }
@@ -576,7 +576,10 @@ describe('the demo Worker, for trying the job by hand', () => {
 	beforeEach(() => {
 		// As in wrangler.jsonc: the demo uses the sample routes all the same.
 		env.ROUTES_SOURCE = 'cms';
-		vi.stubGlobal('fetch', async () => Response.json(FACILITIES));
+		// Nothing is read from the network.
+		vi.stubGlobal('fetch', async (url: string) => {
+			throw new Error(`Unexpected read: ${url}`);
+		});
 	});
 	afterEach(() => vi.unstubAllGlobals());
 

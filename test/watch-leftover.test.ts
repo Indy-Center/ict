@@ -4,8 +4,8 @@ import { flights } from '../src/lib/server/db/schema';
 import { recordDepartures } from '../src/lib/server/record';
 import { runScheduled } from '../src/lib/server/scheduled';
 import { watch } from '../src/lib/server/watch';
-import { controller, plan } from './fixtures/feed';
-import { callsigns, now, positions, vnasFeed } from './fixtures/watch';
+import { controller, fakeFetch, plan } from './fixtures/feed';
+import { callsigns, now, vnasFeed } from './fixtures/watch';
 import { flight, localD1 } from './local-d1';
 
 describe('watch', () => {
@@ -34,16 +34,20 @@ describe('watch', () => {
 				...extra
 			});
 		let reads = 0;
+		/** These flights, with nobody online, against the sample routes. */
+		const flying = (sky: object) =>
+			fakeFetch({
+				vatsim: () => Response.json(sky),
+				vnas: () => vnasFeed([]),
+				cms: () => new Response('', { status: 404 })
+			});
 
 		/** Whether the page lists SMP9, and how many rows a run of the job adds for it. */
 		async function outcome(entries: { pilots?: object[]; prefiles?: object[] }, row = flown()) {
 			const DB = localD1();
 			await database(DB).insert(flights).values(row);
 			const sky = { pilots: [], prefiles: [], ...entries };
-			const fetcher = (async (url: string) => {
-				if (url.includes('data.vatsim.net')) return Response.json(sky);
-				return url.includes('vnas') ? vnasFeed([]) : Response.json(positions);
-			}) as typeof fetch;
+			const fetcher = flying(sky);
 			const feedKey = `leftover ${reads++}`;
 
 			const session = { activeSession: controller('1', 'IND_TWR') } as never;
@@ -109,11 +113,7 @@ describe('watch', () => {
 
 		it("is listed when the record can't be read, and the failure logged", async () => {
 			const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-			const fetcher = (async (url: string) => {
-				if (url.includes('data.vatsim.net'))
-					return Response.json({ pilots: [], prefiles: [prefile()] });
-				return url.includes('vnas') ? vnasFeed([]) : Response.json(positions);
-			}) as typeof fetch;
+			const fetcher = flying({ pilots: [], prefiles: [prefile()] });
 			const DB = {
 				prepare: () => {
 					throw new Error('D1 is down');

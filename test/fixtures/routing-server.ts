@@ -7,7 +7,7 @@ import { database } from '$lib/server/db';
 import { flights as flightRows } from '$lib/server/db/schema';
 import type { watch } from '$lib/server/watch';
 import { localD1 } from '../local-d1';
-import { controller, facilities, fakeFetch, pilot } from './feed';
+import { controller, fakeFetch, pilot } from './feed';
 
 export const FILED = 'SMPXX SMPGA SMPYY';
 export const GIVEN = 'SMPAA SMPAB SMPAR1';
@@ -64,7 +64,9 @@ export function routingServer() {
 			const controllers = sweatbox ? sky.sweatboxes[sweatbox] : sky.online;
 			return Response.json({ updatedAt: new Date().toISOString(), controllers });
 		},
-		cms: () => Response.json(facilities('IND', 'CMH'))
+		cms: (url) => {
+			throw new Error(`Unexpected read: ${url}`);
+		}
 	});
 	/** The pilot files this. */
 	const file = (route: string, arrival = 'KORD') => {

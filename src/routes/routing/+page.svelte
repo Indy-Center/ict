@@ -219,10 +219,8 @@
 		</EmptyState>
 	{:else if scope?.kind === 'unused'}
 		<EmptyState title="You're not on a position that uses this tool" level={2}>
-			{scope.callsign}
-			{scope.reason === 'ramp' ? 'is a ramp position' : "isn't an Indy Center position"}. Routing is
-			for Indy Center's delivery, ground, tower, approach and center, and opens by itself when you
-			move to one of them.
+			{scope.callsign} is a ramp position. Routing is for delivery, ground, tower, approach and center,
+			and opens by itself when you move to one of them.
 		</EmptyState>
 	{:else}
 		<!-- The two lists, with the page's settings in a column on their right (below them on phones). -->

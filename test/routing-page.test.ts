@@ -1274,7 +1274,7 @@ describe('route page', () => {
 	});
 
 	it('shows a ramp why the tool is empty, with no list or settings', () => {
-		show({ scope: { kind: 'unused', reason: 'ramp', callsign: 'IND_RMP' }, flights: [] });
+		show({ scope: { kind: 'unused', callsign: 'IND_RMP' }, flights: [] });
 		expect(
 			screen.getByRole('heading', { name: "You're not on a position that uses this tool" })
 		).toBeInTheDocument();
@@ -1339,10 +1339,7 @@ describe('route page', () => {
 					}
 				}
 			}
-			for (const scope of [
-				{ kind: 'offline' },
-				{ kind: 'unused', reason: 'ramp', callsign: 'IND_RMP' }
-			]) {
+			for (const scope of [{ kind: 'offline' }, { kind: 'unused', callsign: 'IND_RMP' }]) {
 				const page = show({ scope, flights: [] });
 				expect(panel()).toBeNull();
 				page.unmount();
@@ -1509,15 +1506,6 @@ describe('route page', () => {
 			expect(await screen.findByText(message)).toBeInTheDocument();
 			await reloaded();
 		});
-	});
-
-	it('says the same to a position outside Indy Center', () => {
-		const scope = { kind: 'unused', reason: 'outside', callsign: 'ZZZ_CTR' };
-		show({ scope, flights: [] });
-		expect(
-			screen.getByRole('heading', { name: "You're not on a position that uses this tool" })
-		).toBeInTheDocument();
-		expect(screen.getByText(/ZZZ_CTR isn't an Indy Center position/)).toBeInTheDocument();
 	});
 
 	it("says so when the member's sign-in can't be checked", () => {

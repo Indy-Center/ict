@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RouteMapData } from '../src/lib/routing/path';
 import { database } from '../src/lib/server/db';
 import { flights } from '../src/lib/server/db/schema';
-import { CMS_ENV, controller } from './fixtures/feed';
+import { CMS_ENV, controller, servedAirport } from './fixtures/feed';
 import { adrCms, now, servedAdr, vnasFeed } from './fixtures/watch';
 import { flight, localD1 } from './local-d1';
 
@@ -23,7 +23,7 @@ describe('watch', () => {
 		const ref = (fix: string) => ({ fix, region: 'X1' });
 		const nav = {
 			fixes: { fixes: near },
-			airports: { airports: [{ code: 'KIND', name: null, latitude: 37, longitude: -87 }] },
+			airports: { airports: [servedAirport('IND')] },
 			airways: {
 				airways: [
 					{ id: 'T98', fixes: ['SMPQX', 'SMPQN', 'SMPQF'].map(ref) },

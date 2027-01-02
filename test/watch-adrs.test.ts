@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { RouteMapData } from '../src/lib/routing/path';
 import type { Adr } from '../src/lib/routing/types';
-import { CMS_ENV, controller } from './fixtures/feed';
-import { EMPTY_NAV, adrCms, positions, servedAdr, watchAdrs, watchOne } from './fixtures/watch';
+import { CMS_ENV, centerRecord, controller, servedAirport, tracon } from './fixtures/feed';
+import { AIRPORTS, EMPTY_NAV, adrCms, servedAdr, watchAdrs, watchOne } from './fixtures/watch';
 
 describe('watch', () => {
 	it('tries the ADRs for a flight no route fits, and says so', async () => {
@@ -32,7 +32,7 @@ describe('watch', () => {
 		const ref = (fix: string) => ({ fix, region: 'X1' });
 		const nav = {
 			fixes: { fixes: [] },
-			airports: { airports: [] },
+			airports: AIRPORTS,
 			airways: { airways: [{ id: 'T99', fixes: ['SMPHX', 'SMPHB', 'SMPHZ'].map(ref) }] },
 			'departure-procedures': { procedures: [] }
 		};
@@ -63,7 +63,7 @@ describe('watch', () => {
 
 		it('is waited for a minute while the navigation reads fail, then ADRs match as before', async () => {
 			vi.spyOn(console, 'error').mockImplementation(() => {});
-			const first = await watchAdrs(adrs, plans, 'IND_TMU', [], {});
+			const first = await watchAdrs(adrs, plans, 'IND_TMU', [], { airports: AIRPORTS });
 			expect([first.flights, first.valid]).toEqual([[], []]);
 			const soon = await first.later(59_000);
 			expect([soon.flights, soon.valid]).toEqual([[], []]);
@@ -86,7 +86,7 @@ describe('watch', () => {
 		});
 		const nav = {
 			fixes: { fixes: [at('SMPHX', 37, -86), at('SMPHZ', 37, -85)] },
-			airports: { airports: [{ code: 'KIND', name: null, latitude: 37, longitude: -87 }] },
+			airports: { airports: [servedAirport('IND')] },
 			airways: { airways: [] },
 			'departure-procedures': { procedures: [] }
 		};
@@ -178,8 +178,13 @@ describe('watch', () => {
 		);
 	});
 
-	describe('airports only ADRs name', () => {
-		// KTYQ is untowered beside KIND; KBMG shares no list with a towered airport.
+	describe('airports with no tower', () => {
+		// vNAS lists KTYQ under IND, and KBMG, which a served ADR departs from too, under nobody.
+		const center = centerRecord('ZID', tracon('IND', [['IND'], ['TYQ']]), tracon('CMH'));
+		const nav = {
+			...EMPTY_NAV,
+			airports: { airports: ['IND', 'CMH', 'TYQ', 'BMG'].map((faa) => servedAirport(faa)) }
+		};
 		const adrs = [
 			servedAdr('SMPADR20', { airports: ['KIND', 'KTYQ'] }),
 			servedAdr('SMPADR21', { airports: ['KBMG'] })
@@ -189,31 +194,31 @@ describe('watch', () => {
 			route: 'SMPXX SMPHB SMPYY'
 		}));
 		const seen = async (callsign: string, others?: object[]) => {
-			const { scope, flights } = await watchAdrs(adrs, plans, callsign, others);
+			const { scope, flights } = await watchAdrs(adrs, plans, callsign, others, nav, center);
 			return { scope, departures: flights.map((f) => f.departure) };
 		};
 
-		it('are watched by center', async () => {
+		it('are watched by center when vNAS lists them, not because a route departs them', async () => {
 			expect(await seen('IND_83_CTR')).toEqual({
 				scope: { kind: 'all', universe: 'live', instructor: false, observer: false, staffed: [] },
-				departures: ['KIND', 'KTYQ', 'KBMG']
+				departures: ['KIND', 'KTYQ']
 			});
 		});
 
-		it('are among those traffic management picks from', async () => {
+		it('are among those traffic management picks from, on the same terms', async () => {
 			expect(await seen('IND_TMU')).toEqual({
 				scope: {
 					kind: 'pick',
 					universe: 'live',
 					instructor: false,
 					observer: false,
-					airports: ['KBMG', 'KCMH', 'KIND', 'KTYQ']
+					airports: ['KCMH', 'KIND', 'KTYQ']
 				},
-				departures: ['KIND', 'KTYQ', 'KBMG']
+				departures: ['KIND', 'KTYQ']
 			});
 		});
 
-		it('are watched by the approach whose airports share an ADR with them', async () => {
+		it('are watched by the approach vNAS lists them under', async () => {
 			expect(await seen('IND_APP')).toMatchObject({
 				scope: { airports: ['KIND', 'KTYQ'] },
 				departures: ['KIND', 'KTYQ']

@@ -5,6 +5,7 @@ import { database } from '$lib/server/db';
 import { flights } from '$lib/server/db/schema';
 import { recordDepartures } from '$lib/server/record';
 import { sweatboxFeed } from '$lib/server/sweatbox';
+import { fakeFetch } from './fixtures/feed';
 import { flight, localD1 } from './local-d1';
 
 const FIRST_SEEN = new Date('2026-12-27T14:00:00Z');
@@ -55,12 +56,11 @@ describe('the flights table', () => {
 });
 
 /** A feed with nobody on it, for the job: what VATSIM, vNAS and the CMS answer. */
-const nobody = (async (input: RequestInfo | URL) =>
-	Response.json(
-		String(input).includes('vatsim.net')
-			? { pilots: [], prefiles: [], controllers: [], updatedAt: FIRST_SEEN.toISOString() }
-			: []
-	)) as typeof fetch;
+const nobody = fakeFetch({
+	vatsim: () => Response.json({ pilots: [], prefiles: [] }),
+	vnas: () => Response.json({ updatedAt: FIRST_SEEN.toISOString(), controllers: [] }),
+	cms: () => Response.json([])
+});
 
 describe('reading the open rows', () => {
 	// SQLite reads every row the universe has kept when it picks another index.

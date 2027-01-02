@@ -122,7 +122,10 @@ const DEMO_FEED = {
 				altitude: '23000',
 				remarks: '/V/'
 			})
-		}
+		},
+		// Out of the second center: under its TRACON, and at a tower under no TRACON.
+		{ callsign: 'DEMO18', groundspeed: 0, flight_plan: plan({ departure: 'KYYA' }) },
+		{ callsign: 'DEMO19', groundspeed: 0, flight_plan: plan({ departure: 'PYYD' }) }
 	],
 	prefiles: [
 		// G but no R in Item 10: the RNAV route over the conventional one, marked as assumed.
@@ -147,28 +150,71 @@ const DEMO_FEED = {
 	]
 };
 
-/** An invented controller on one position, in vNAS's shape. */
-const controller = (cid: string, callsign: string, role = 'Controller') => ({
-	artccId: 'ZID',
-	role,
-	isActive: true,
-	isObserver: false,
-	primaryPositionId: 'demo',
-	vatsimData: { cid, callsign },
-	positions: [
-		{
-			positionId: 'demo',
-			facilityId: /_(CTR|TMU)$/.test(callsign) ? 'ZID' : callsign.split('_')[0],
-			defaultCallsign: callsign,
-			isActive: true
-		}
-	]
+const tower = (id: string) => ({ id, type: 'Atct', childFacilities: [] });
+const tracon = (id: string, underlyingAirports: string[], ...towers: string[]) => ({
+	id,
+	type: 'AtctTracon',
+	childFacilities: towers.map(tower),
+	starsConfiguration: { areas: [{ underlyingAirports }] }
+});
+const center = (id: string, ...childFacilities: { id: string }[]) => ({
+	id,
+	facility: { id, type: 'Artcc', childFacilities }
 });
 
 /**
+ * Stands in for vNAS's record of each center, in its shape. ZID here is only the airports the
+ * sample routes depart from. ZYY is a second center, made up with all its airports
+ * (`SAMPLE_AIRPORTS`): a TRACON with a tower and an untowered field under it, and a tower under none.
+ */
+const DEMO_CENTERS = [
+	center(
+		'ZID',
+		tracon('IND', ['IND']),
+		tracon('CMH', ['CMH', 'LCK'], 'LCK'),
+		tracon('SDF', ['SDF'])
+	),
+	center('ZYY', tracon('YYA', ['YYA', 'YYB', 'Y1Y'], 'YYB'), tower('YYD'))
+];
+
+/** What vNAS's record of a center would answer for this address; null for any other address. */
+function demoCenter(url: string): Response | null {
+	const asked = /data-api\.vnas\.vatsim\.net\/api\/artccs\/(\w+)$/.exec(url);
+	if (!asked) return null;
+	const found = DEMO_CENTERS.find(({ id }) => id === asked[1]);
+	return found ? Response.json(found) : new Response('', { status: 404 });
+}
+
+/** An invented controller on one position, in vNAS's shape: in ZYY by a callsign of its own. */
+const controller = (cid: string, callsign: string, role = 'Controller') => {
+	const named = callsign.split('_')[0];
+	const artccId = ['ZYY', 'YYA', 'YYB', 'YYD'].includes(named) ? 'ZYY' : 'ZID';
+	return {
+		artccId,
+		role,
+		isActive: true,
+		isObserver: false,
+		primaryPositionId: 'demo',
+		vatsimData: { cid, callsign },
+		positions: [
+			{
+				positionId: 'demo',
+				facilityId: /_(CTR|TMU)$/.test(callsign) ? artccId : named,
+				defaultCallsign: callsign,
+				isActive: true
+			}
+		]
+	};
+};
+/** Online in every universe: IND's tower, and one in the second center. */
+const ONLINE = [controller('2', 'IND_TWR'), controller('3', 'YYB_TWR')];
+
+/**
  * As this position sees it, with IND's tower online in every universe: traffic management, which
- * sees everything, when none is named, and `none` for a member who isn't on a position. On the live
- * network unless a sweatbox is named, and a plain controller unless `instructor`.
+ * sees everything, when none is named, and `none` for a member who isn't on a position. A position
+ * of the invented second center (`ZYY_CTR`, `ZYY_TMU`, `YYA_APP`, `YYB_TWR`, `YYD_TWR`) has that
+ * center's airports, with YYB's tower online. On the live network unless a sweatbox is named, and a
+ * plain controller unless `instructor`.
  */
 export function demoWatch(...as: Parameters<typeof demoMember>): Promise<Watch> {
 	const { fetcher, session, now, feedKey } = demoMember(...as);
@@ -191,9 +237,11 @@ export function demoMember(
 	const demoFetch = ((input: RequestInfo | URL, init?: RequestInit) => {
 		const url = String(input);
 		if (url.includes('data.vatsim.net')) return Promise.resolve(Response.json(DEMO_FEED));
+		const record = demoCenter(url);
+		if (record) return Promise.resolve(record);
 		if (url.includes('vnas.vatsim.net')) {
 			const here = member && url.includes(`//${universe}.`) ? [member] : [];
-			const controllers = [...here, controller('2', 'IND_TWR')];
+			const controllers = [...here, ...ONLINE];
 			return Promise.resolve(Response.json({ updatedAt: now.toISOString(), controllers }));
 		}
 		return fetcher(input, init);
@@ -229,9 +277,10 @@ export function demoFeeds(fetcher: typeof fetch, sky: DemoSky, now: Date): Feeds
 	const demoFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 		const url = String(input);
 		if (url.includes('data.vatsim.net')) return DEMO_SKIES[sky]();
+		const record = demoCenter(url);
+		if (record) return record;
 		if (url.includes('vnas.vatsim.net')) {
-			const controllers = [controller('2', 'IND_TWR')];
-			return Response.json({ updatedAt: now.toISOString(), controllers });
+			return Response.json({ updatedAt: now.toISOString(), controllers: ONLINE });
 		}
 		return fetcher(input, init);
 	}) as typeof fetch;

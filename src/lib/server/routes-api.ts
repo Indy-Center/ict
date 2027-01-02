@@ -1,7 +1,7 @@
-import type { Facility } from '$lib/routing/coverage';
 import {
 	addFixes,
 	navIndex,
+	type Airport,
 	type ArrivalProcedure,
 	type NavData,
 	type NavIndex
@@ -11,6 +11,7 @@ import { DEFAULT_NAV_CRITERIA, type NavCriteria } from '$lib/routing/pbn';
 import type { Adar, Adr, AircraftClass, Cdr } from '$lib/routing/types';
 import { cached } from './cache';
 import {
+	SAMPLE_AIRPORTS,
 	SAMPLE_NAV,
 	SAMPLE_ADARS,
 	SAMPLE_ADRS,
@@ -19,11 +20,8 @@ import {
 	SAMPLE_CLASSES
 } from './sample-routes';
 
-const CMS = 'https://cms.flyindycenter.com/api';
-/** Open to anyone: only `positions` is read from it. */
-const PUBLIC = `${CMS}/public/v1`;
 /** The routing data, served only to a caller carrying `CMS_API_TOKEN` (payload 0006). */
-const ROUTING = `${CMS}/routing/v1`;
+const ROUTING = 'https://cms.flyindycenter.com/api/routing/v1';
 
 /** What of the Worker's environment says where the routing data comes from. */
 export type CmsEnv = {
@@ -40,7 +38,6 @@ const fromCms = (env: CmsEnv | undefined): env is CmsEnv & { ROUTES_SOURCE: 'cms
 const FIVE_MINUTES = 5 * 60 * 1000;
 const adarCache = cached<Adar[]>(FIVE_MINUTES);
 const classCache = cached<AircraftClass[]>(FIVE_MINUTES);
-const facilityCache = cached<Facility[]>(FIVE_MINUTES);
 const cdrCache = cached<CdrData>(FIVE_MINUTES);
 const criteriaCache = cached<NavCriteria[]>(FIVE_MINUTES);
 const adrCache = cached<Adr[]>(FIVE_MINUTES);
@@ -199,20 +196,37 @@ export async function routeData(
 	};
 }
 
-/** vNAS's facility tree, from the CMS's positions (public, live whatever ROUTES_SOURCE says). */
-export function facilities(fetcher: typeof fetch): Promise<Facility[]> {
-	return facilityCache('all', async () => {
-		const positions = await getJson<{ facility: { id: string; parent: { id: string } | null } }[]>(
-			fetcher,
-			`${PUBLIC}/positions`
-		);
-		const tree = new Map<string, string | null>();
-		for (const { facility } of positions) tree.set(facility.id, facility.parent?.id ?? null);
-		return [...tree].map(([id, parent]) => ({ id, parent }));
+const HOUR = 60 * 60 * 1000;
+
+/** An airport as the CMS serves it: its position, for the map, and who it is. */
+export type ServedAirport = Airport & {
+	/** The FAA identifier, which is how vNAS names an airport; null when it has none. */
+	faa: string | null;
+	icao: string | null;
+	/** The center that owns it, such as `ZID`; null when none is given. */
+	artcc: string | null;
+};
+const airportCache = cached<ServedAirport[]>(HOUR);
+
+/**
+ * Every airport the CMS has a position for, kept an hour, the last good copy after that. The watch
+ * list can't go on without them, since they say what code flights use for an airport vNAS names:
+ * this throws when they can't be read and no copy is kept. The sample ones unless
+ * `ROUTES_SOURCE=cms`.
+ */
+export async function readAirports(
+	fetcher: typeof fetch,
+	env: CmsEnv | undefined
+): Promise<ServedAirport[]> {
+	if (!fromCms(env)) return SAMPLE_AIRPORTS;
+	const read = routingReader(fetcher, env);
+	return airportCache('all', async () => {
+		const body = await read<{ airports: ServedAirport[] }>('airports');
+		if (!Array.isArray(body.airports)) throw new Error('CMS sent no airport list');
+		return body.airports;
 	});
 }
 
-const HOUR = 60 * 60 * 1000;
 const navCache = cached<NavIndex>(HOUR);
 const NO_NAV: NavData = { fixes: [], airports: [], airways: [], procedures: [] };
 /** What stands in when the navigation data can't be read. Nothing is ever added to it. */
@@ -228,53 +242,61 @@ const askedFor = new WeakMap<NavIndex, Set<string>>();
  * The fixes, airports, airways, departure procedures and arrivals the route map draws from,
  * indexed. They change with the NASR cycle, so they're kept an hour. The fixes are those in Indy
  * Center's area: `lookUpFixes` adds others (ict 0027). Sample data unless `ROUTES_SOURCE=cms`;
- * empty when the CMS can't be read, or has none yet. Airports or arrivals alone failing leaves
- * only them out, until the hour is up.
+ * empty when the CMS can't be read, or has none yet. Arrivals alone failing leaves only them out,
+ * until the hour is up; airports, which have a read of their own, until it answers. A caller that
+ * has asked for the airports passes that read, so they aren't asked for twice.
  */
-export function navigation(fetcher: typeof fetch, env: CmsEnv | undefined): Promise<NavIndex> {
-	if (!fromCms(env)) return Promise.resolve(navIndex(SAMPLE_NAV));
-	return optional('Navigation data', NO_INDEX, () =>
-		navCache('all', async () => {
-			const started = Date.now();
-			const read = routingReader(fetcher, env);
-			const [fixes, airports, airways, procedures, arrivals] = await Promise.all([
-				read<{ fixes: NavData['fixes'] }>('fixes?inArea=true'),
-				// The map draws without airports, so their failure doesn't empty the rest.
-				optional<{ airports: NavData['airports'] }>('Airports', { airports: [] }, async () => {
-					const body = await read<{ airports: NavData['airports'] }>('airports');
-					if (!Array.isArray(body.airports)) throw new Error('CMS sent no airport list');
-					return body;
-				}),
-				read<{ airways: NavData['airways'] }>('airways'),
-				read<{ procedures: NavData['procedures'] }>('departure-procedures'),
-				// Nor does the arrivals' failure: a filed one is then named as not drawn.
-				optional<ArrivalProcedure[]>('Arrival procedures', [], async () => {
-					const body = await read<{ procedures: ArrivalProcedure[] }>('arrival-procedures');
-					if (!Array.isArray(body.procedures)) throw new Error('CMS sent no arrival list');
-					return body.procedures;
-				})
-			]);
-			const nav: NavData = {
-				fixes: fixes.fixes,
-				airports: airports.airports,
-				airways: airways.airways,
-				procedures: procedures.procedures,
-				arrivals
-			};
-			if (!Object.values(nav).every(Array.isArray)) {
-				throw new Error('CMS sent no navigation lists');
-			}
-			const index = navIndex(nav);
-			askedFor.set(index, new Set());
-			console.log(
-				`Navigation data read: ${nav.fixes.length} fixes, ${nav.airways.length} airways, ` +
-					`${nav.procedures.length} procedures, ${nav.airports.length} airports, ` +
-					`${Date.now() - started} ms`
-			);
-			return index;
-		})
-	);
+export async function navigation(
+	fetcher: typeof fetch,
+	env: CmsEnv | undefined,
+	airports = readAirports(fetcher, env)
+): Promise<NavIndex> {
+	if (!fromCms(env)) return navIndex(SAMPLE_NAV);
+	const [index, held] = await Promise.all([
+		optional('Navigation data', NO_INDEX, () => navigationRead(fetcher, env)),
+		// The map draws without airports, so their failure doesn't empty the rest.
+		optional<Airport[]>('Airports', [], () => airports)
+	]);
+	if (!isUnread(index) && index.airports.size === 0) {
+		for (const airport of held) index.airports.set(airport.code, airport);
+	}
+	return index;
 }
+
+/** All of it but the airports, which `navigation()` adds. */
+const navigationRead = (fetcher: typeof fetch, env: CmsEnv) =>
+	navCache('all', async () => {
+		const started = Date.now();
+		const read = routingReader(fetcher, env);
+		const [fixes, airways, procedures, arrivals] = await Promise.all([
+			read<{ fixes: NavData['fixes'] }>('fixes?inArea=true'),
+			read<{ airways: NavData['airways'] }>('airways'),
+			read<{ procedures: NavData['procedures'] }>('departure-procedures'),
+			// Nor does the arrivals' failure empty the rest: a filed one is then named as not drawn.
+			optional<ArrivalProcedure[]>('Arrival procedures', [], async () => {
+				const body = await read<{ procedures: ArrivalProcedure[] }>('arrival-procedures');
+				if (!Array.isArray(body.procedures)) throw new Error('CMS sent no arrival list');
+				return body.procedures;
+			})
+		]);
+		const nav: NavData = {
+			fixes: fixes.fixes,
+			airports: [],
+			airways: airways.airways,
+			procedures: procedures.procedures,
+			arrivals
+		};
+		if (!Object.values(nav).every(Array.isArray)) {
+			throw new Error('CMS sent no navigation lists');
+		}
+		const index = navIndex(nav);
+		askedFor.set(index, new Set());
+		console.log(
+			`Navigation data read: ${nav.fixes.length} fixes, ${nav.airways.length} airways, ` +
+				`${nav.procedures.length} procedures, ${Date.now() - started} ms`
+		);
+		return index;
+	});
 
 /** The map's own copy of each index the watch list matches from (`mapNavigation`). */
 const mapCopies = new WeakMap<NavIndex, NavIndex>();

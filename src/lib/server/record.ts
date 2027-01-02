@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
-import { coveredBy, type Staffing } from '$lib/routing/coverage';
+import { buildCoverage, coveredBy, type Coverage, type Staffing } from '$lib/routing/coverage';
 import type { VatsimFlightPlan } from '$lib/routing/flight';
 import { flightId } from '$lib/routing/identity';
 import type { RuledFlight } from '$lib/routing/listed';
@@ -19,7 +19,7 @@ import {
 import { leftoverPrefiles } from './leftover';
 import { openIn, openRowOf } from './open-rows';
 import { readFeedNow, type FeedFlight } from './vatsim';
-import { readControllers } from './vnas';
+import { readCenter, readControllers } from './vnas';
 import { controlling, readRouting, settleWithFarFixes, TAXI_SPEED, type Routing } from './watch';
 
 const MINUTE = 60 * 1000;
@@ -27,6 +27,8 @@ const MINUTE = 60 * 1000;
 const SEEN_EVERY = 5 * MINUTE;
 /** Gone from the feed this long without departing, a flight has left. */
 const LEFT_AFTER = 10 * MINUTE;
+/** The center whose departures are recorded. */
+const RECORDED = 'ZID';
 
 /** Where the feeds are read. `feedKey` keeps a stand-in's controllers apart from the real ones. */
 export type Feeds = { fetcher: typeof fetch; feedKey?: string };
@@ -40,18 +42,24 @@ type Changes = Partial<FlightRow>;
  * network, for all of Indy Center, as it was filed, what the rules assigned, and how it ended.
  *
  * Only what changed is written, all of it at once. Throws, with nothing written, when the feed, the
- * routes, the classes, the facilities or the record itself can't be read, and when the ADRs, the
- * CDRs or the navigation data can't (the user, 2026-12-28), which the page goes on without.
+ * routes, the classes, the airports, vNAS's record of the center or the shared record itself can't
+ * be read, and when the ADRs, the CDRs or the navigation data can't (the user, 2026-12-28), which
+ * the page goes on without.
  */
 export async function recordDepartures(
 	env: App.Platform['env'],
 	now: Date,
 	{ fetcher, feedKey }: Feeds = { fetcher: fetch }
 ): Promise<void> {
-	const [feed, routing] = await Promise.all([readFeedNow(fetcher), readRouting(fetcher, env)]);
+	const [feed, routing, center] = await Promise.all([
+		readFeedNow(fetcher),
+		readRouting(fetcher, env),
+		readCenter(fetcher, RECORDED, feedKey)
+	]);
 	// What is settled without them would be written over what was settled with them.
 	if (routing.partial) throw new Error('The ADRs, CDRs or navigation data could not be read');
-	const airports = routing.coverage.all;
+	const coverage = buildCoverage(center, routing.airports);
+	const airports = coverage.all;
 	const leftover = await leftoverPrefiles(env.DB, feed.values(), airports, now);
 	const settled = await settleWithFarFixes('live', feed.values(), airports, routing, now, leftover);
 	const listed = new Map([...settled.flights, ...settled.valid].map((f) => [f.callsign, f]));
@@ -72,7 +80,7 @@ export async function recordDepartures(
 		} else if (entry.groundspeed !== null && entry.groundspeed > TAXI_SPEED) {
 			changes = {
 				...asDeparted(row, entry, routing, now),
-				...coverageOf(row.departure, await whoIsOn(), routing)
+				...coverageOf(row.departure, await whoIsOn(), coverage)
 			};
 		} else {
 			const flight = listed.get(row.callsign);
@@ -268,7 +276,7 @@ function resultOf(row: FlightRow, entry: Filed, routing: Routing, now: Date): Fl
 }
 
 /** Who covered the airport, top-down. `online` is null when vNAS couldn't say. */
-function coverageOf(airport: string, online: Staffing[] | null, { coverage }: Routing): Changes {
+function coverageOf(airport: string, online: Staffing[] | null, coverage: Coverage): Changes {
 	if (!online) return { coverage: 'unknown', coverageCallsign: null };
 	const covering = coveredBy(airport, online, coverage);
 	return {
@@ -283,7 +291,7 @@ async function readStaffing(
 	feedKey?: string
 ): Promise<Staffing[] | null> {
 	try {
-		return controlling(await readControllers(fetcher, 'live', now, feedKey));
+		return controlling(await readControllers(fetcher, 'live', now, feedKey), RECORDED);
 	} catch (error) {
 		console.error('vNAS controllers unavailable: who covered a departure is unknown', error);
 		return null;

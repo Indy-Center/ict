@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { database } from '$lib/server/db';
 import { flights } from '$lib/server/db/schema';
 import { runScheduled, type Job } from '$lib/server/scheduled';
+import { fakeFetch } from './fixtures/feed';
 import { flight, localD1 } from './local-d1';
 
 const CLEAN_UP_TIME = new Date('2026-12-27T07:00:00Z');
@@ -27,8 +28,11 @@ beforeEach(() => {
 	log.mockImplementation(() => {});
 	error.mockImplementation(() => {});
 	prefiles = [];
-	const answer = async (url: string) =>
-		Response.json(url.includes('data.vatsim.net') ? { pilots: [], prefiles } : []);
+	const answer = fakeFetch({
+		vatsim: () => Response.json({ pilots: [], prefiles }),
+		vnas: () => Response.json({ updatedAt: new Date().toISOString(), controllers: [] }),
+		cms: () => new Response('', { status: 404 })
+	});
 	vi.stubGlobal('fetch', vi.fn(answer));
 });
 afterEach(() => {

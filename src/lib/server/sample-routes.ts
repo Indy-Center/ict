@@ -1,5 +1,6 @@
 import type { NavData } from '$lib/routing/path';
 import type { Adar, Adr, AircraftClass, Cdr } from '$lib/routing/types';
+import type { ServedAirport } from './routes-api';
 
 /*
  * Invented routes, CDRs and ADRs, served when the app isn't reading the CMS. Every fix,
@@ -301,6 +302,44 @@ const place = (fix: string, latitude: number, longitude: number) => ({
 });
 const ref = (fix: string) => ({ fix, region: 'X1' });
 
+/**
+ * Real codes, as the sample routes use, at made-up positions and under made-up names. An owning
+ * center is given only to those departures are watched at.
+ */
+const airport = (
+	code: string,
+	letter: string,
+	latitude: number,
+	longitude: number,
+	artcc: string | null = null
+): ServedAirport => ({
+	code,
+	faa: code.slice(1),
+	icao: code,
+	name: `Sample Field ${letter}`,
+	latitude,
+	longitude,
+	artcc
+});
+export const SAMPLE_AIRPORTS: ServedAirport[] = [
+	airport('KIND', 'A', 38.4, -86.3, 'ZID'),
+	airport('KORD', 'B', 39.6, -84.4),
+	airport('KMDW', 'C', 39.4, -84.2),
+	airport('KMCO', 'D', 35.4, -84.1),
+	airport('KCMH', 'E', 40.1, -83.4, 'ZID'),
+	airport('KLCK', 'F', 39.9, -83.3, 'ZID'),
+	airport('KJFK', 'G', 40.9, -78.2),
+	airport('KSDF', 'H', 38.3, -85.6, 'ZID'),
+	airport('KATL', 'I', 35.9, -84.9),
+	airport('KMIA', 'J', 35.2, -84.3),
+	// The demo's second center, ZYY (`demo.ts`): it and its airports are all made up.
+	airport('KYYA', 'K', 43.2, -90.1, 'ZYY'),
+	airport('KYYB', 'L', 43.6, -90.4, 'ZYY'),
+	airport('PYYD', 'M', 44.1, -91.2, 'ZYY'),
+	// No ICAO code.
+	{ ...airport('KY1Y', 'N', 43.1, -90.8, 'ZYY'), code: 'Y1Y', icao: null }
+];
+
 export const SAMPLE_NAV: NavData = {
 	fixes: [
 		place('SMPXX', 38.6, -85.2),
@@ -334,19 +373,7 @@ export const SAMPLE_NAV: NavData = {
 		place('SMPBG', 40.6, -80.9),
 		place('SMPBC', 40.8, -79.4)
 	],
-	// Real codes, as the sample routes use, at made-up positions and under made-up names.
-	airports: [
-		{ code: 'KIND', name: 'Sample Field A', latitude: 38.4, longitude: -86.3 },
-		{ code: 'KORD', name: 'Sample Field B', latitude: 39.6, longitude: -84.4 },
-		{ code: 'KMDW', name: 'Sample Field C', latitude: 39.4, longitude: -84.2 },
-		{ code: 'KMCO', name: 'Sample Field D', latitude: 35.4, longitude: -84.1 },
-		{ code: 'KCMH', name: 'Sample Field E', latitude: 40.1, longitude: -83.4 },
-		{ code: 'KLCK', name: 'Sample Field F', latitude: 39.9, longitude: -83.3 },
-		{ code: 'KJFK', name: 'Sample Field G', latitude: 40.9, longitude: -78.2 },
-		{ code: 'KSDF', name: 'Sample Field H', latitude: 38.3, longitude: -85.6 },
-		{ code: 'KATL', name: 'Sample Field I', latitude: 35.9, longitude: -84.9 },
-		{ code: 'KMIA', name: 'Sample Field J', latitude: 35.2, longitude: -84.3 }
-	],
+	airports: SAMPLE_AIRPORTS,
 	airways: [],
 	procedures: [
 		{

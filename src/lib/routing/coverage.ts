@@ -1,29 +1,32 @@
 /**
- * Which airports a controller covers, from the positions they're working.
+ * Which airports a controller covers, from the positions they're working and vNAS's own record of
+ * their center (ict 0033).
  *
- * - A center position covers all of Indy Center.
- * - An approach or departure position covers its facility's airport, the towers under it
- *   (Dayton under Columbus), and the untowered fields that go with them.
+ * - A center position covers every airport of every TRACON and tower in the record.
+ * - An approach or departure position covers the airports vNAS lists under its facility, and those
+ *   of the towers under it.
  * - Anything else (tower, ground, delivery) covers its own airport.
  *
- * Facilities come from the CMS's positions, which give vNAS's tree: each facility with its
- * parent. Untowered fields aren't in that tree, so each goes to the approach facility whose
- * airports it most often shares a departure list with, a route's or an ADR's. One that shares none
- * goes to no approach: only center and traffic management have it.
+ * An airport two TRACONs list is covered by both. One the record lists nowhere is covered by nobody.
  *
  * An airport is watched by the lowest level staffed there: the cab, then the TRACON, then center.
  */
 
-/** A facility in vNAS's tree: its id and its parent's, null for ZID itself. */
-export type Facility = { id: string; parent: string | null };
+/** A facility in vNAS's record of a center, which is itself the one at the top. */
+export type Facility = {
+	id: string;
+	/** Whether it has a tower at the airport it is named for. */
+	hasTower: boolean;
+	/** The airports a TRACON lists as its own, as vNAS names them: by FAA identifier. */
+	airports: string[];
+	children: Facility[];
+};
+
+/** What an airport's code is looked up by. */
+type AirportCode = { code: string; faa: string | null };
 
 /** What identity says the controller is working. */
 export type WorkedPosition = { facilityId: string; callsign: string };
-
-export const ARTCC = 'ZID';
-
-/** A tower facility's airport: `IND` is `KIND`. */
-const airportOf = (facility: string) => `K${facility}`;
 
 /** From the lowest up. The cab is delivery, ground and tower together. */
 const LEVELS = ['cab', 'tracon', 'center'] as const;
@@ -51,57 +54,38 @@ export function levelOf(position: WorkedPosition): Level | null {
 export const isRamp = (position: WorkedPosition) =>
 	position.callsign.toUpperCase().endsWith('_RMP');
 
+/** One center's airports, by the codes flights and routes use. */
 export type Coverage = {
-	/** Every airport in Indy Center: tower airports, and those routes and ADRs depart from. */
+	/** The center's own facility id. */
+	center: string;
+	/** Every airport of every TRACON and tower in the center. */
 	all: Set<string>;
-	/** Airports under each approach facility (the facilities just below ZID). */
-	byApproach: Map<string, Set<string>>;
-	/** Each facility's approach facility. */
-	approachOf: Map<string, string>;
+	/** Each facility's airports, with those of the facilities under it. */
+	byFacility: Map<string, Set<string>>;
+	/** The code of the airport vNAS gives this identifier. */
+	codeOf: (identifier: string) => string;
 };
 
-export function buildCoverage(facilities: Facility[], departureLists: string[][]): Coverage {
-	const parent = new Map(facilities.map((f) => [f.id, f.parent]));
-	const approachOf = new Map<string, string>();
-	for (const { id } of facilities) {
-		if (id === ARTCC) continue;
-		let at = id;
-		while (parent.get(at) && parent.get(at) !== ARTCC) at = parent.get(at)!;
-		approachOf.set(id, at);
-	}
+/**
+ * `airports` is the CMS's airports read: a vNAS identifier becomes the `code` of the airport with
+ * that FAA identifier, and is used as written when there is none.
+ */
+export function buildCoverage(center: Facility, airports: AirportCode[]): Coverage {
+	const codes = new Map(airports.flatMap(({ faa, code }) => (faa ? [[faa, code] as const] : [])));
+	const codeOf = (identifier: string) => codes.get(identifier) ?? identifier;
 
-	const byApproach = new Map<string, Set<string>>();
-	const add = (approach: string, airport: string) => {
-		if (!byApproach.has(approach)) byApproach.set(approach, new Set());
-		byApproach.get(approach)!.add(airport);
+	const byFacility = new Map<string, Set<string>>();
+	const walk = (facility: Facility): Set<string> => {
+		const own = facility.hasTower ? [facility.id] : [];
+		const under = new Set([...own, ...facility.airports].map(codeOf));
+		for (const child of facility.children) for (const code of walk(child)) under.add(code);
+		byFacility.set(facility.id, under);
+		return under;
 	};
-	const towered = new Map<string, string>();
-	for (const [facility, approach] of approachOf) {
-		towered.set(airportOf(facility), approach);
-		add(approach, airportOf(facility));
-	}
-
-	// Untowered fields: tally the approach facilities of the towered airports beside them.
-	const tallies = new Map<string, Map<string, number>>();
-	for (const list of departureLists) {
-		const approaches = list.map((code) => towered.get(code)).filter((a) => a !== undefined);
-		for (const code of list) {
-			if (towered.has(code)) continue;
-			const tally = tallies.get(code) ?? new Map<string, number>();
-			for (const approach of approaches) tally.set(approach, (tally.get(approach) ?? 0) + 1);
-			tallies.set(code, tally);
-		}
-	}
-	for (const [code, tally] of tallies) {
-		const [best] = [...tally].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
-		if (best) add(best[0], code);
-	}
-
-	const all = new Set([...towered.keys(), ...departureLists.flat()]);
-	return { all, byApproach, approachOf };
+	return { center: center.id, all: walk(center), byFacility, codeOf };
 }
 
-/** The airports these positions cover, or null for all of Indy Center. */
+/** The airports these positions cover, or null for all of the center. */
 export function coveredAirports(
 	positions: WorkedPosition[],
 	coverage: Coverage
@@ -110,14 +94,10 @@ export function coveredAirports(
 	for (const position of positions) {
 		const level = levelOf(position);
 		if (level === 'center') return null;
-		// ZID's other positions (traffic management) have no airport of their own.
-		if (position.facilityId === ARTCC) continue;
-		const approach = coverage.approachOf.get(position.facilityId);
-		if (level === 'tracon' && approach === position.facilityId) {
-			for (const airport of coverage.byApproach.get(approach) ?? []) airports.add(airport);
-		} else {
-			airports.add(airportOf(position.facilityId));
-		}
+		// The center's other positions (traffic management) have no airport of their own.
+		if (position.facilityId === coverage.center) continue;
+		const under = level === 'tracon' ? coverage.byFacility.get(position.facilityId) : undefined;
+		for (const airport of under ?? [coverage.codeOf(position.facilityId)]) airports.add(airport);
 	}
 	return airports;
 }
