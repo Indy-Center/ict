@@ -6,18 +6,18 @@
  */
 import { adrCandidates } from './adr';
 import { routeCandidates, type Candidate } from './candidate';
-import { cdrCandidates } from './cdr';
+import { cdrCandidates, type CdrsByPair } from './cdr';
 import { toFlight, type Flight, type VatsimFlightPlan } from './flight';
 import type { NavIndex } from './path';
 import type { NavCriteria } from './pbn';
 import { flyable, hasRoute, needsCoordination, rule, type Settlement } from './settle';
-import type { Adar, Adr, AircraftClass, Cdr } from './types';
+import type { Adar, Adr, AircraftClass } from './types';
 
 /** What a flight is settled from. */
 export type Known = {
 	/** The CMS's routes: ADAR's, and the RMT, manual and event routes served with them. */
 	adars: Adar[];
-	cdrs: Cdr[];
+	cdrsByPair: CdrsByPair;
 	adrs: Adr[];
 	classes: AircraftClass[];
 	navCriteria: NavCriteria[];
@@ -64,7 +64,7 @@ type Gathering = {
 function routesAndCdrs(flight: Flight, known: Known, now: Date, anyAltitude = false) {
 	return [
 		...routeCandidates(flight, known.adars, known.classes, now, { anyAltitude }),
-		...cdrCandidates(flight, known.cdrs)
+		...cdrCandidates(flight, known.cdrsByPair)
 	];
 }
 

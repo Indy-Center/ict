@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { routeCandidates } from '../src/lib/routing/candidate';
-import { cdrCandidates } from '../src/lib/routing/cdr';
-import type { VatsimFlightPlan } from '../src/lib/routing/flight';
+import { cdrCandidates as fromPairs, cdrsByPair } from '../src/lib/routing/cdr';
+import type { Flight, VatsimFlightPlan } from '../src/lib/routing/flight';
 import { DEFAULT_NAV_CRITERIA } from '../src/lib/routing/pbn';
 import { routeTokens } from '../src/lib/routing/route-text';
 import { settle } from '../src/lib/routing/settle';
@@ -15,7 +15,31 @@ const flight = (extra: Partial<VatsimFlightPlan> = {}) =>
 
 const filedPath = (route: string) => routeTokens(route, 'KSMA', 'KSMB');
 
+/** The candidates from a list of CDRs, indexed as the CMS read indexes it. */
+const cdrCandidates = (of: Flight, cdrs: Cdr[]) => fromPairs(of, cdrsByPair(cdrs));
+
 describe('cdrCandidates', () => {
+	it('has none for a pair no CDR serves', () => {
+		const held = cdrsByPair([cdr('SMPAAAA1', { departure: 'KSMB', arrival: 'KSMA' })]);
+		expect(fromPairs(flight(), held)).toEqual([]);
+	});
+
+	it('answers each flight from one index, and leaves the index as it was', () => {
+		const held = cdrsByPair([
+			cdr('SMPCCCC1'),
+			cdr('SMPBBBB1', { arrival: 'KSMC' }),
+			cdr('SMPAAAA1')
+		]);
+		const ids = (of: Flight) => fromPairs(of, held).map((c) => c.id);
+		expect(ids(flight())).toEqual(['SMPAAAA1', 'SMPCCCC1']);
+		expect(ids(flight({ arrival: 'KSMC' }))).toEqual(['SMPBBBB1']);
+		expect([...held.values()].flat().map((c) => c.code)).toEqual([
+			'SMPCCCC1',
+			'SMPAAAA1',
+			'SMPBBBB1'
+		]);
+	});
+
 	it("takes only the flight's airport pair", () => {
 		const all = [
 			cdr('SMPAAAA1'),

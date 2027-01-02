@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { adrCandidates } from '../src/lib/routing/adr';
 import type { Candidate } from '../src/lib/routing/candidate';
-import { cdrCandidates } from '../src/lib/routing/cdr';
+import { cdrCandidates, cdrsByPair } from '../src/lib/routing/cdr';
 import type { VatsimFlightPlan } from '../src/lib/routing/flight';
 import { navIndex } from '../src/lib/routing/path';
 import { DEFAULT_NAV_CRITERIA } from '../src/lib/routing/pbn';
@@ -373,7 +373,7 @@ describe('settling a flight with ADRs', () => {
 			navEquipment: 2
 		});
 		const candidates = [
-			...cdrCandidates(f, [coded]),
+			...cdrCandidates(f, cdrsByPair([coded])),
 			...adrCandidates(f, [silent('TST00', '..TSTB010020..TSTB..')], classes)
 		];
 		expect(settle(f, candidates, DEFAULT_NAV_CRITERIA)).toMatchObject({

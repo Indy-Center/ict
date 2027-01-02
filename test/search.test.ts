@@ -101,6 +101,35 @@ describe('route search', () => {
 		expect(ids({ departure: 'KSMA', arrival: 'KSMD' })).toEqual(['R1', 'D1']);
 	});
 
+	it('converts only the CDRs of the airports searched for', () => {
+		const read: string[] = [];
+		// A CDR's route text is read only to convert it.
+		const watched = (code: string, departure: string, arrival: string) => {
+			const made = cdr(code, { departure, arrival });
+			const { routeString } = made;
+			return Object.defineProperty(made, 'routeString', {
+				get: () => (read.push(code), routeString)
+			});
+		};
+		const held = {
+			...lists,
+			cdrs: [
+				watched('SMPAB1', 'KSMA', 'KSMB'),
+				watched('SMPAC1', 'KSMA', 'KSMC'),
+				watched('SMPDB1', 'KSMD', 'KSMB')
+			]
+		};
+		const converted = (filters: Filters) => {
+			read.length = 0;
+			searchRoutes(held, filters);
+			return [...new Set(read)];
+		};
+		expect(converted({ departure: 'KSMA' })).toEqual(['SMPAB1', 'SMPAC1']);
+		expect(converted({ arrival: 'KSMB' })).toEqual(['SMPAB1', 'SMPDB1']);
+		expect(converted({ departure: 'KSMA', arrival: 'KSMB' })).toEqual(['SMPAB1']);
+		expect(converted({})).toEqual(['SMPAB1', 'SMPAC1', 'SMPDB1']);
+	});
+
 	it('finds by words in the route, its id or its notes, all of which must be there', () => {
 		expect(ids({ text: 'smpaa' })).toEqual(['A1', 'A2']);
 		expect(ids({ text: 'SMPAA V900' })).toEqual(['A2']);

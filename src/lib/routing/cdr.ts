@@ -6,14 +6,30 @@ import type { Cdr } from './types';
 /** After every candidate from the CMS's routes, whose first rank number is lower. */
 const CDR_TIER = 3;
 
+/** CDRs by departure and arrival, so a flight's are looked up and not searched for. */
+export type CdrsByPair = ReadonlyMap<string, readonly Cdr[]>;
+
+const pairOf = ({ departure, arrival }: { departure: string; arrival: string }) =>
+	`${departure} ${arrival}`;
+
+export function cdrsByPair(cdrs: Cdr[]): CdrsByPair {
+	const pairs = new Map<string, Cdr[]>();
+	for (const cdr of cdrs) {
+		const held = pairs.get(pairOf(cdr));
+		if (held) held.push(cdr);
+		else pairs.set(pairOf(cdr), [cdr]);
+	}
+	return pairs;
+}
+
 /**
  * The CDRs for the flight's airports, as candidates ICT accepts when filed and never gives
  * (ict 0013, 0014). No coordination ranks first, then the code.
  */
-export function cdrCandidates(flight: Flight, cdrs: Cdr[]): Candidate[] {
+export function cdrCandidates(flight: Flight, cdrs: CdrsByPair): Candidate[] {
 	return (
-		cdrs
-			.filter((cdr) => cdr.departure === flight.departure && cdr.arrival === flight.arrival)
+		// A copy: the index's own list is shared, and `sort` reorders in place.
+		[...(cdrs.get(pairOf(flight)) ?? [])]
 			// By code, so a CDR's place in the list is the last number of its rank.
 			.sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0))
 			.map((cdr, place) => {
