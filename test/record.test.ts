@@ -339,6 +339,31 @@ describe('how it ended', () => {
 		expect(await only()).toMatchObject({ assignedId: 'SMPADR1', result: 'amended' });
 	});
 
+	describe('for a route assigned with no fix in it', () => {
+		const adars = [...SAMPLE_ADARS];
+		afterEach(() => void SAMPLE_ADARS.splice(0, SAMPLE_ADARS.length, ...adars));
+
+		it.each([
+			['DCT', 'amended'],
+			['SMPWW', 'other']
+		])('stored as DIRECT, and departing on %s is %s', async (route, result) => {
+			const toKind = { departure: 'KSDF', arrival: 'KIND' };
+			await run(0, { pilots: [pilot('SMP1', { ...toKind, route: 'SMPXX' })] });
+			expect(await only()).toMatchObject({
+				assignedId: 'SAMPLE-SDF-IND-1',
+				assignedRoute: 'DIRECT',
+				neededReroute: true
+			});
+			// Gone since, so only the route stored can say.
+			SAMPLE_ADARS.splice(
+				SAMPLE_ADARS.findIndex(({ id }) => id === 'SAMPLE-SDF-IND-1'),
+				1
+			);
+			await run(1, { pilots: [pilot('SMP1', { ...toKind, route }, 140)] });
+			expect(await only()).toMatchObject({ assignedRoute: 'DIRECT', result });
+		});
+	});
+
 	// The page asks `hasFiled` whether a flight is on a route, to show it "Assigned". The record
 	// compares the same way, but the two don't look for an ADR alike. These are today's answers.
 	describe("where the page and the record differ on whether it's on the route", () => {
@@ -687,8 +712,8 @@ describe('the demo Worker, for trying the job by hand', () => {
 		const outOf = async (center: string) =>
 			(await rows()).filter((row) => row.center === center).map((row) => row.callsign);
 		expect((await outOf('ZYY')).sort()).toEqual(['DEMO18', 'DEMO19', 'DEMO20']);
-		expect(await outOf('ZID')).toHaveLength(24);
-		expect(count).toBe(27);
+		expect(await outOf('ZID')).toHaveLength(25);
+		expect(count).toBe(28);
 		await demo(1, 'ground');
 		expect(batch).toHaveBeenCalledTimes(1);
 

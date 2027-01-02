@@ -7,6 +7,7 @@ import type { RuledFlight } from '$lib/routing/listed';
 import { isOnRoute, isSamePath, routeTokens } from '$lib/routing/route-text';
 import type { SettledRoute } from '$lib/routing/settle';
 import { ifrFlight, settleFlight } from '$lib/routing/settle-flight';
+import { routeOfWords, routeWords } from '$lib/routing/wording';
 import { database } from './db';
 import {
 	flights,
@@ -151,7 +152,7 @@ export async function saveChoice(
 	const db = database(d1);
 	const made = {
 		choiceKind: choice?.kind ?? null,
-		choiceRoute: choice?.route?.text ?? null,
+		choiceRoute: choice?.route ? routeWords(choice.route.text) : null,
 		choiceSource: choice?.route?.source ?? null,
 		choiceId: choice?.route?.id ?? null,
 		choiceLabel: choice?.route?.label ?? null,
@@ -252,9 +253,11 @@ function resultOf(row: FlightRow, entry: Filed, routing: Routing, now: Date): Fl
 	const tokens = (route: string) => routeTokens(route, row.departure, row.arrival);
 	const departed = tokens(entry.plan.route);
 	if (isSamePath(departed, tokens(row.firstRoute))) return 'as-filed';
+	/** Whether it departed on this route, as the row stores one. */
+	const isOn = (stored: string, source: FlightRow['assignedSource']) =>
+		isOnRoute(departed, tokens(routeOfWords(stored)), source);
 	// The route a controller chose counts as the rules' does (the user, 2026-12-28).
-	const chosen = row.choiceRoute && isOnRoute(departed, tokens(row.choiceRoute), row.choiceSource);
-	if (chosen) return 'amended';
+	if (row.choiceRoute !== null && isOn(row.choiceRoute, row.choiceSource)) return 'amended';
 	if (row.assignedRoute === null) return 'other';
 
 	// The rules say which route it filed: an ADR is only the start of one, which its text alone
@@ -265,8 +268,7 @@ function resultOf(row: FlightRow, entry: Filed, routing: Routing, now: Date): Fl
 	if (filed?.source === row.assignedSource && filed?.id === row.assignedId) return 'amended';
 
 	// The rules may name another it fits, or no longer have this one, as when an event ends.
-	const onIt = isOnRoute(departed, tokens(row.assignedRoute), row.assignedSource);
-	return onIt ? 'amended' : 'other';
+	return isOn(row.assignedRoute, row.assignedSource) ? 'amended' : 'other';
 }
 
 /**
@@ -326,7 +328,8 @@ function assignmentOf({ settlement, navBasis }: RuledFlight) {
 	return {
 		settlementKind: settlement.kind,
 		settlementReason: reason,
-		assignedRoute: assigned?.text ?? null,
+		// One with no fix in it as DIRECT, so that it doesn't read as none (ict 0034).
+		assignedRoute: assigned ? routeWords(assigned.text) : null,
 		assignedSource: assigned?.source ?? null,
 		assignedId: assigned?.id ?? null,
 		assignedLabel: assigned?.label ?? null,

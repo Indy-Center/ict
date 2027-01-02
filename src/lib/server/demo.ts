@@ -176,6 +176,12 @@ const DEMO_FEED = {
 			callsign: 'DEMO28',
 			groundspeed: 0,
 			flight_plan: plan({ departure: 'KSDF', arrival: 'KCMH' })
+		},
+		// Given an ordinary route, with two silent ones to give instead: one's text, and DIRECT.
+		{
+			callsign: 'DEMO29',
+			groundspeed: 0,
+			flight_plan: plan({ departure: 'KCMH', arrival: 'KSDF' })
 		}
 	],
 	prefiles: [

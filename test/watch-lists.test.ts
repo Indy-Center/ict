@@ -334,6 +334,7 @@ describe('watch', () => {
 			DEMO23: { route: true, assumed: false, note: false },
 			DEMO25: { route: true, assumed: false, note: false },
 			DEMO27: { route: true, assumed: false, note: false },
+			DEMO29: { route: true, assumed: false, note: false },
 			DEMO3: { route: true, assumed: true, note: false },
 			DEMO4: { route: true, assumed: false, note: false },
 			DEMO6: { route: true, assumed: false, note: true }
@@ -448,6 +449,13 @@ describe('watch', () => {
 			filed: { id: 'SAMPLE-SDF-CMH-1' },
 			route: null
 		});
+		// Both kinds of text under "More routes", and not the silent route with none.
+		const offering = flights.find((f) => f.callsign === 'DEMO29');
+		expect(offering?.settlement.route?.id).toBe('SAMPLE-CMH-SDF-1');
+		expect(offering?.others.map(({ id, text }) => [id, text])).toEqual([
+			['SAMPLE-CMH-SDF-2', 'SMPHB'],
+			['SAMPLE-CMH-SDF-3', '']
+		]);
 	});
 
 	it('narrows to the airports a controller is working', async () => {
