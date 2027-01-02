@@ -12,8 +12,13 @@ import { controller, fakeFetch, pilot } from './feed';
 export const FILED = 'SMPXX SMPGA SMPYY';
 export const GIVEN = 'SMPAA SMPAB SMPAR1';
 /** An ADR, which fits FILED though an ADAR applies. */
-export const ADR = { source: 'adr', id: 'SMPADR1', route: 'SMPDP7 SMPGA SMPYY' };
-/** CDRs, without and with coordination. */
+export const ADR = {
+	artcc: 'ZID',
+	source: 'adr',
+	id: 'SMPADR1',
+	route: 'SMPDP7 SMPGA SMPYY'
+};
+/** CDRs, without and with coordination. No center's, so none is sent. */
 export const CDR = { source: 'cdr', id: 'SMPINDO1', route: 'SMPFA SMPFB' };
 export const COORDINATED_CDR = { source: 'cdr', id: 'SMPINDO2', route: 'SMPFC SMPFD' };
 

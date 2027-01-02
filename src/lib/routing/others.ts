@@ -37,7 +37,7 @@ export function otherRoutes(
 	const skip = new Set([path.join(' '), ...shown]);
 	const { candidates } = gather(flight, known, now, { anyAltitude: true, everyAdr: true });
 	const others: OtherRoute[] = [];
-	for (const { candidate, assumed } of flyable(flight, candidates, known.navCriteria).routes) {
+	for (const { candidate, assumed } of flyable(flight, candidates).routes) {
 		const text = candidate.amendTo(path);
 		const silent = candidate.source === 'adr' && !candidate.assignable;
 		if (silent || skip.has(text)) continue;
@@ -51,6 +51,7 @@ export function otherRoutes(
 			notes.push(`Update the requested altitude: ${formatAltitude(altitudes.lower)} or above.`);
 		}
 		others.push({
+			artcc: candidate.artcc,
 			id: candidate.id,
 			source: candidate.source,
 			text,

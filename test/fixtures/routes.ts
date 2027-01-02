@@ -5,7 +5,15 @@
  */
 import { toFlight, type Flight, type VatsimFlightPlan } from '../../src/lib/routing/flight';
 import type { Fix } from '../../src/lib/routing/path';
-import type { Adar, Adr, AircraftClass, Cdr } from '../../src/lib/routing/types';
+import { DEFAULT_NAV_CRITERIA, type NavCriteria } from '../../src/lib/routing/pbn';
+import type {
+	Adar,
+	Adr,
+	AircraftClass,
+	Cdr,
+	ClassCriterion,
+	IerrCriterion
+} from '../../src/lib/routing/types';
 
 /** A filed IFR plan, KSMA to KSMB at FL350, of a B738 that shows RNAV 1. */
 export function plan(overrides: Partial<VatsimFlightPlan> = {}): VatsimFlightPlan {
@@ -30,18 +38,46 @@ export function flight(overrides: Partial<VatsimFlightPlan> = {}, callsign = 'TS
 	return made.flight;
 }
 
+/** A record's list naming these of `aircraftClass`'s, all included. */
+export const classed = (...ids: string[]): ClassCriterion[] =>
+	ids.map((id) => ({ facility: 'ZYY', id, isExcluded: false }));
+
+/** The same, all excluded. */
+export const excluding = (...ids: string[]): ClassCriterion[] =>
+	classed(...ids).map((named) => ({ ...named, isExcluded: true }));
+
+/** A record's need of one of `DEFAULT_NAV_CRITERIA`. */
+export const needs = (id: string, routePriority: number | null = 1): IerrCriterion => ({
+	facility: 'ICT',
+	id,
+	routePriority
+});
+
+/** That criteria itself, as a candidate carries it. */
+export function criterion(id: string): NavCriteria {
+	const found = DEFAULT_NAV_CRITERIA.find((known) => known.id === id);
+	if (!found) throw new Error(`No criteria ${id}`);
+	return found;
+}
+
 /** An ADAR route, KSMA to KSMB, for any altitude, aircraft and equipment; it gives `SMP<id>`. */
 export function adar(id: string, overrides: Partial<Adar> = {}): Adar {
 	return {
+		artcc: 'ZYY',
 		id,
 		source: 'adar',
 		routeString: `..SMP${id}..`,
+		silentRouteString: null,
+		clearanceSupportAlphas: null,
 		departures: ['KSMA'],
 		arrivals: ['KSMB'],
 		lowerAltitude: 0,
 		upperAltitude: 99900,
-		aircraftClasses: [],
-		navRequirements: [],
+		autoRouteLimit: null,
+		classCriteria: [],
+		ierrCriteria: [],
+		departureContentCriteria: [],
+		destinationContentCriteria: [],
 		order: 1,
 		event: null,
 		...overrides
@@ -82,7 +118,7 @@ export function crossingLine(
 		lowerAltitude: 0,
 		upperAltitude: 99900,
 		airports: ['KSMA'],
-		aircraftClasses: [],
+		classCriteria: [],
 		applicability: 'direct-or-adapted',
 		prefersLine: false,
 		routeList: null,
@@ -97,17 +133,18 @@ export function crossingLine(
 /** A conventional ADR from KSMA that gives `SMPD1 SMPYY`, by the fix SMPYY; its order is 10. */
 export function adr(id: string, overrides: Partial<Adr> = {}): Adr {
 	return {
+		artcc: 'ZYY',
 		id,
 		airports: ['KSMA'],
 		lowerAltitude: 0,
 		upperAltitude: 99900,
-		aircraftClasses: [],
-		navRequirements: [],
+		classCriteria: [],
+		ierrCriteria: [],
 		order: 10,
 		autoRouteLimit: null,
 		routeString: '.SMPD1.SMPYY..',
 		silentRouteString: null,
-		clearanceText: null,
+		clearanceSupportAlphas: null,
 		procedure: null,
 		contentCriteria: [],
 		transitionFixes: [transitionFix('SMPYY')],
@@ -116,9 +153,19 @@ export function adr(id: string, overrides: Partial<Adr> = {}): Adr {
 	};
 }
 
-/** An aircraft class that covers nothing until it is given types or carriers. */
-export function aircraftClass(code: string, overrides: Partial<AircraftClass> = {}): AircraftClass {
-	return { code, label: '', types: [], carriers: [], ...overrides };
+/** An aircraft class with no filter until it is given types or carriers. */
+export function aircraftClass(id: string, overrides: Partial<AircraftClass> = {}): AircraftClass {
+	return {
+		facility: 'ZYY',
+		id,
+		label: '',
+		defined: true,
+		aircraftTypes: null,
+		carrierIds: null,
+		engineTypes: null,
+		performance: null,
+		...overrides
+	};
 }
 
 /** A fix as navigation data names one inside an airway or procedure. */

@@ -41,8 +41,9 @@ type Changes = Partial<FlightRow>;
  * what the rules assigned, and how it ended.
  *
  * Only what changed is written, all of it at once. Throws, with nothing written, when the feed, the
- * routes, the classes, the airports or the shared record itself can't be read, and when the ADRs,
- * the CDRs or the navigation data can't (the user, 2026-12-28), which the page goes on without.
+ * routes, the classes, the criteria, the airports or the shared record itself can't be read, and
+ * when the ADRs, the CDRs or the navigation data can't (the user, 2026-12-28), which the page goes
+ * on without.
  */
 export async function recordDepartures(
 	env: App.Platform['env'],

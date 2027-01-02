@@ -10,6 +10,7 @@ import {
 	tower,
 	tracon
 } from './fixtures/feed';
+import { adar } from './fixtures/routes';
 import { EMPTY_NAV, servedAdr, vnasFeed } from './fixtures/watch';
 
 // ZYY is an invented center, with invented airports: a TRACON, YYA, with a tower and an untowered
@@ -43,9 +44,9 @@ describe("a member's own center", () => {
 		const state = {
 			center: () => Response.json(ZYY) as Response,
 			airports: () => Response.json({ airports }) as Response,
-			/** Where the one ADR served, and the one ADAR, can be used from. */
-			adr: ['KYYA', 'KYYB', 'KYYD', 'Y1Y', 'KIND'],
-			adar: [] as string[]
+			/** Where the one ADR served, and the one ADAR, can be used from, and whose each is. */
+			adr: { artcc: 'ZYY', from: ['KYYA', 'KYYB', 'KYYD', 'Y1Y', 'KIND'] },
+			adar: { artcc: 'ZYY', from: [] as string[] }
 		};
 		const asked: string[] = [];
 		const departures = ['KYYA', 'KYYB', 'KYYD', 'Y1Y', 'KIND'];
@@ -54,9 +55,12 @@ describe("a member's own center", () => {
 		);
 		const answers = (): Record<string, object> => ({
 			...EMPTY_NAV,
-			adars: { adars: state.adar.length ? [servedAdar(state.adar)] : [] },
-			adrs: { adrs: [servedAdr('SMPADR1', { airports: state.adr })] },
+			adars: { adars: state.adar.from.length ? [servedAdar(state.adar)] : [] },
+			adrs: {
+				adrs: [servedAdr('SMPADR1', { artcc: state.adr.artcc, airports: state.adr.from })]
+			},
 			cdrs: { file: { uploadedAt: null }, cdrs: [] },
+			'aircraft-classes': { classes: [] },
 			'nav-criteria': { criteria: [] },
 			'arrival-procedures': { procedures: [] }
 		});
@@ -93,19 +97,15 @@ describe("a member's own center", () => {
 		return { state, asked, sees, opens };
 	}
 
-	const servedAdar = (departures: string[]) => ({
-		id: 'SMP1',
-		source: 'adar',
-		routeString: '..SMPAA..SMPAB..',
-		departures,
-		arrivals: ['KORD'],
-		lowerAltitude: 0,
-		upperAltitude: 99900,
-		aircraftClasses: [],
-		navRequirements: [],
-		order: 1,
-		event: null
-	});
+	const servedAdar = ({ artcc, from }: { artcc: string; from: string[] }) =>
+		adar('SMP1', {
+			artcc,
+			routeString: '..SMPAA..SMPAB..',
+			departures: from,
+			arrivals: ['KORD']
+		});
+	/** Another center's record, naming all of ZYY's airports. */
+	const ANOTHERS = { artcc: 'ZID', from: ['KYYA', 'KYYB', 'KYYD', 'Y1Y', 'KIND'] };
 	/** The airports read with another owning center for these, by code. */
 	const owned = (by: Record<string, string | null>) => () =>
 		Response.json({
@@ -148,10 +148,10 @@ describe("a member's own center", () => {
 		expect(asked).toHaveLength(2);
 	});
 
-	it('has no routes loaded while none served departs an airport it owns', async () => {
+	it("has no routes loaded while no record is its own, though another center's name its airports", async () => {
 		const { sees, state } = await worker();
-		state.adr = ['KIND'];
-		state.adar = ['KIND'];
+		state.adr = ANOTHERS;
+		state.adar = ANOTHERS;
 		for (const callsign of ['YYA_APP', 'YYD_TWR', 'ZYY_12_CTR', 'ZYY_TMU']) {
 			expect(await sees(callsign)).toEqual({
 				scope: { kind: 'unloaded', centers: ['ZYY'] },
@@ -161,9 +161,9 @@ describe("a member's own center", () => {
 	});
 
 	it.each([
-		['ADR', { adr: ['KIND', 'KYYD'], adar: [] }],
-		['ADAR', { adr: ['KIND'], adar: ['KYYD'] }]
-	])('has them loaded by one %s, for all of its airports', async (_, served) => {
+		['ADR', { adr: { artcc: 'ZYY', from: ['KYYD'] }, adar: ANOTHERS }],
+		['ADAR', { adr: ANOTHERS, adar: { artcc: 'ZYY', from: ['KYYD'] } }]
+	])('has them loaded by one %s of its own, for all of its airports', async (_, served) => {
 		const { sees, state } = await worker();
 		Object.assign(state, served);
 		const { scope, departures } = await sees('YYA_APP');
@@ -175,8 +175,8 @@ describe("a member's own center", () => {
 	it("leaves out an airport of a center with none loaded, and names that airport's center", async () => {
 		// The approach is on: what center leaves to it is only what center watches.
 		const { sees, state } = await worker([inZyy('2', 'YYA_APP')]);
+		// The one ADR served names them all, and is ZYY's.
 		state.airports = owned({ KYYB: 'ZXX', Y1Y: 'ZWW' });
-		state.adr = ['KYYD'];
 		const unloaded = ['ZWW', 'ZXX'];
 		expect(await sees('YYA_APP')).toMatchObject({
 			scope: { kind: 'session', airports: ['KYYA'], unloaded },
@@ -196,7 +196,7 @@ describe("a member's own center", () => {
 	it('names every center of their airports when none has any loaded', async () => {
 		const { sees, state } = await worker();
 		state.airports = owned({ KYYA: 'ZYY', KYYB: 'ZXX', Y1Y: null });
-		state.adr = ['KIND'];
+		state.adr = ANOTHERS;
 		expect((await sees('YYA_APP')).scope).toEqual({ kind: 'unloaded', centers: ['ZXX', 'ZYY'] });
 	});
 
@@ -206,7 +206,7 @@ describe("a member's own center", () => {
 		const held = airports.filter(({ code }) => code !== 'KYYD');
 		state.airports = () =>
 			Response.json({ airports: held.map((a) => (a.code === 'Y1Y' ? { ...a, artcc: null } : a)) });
-		state.adr = ['KYYA', 'Y1Y', 'YYD'];
+		state.adr.from = ['KYYA', 'Y1Y', 'YYD'];
 		const { scope, departures } = await sees('YYA_APP');
 		expect(scope).toMatchObject({ airports: ['KYYA', 'KYYB'] });
 		expect(scope).not.toHaveProperty('unloaded');

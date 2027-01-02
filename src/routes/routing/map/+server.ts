@@ -40,6 +40,7 @@ export const GET: RequestHandler = async ({ url, fetch, platform, locals }) => {
 				.filter((line) => line.points.length > 1)
 				.map((line) => ({
 					id: line.id,
+					artcc: adr.artcc,
 					adr: adr.id,
 					points: line.points,
 					crossing: lineCrossing(legs, line)?.point ?? null

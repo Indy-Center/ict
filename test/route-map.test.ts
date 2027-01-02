@@ -54,6 +54,7 @@ const flight = {
 		note: null
 	},
 	navBasis: { departure: 'shown', arrival: 'shown', pointToPoint: 'shown' },
+	unchecked: [],
 	others
 };
 /** A flight with nothing to give: it goes in the Valid list. */
@@ -79,6 +80,7 @@ function mapOf(routes: string[]): RouteMapData {
 		lines: [
 			{
 				id: 'DL950',
+				artcc: 'ZYY',
 				adr: 'SMPADRX',
 				points: [
 					{ latitude: 38.5, longitude: -86 },
@@ -715,6 +717,20 @@ describe('route map', () => {
 		await fireEvent.click(show);
 		expect(lines()).toHaveLength(0);
 		expect(rings()).toEqual([]);
+	});
+
+	it("draws two centers' lines, and their rings, that share an ADR's id and their own", async () => {
+		const { answer } = stubMap();
+		const map = mapOf([FILED, GIVEN]);
+		const [line] = map.lines;
+		map.lines = [line, { ...line, artcc: 'ZXX' }];
+		answer.next = Promise.resolve(Response.json(map));
+		await open();
+		const svg = await drawing();
+		const show = within(mapBox()).getByRole('switch', { name: 'Show ADR crossing lines' });
+		await fireEvent.click(show);
+		expect(svg.querySelectorAll('polyline[stroke-dasharray="2 4"]')).toHaveLength(2);
+		expect(svg.querySelectorAll('[data-crossing]')).toHaveLength(2);
 	});
 
 	it('lists what is not drawn, beside its route, only when there is something', async () => {

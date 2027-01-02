@@ -266,12 +266,18 @@ export const actions: Actions = {
 				? { kind: 'returned', route: settlement.route, needsCoordination: false }
 				: null
 		),
-	/** Give another of the row's routes, named by `source`, `id` and `route`, its text. */
+	/**
+	 * Give another of the row's routes, named by `artcc` (empty for none), `source`, `id` and `route`,
+	 * its text.
+	 */
 	assign: (event) =>
 		choose(event, (_, field, offered) => {
 			const route = offered.find(
-				({ source, id, text }) =>
-					source === field('source') && id === field('id') && text === field('route')
+				({ artcc, source, id, text }) =>
+					(artcc ?? '') === field('artcc') &&
+					source === field('source') &&
+					id === field('id') &&
+					text === field('route')
 			);
 			return route ? { kind: 'assigned', route, needsCoordination: route.needsCoordination } : null;
 		}),

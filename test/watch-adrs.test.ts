@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { RouteMapData } from '../src/lib/routing/path';
 import type { Adr } from '../src/lib/routing/types';
 import { CMS_ENV, centerRecord, controller, servedAirport, tracon } from './fixtures/feed';
+import { needs } from './fixtures/routes';
 import { AIRPORTS, EMPTY_NAV, adrCms, servedAdr, watchAdrs, watchOne } from './fixtures/watch';
 
 describe('watch', () => {
@@ -97,7 +98,7 @@ describe('watch', () => {
 			lowerAltitude: 0,
 			upperAltitude: 99900,
 			airports: ['KIND'],
-			aircraftClasses: [],
+			classCriteria: [],
 			applicability: 'direct-or-adapted',
 			prefersLine: false,
 			routeList: null,
@@ -156,7 +157,7 @@ describe('watch', () => {
 	});
 
 	it('tells ADRs the plan rules out, every one, from none that matched', async () => {
-		const rnav = { navRequirements: [{ criteria: 'rnav-departure', priority: 1 }] };
+		const rnav = { ierrCriteria: [needs('rnav-departure')] };
 		const silent = { routeString: null, silentRouteString: '..SMPHA..SMPHB..' };
 		const declined = { remarks: 'NAV/RNVD0 /V/' };
 		const { valid } = await watchAdrs(

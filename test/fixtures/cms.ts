@@ -3,42 +3,46 @@
 import { vi } from 'vitest';
 import type { NavCriteria } from '$lib/routing/pbn';
 import { controller, isCenterRecord, pilot, servedAirport, ZID } from './feed';
+import { adar as anAdar } from './routes';
 import { now } from './watch';
 
 /** An invented criteria in the CMS's shape, asking for nothing but what a test gives it. */
-export function criteriaNamed(criteria: string, extra: Partial<NavCriteria> = {}): NavCriteria {
+export function criteriaNamed(id: string, extra: Partial<NavCriteria> = {}): NavCriteria {
 	return {
-		criteria,
-		equipmentAnyOf: [],
-		equipmentAllOf: [],
-		surveillanceAnyOf: [],
-		qualificationJoin: 'all',
-		qualifications: [],
+		facility: 'ZYY',
+		id,
+		defined: true,
+		group: null,
+		icaoCommNavList: [],
+		corequisiteIcaoCommNavList: [],
+		icaoSurvList: null,
+		navQualification: null,
+		advancedNavCapabilityList: [],
 		...extra
 	};
 }
 
 export const ROUTING = 'https://cms.flyindycenter.com/api/routing/v1/';
-const adar = {
-	id: 'SMP-1',
+/** Where ERAM's own records are. */
+export const ERAM_ROUTING = 'https://cms.flyindycenter.com/api/routing/v2/';
+/** Where a read is, by its name. */
+export const urlOf = (name: string) =>
+	(['adars', 'adrs', 'aircraft-classes', 'nav-criteria'].includes(name) ? ERAM_ROUTING : ROUTING) +
+	name;
+const adar = anAdar('SMP-1', {
+	artcc: 'ZID',
 	source: 'manual',
 	routeString: '..SMPCA..',
 	departures: ['KIND'],
-	arrivals: ['KORD'],
-	lowerAltitude: 0,
-	upperAltitude: 99900,
-	aircraftClasses: [],
-	navRequirements: [],
-	order: 1,
-	event: null
-};
+	arrivals: ['KORD']
+});
 export const airport = { code: 'KSMC', name: 'Sample City', latitude: 37, longitude: -87 };
 /** What the CMS serves for each routing read, by its name: one route, and two airports. */
 export const bodies: Record<string, unknown> = {
-	adars: { release: {}, adars: [adar] },
-	'aircraft-classes': [],
+	adars: { releases: [], adars: [adar] },
+	'aircraft-classes': { classes: [] },
 	'nav-criteria': { release: {}, criteria: [] },
-	adrs: { release: {}, adrs: [] },
+	adrs: { releases: [], adrs: [] },
 	cdrs: { file: { uploadedAt: null }, cdrs: [] },
 	airways: { airways: [] },
 	'departure-procedures': { procedures: [] },
@@ -56,9 +60,9 @@ export function cms(routing: (name: string) => Response) {
 		if (isCenterRecord(url)) return Response.json(ZID);
 		if (url.includes('vatsim')) return Response.json({ pilots, prefiles: [] });
 		asked.push({ url, authorization: new Headers(init?.headers).get('authorization') });
-		return url.startsWith(ROUTING)
-			? routing(url.slice(ROUTING.length))
-			: new Response('', { status: 404 });
+		const name = url.slice(ROUTING.length);
+		// As the CMS would: a read asked for at the other version isn't there.
+		return url === urlOf(name) ? routing(name) : new Response('', { status: 404 });
 	}) as typeof fetch;
 	return { asked, fetcher };
 }

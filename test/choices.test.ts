@@ -22,7 +22,12 @@ import { flight } from './local-d1';
 describe("controllers' choices, shared", () => {
 	/** Two ADRs alike but for the procedure, for a flight to KMEM. */
 	const TIED = 'SMPXX SMPGF SMPYY';
-	const ALTERNATIVE = { source: 'adr', id: 'SMPADR5', route: 'SMPDP9 SMPGE SMPGF SMPYY' };
+	const ALTERNATIVE = {
+		artcc: 'ZID',
+		source: 'adr',
+		id: 'SMPADR5',
+		route: 'SMPDP9 SMPGE SMPGF SMPYY'
+	};
 
 	const { env, sky, fetcher, file, view, sees, act, rows } = routingServer();
 
@@ -83,8 +88,9 @@ describe("controllers' choices, shared", () => {
 		file(filed);
 		const applies = (await sees(ground)).flights[0].settlement.route!;
 		const { source, id, text: route } = applies;
+		const fields = { artcc: applies.artcc ?? '', source, id, route };
 		// The rules' own route for the flight: nothing to confirm.
-		expect(await act('assign', ground, { source, id, route }, filed)).toBeUndefined();
+		expect(await act('assign', ground, fields, filed)).toBeUndefined();
 		expect((await sees(approach)).flights[0]).toMatchObject({
 			settlement: { issue: 'reroute', route: { id } },
 			choice: { kind: 'assigned' },
@@ -263,7 +269,8 @@ describe("controllers' choices, shared", () => {
 		it('says an altitude to request is still to do', async () => {
 			const turboprop = { aircraft: 'DH8D/M-SDGR/L', aircraft_short: 'DH8D' };
 			sky.pilots[0].flight_plan = { ...plan({ route: FILED }), ...turboprop };
-			const low = { source: 'rmt', id: 'SAMPLE-IND-ORD-3', route: 'SMPAE SMPAD' };
+			const named = { artcc: 'ZID', source: 'rmt', id: 'SAMPLE-IND-ORD-3' };
+			const low = { ...named, route: 'SMPAE SMPAD' };
 			await act('assign', ground, { ...low, ...confirmed });
 			expect((await sees(ground)).flights[0].settlement).toMatchObject({
 				route: { id: low.id },
@@ -320,6 +327,7 @@ describe("controllers' choices, shared", () => {
 			['coordinated, on a reroute', 'coordinated', {}],
 			['return, on a reroute', 'return', {}],
 			['a route the row does not offer', 'assign', { ...ADR, id: 'SMPADR3' }],
+			["another center's route of the same id", 'assign', { ...ADR, artcc: 'ZYY' }],
 			['a route whose text has changed', 'assign', { ...ADR, route: 'SMPDP7 SMPGA' }]
 		])('refuses %s, as the flight is not as the row showed it', async (_, name, fields) => {
 			expect(await act(name, ground, { ...fields, ...confirmed })).toMatchObject(CHANGED);

@@ -17,9 +17,11 @@ import {
 	adr,
 	aircraftClass,
 	cdr,
+	classed,
 	fixAt,
 	fixRef,
 	flight,
+	needs,
 	plan,
 	transitionFix
 } from './fixtures/routes';
@@ -43,7 +45,7 @@ const departure = adr('D1', {
 	routeString: '.SMPD1.SMPYY..',
 	transitionFixes: [transitionFix('SMPYY')]
 });
-const rnavDeparture = { navRequirements: [{ criteria: 'rnav-departure', priority: 1 }] };
+const rnavDeparture = { ierrCriteria: [needs('rnav-departure')] };
 /** `R` in Item 10 with `PBN/` codes none of which is RNAV 1: the plan rules RNAV 1 out. */
 const noRnav1 = { remarks: 'PBN/B2 /V/' };
 
@@ -116,7 +118,7 @@ describe('the ADRs for a flight', () => {
 	});
 
 	const on = { name: 'On', start: '2026-06-01T10:00:00Z', end: '2026-06-01T14:00:00Z' };
-	const jets = aircraftClass('JET', { types: ['B738'] });
+	const jets = aircraftClass('JET', { aircraftTypes: ['B738'] });
 	it.each([
 		['no route is held', known(), true],
 		['a route fits', known({ adars: [adar('A')] }), false],
@@ -143,12 +145,12 @@ describe('the ADRs for a flight', () => {
 		],
 		[
 			'the only route is for a class the aircraft is in',
-			known({ adars: [adar('A', { aircraftClasses: ['JET'] })], classes: [jets] }),
+			known({ adars: [adar('A', { classCriteria: classed('JET') })], classes: [jets] }),
 			false
 		],
 		[
 			"the only route is for a class the aircraft isn't in",
-			known({ adars: [adar('A', { aircraftClasses: ['PROP'] })], classes: [jets] }),
+			known({ adars: [adar('A', { classCriteria: classed('PROP') })], classes: [jets] }),
 			true
 		],
 		[
@@ -160,6 +162,57 @@ describe('the ADRs for a flight', () => {
 		const at350 = flight({ altitude: '35000', aircraft_short: 'B738', ...noRnav1 });
 		expect(triesAdrs(at350, held, now)).toBe(tried);
 		expect(settleFlight(at350, held, now).adrsTried).toBe(tried);
+	});
+});
+
+describe("the records ICT can't evaluate for a flight", () => {
+	const lost = adar('L', { order: 1, classCriteria: classed('LOST') });
+	const noClass = "class ZYY LOST isn't defined";
+	const lostAdr = adr('D2', { order: 1, classCriteria: classed('LOST') });
+
+	it('are none for most', () => {
+		expect(settleFlight(filed, known({ adars: [adar('A')] }), now).unchecked).toEqual([]);
+		expect(settleFlight(filed, known({ adrs: [departure] }), now).unchecked).toEqual([]);
+	});
+
+	it('are named, and the flight is settled from the rest', () => {
+		const settled = settleFlight(filed, known({ adars: [lost, adar('A', { order: 2 })] }), now);
+		expect(settled.ruled).toMatchObject({ issue: 'reroute', route: { id: 'A' } });
+		expect(settled.unchecked).toEqual([{ source: 'adar', id: 'L', label: null, reason: noClass }]);
+	});
+
+	it('leave the ADRs to be tried when no other route fits', () => {
+		const settled = settleFlight(filed, known({ adars: [lost], adrs: [departure] }), now);
+		expect(settled.adrsTried).toBe(true);
+		expect(settled.ruled).toMatchObject({ route: { id: 'D1', source: 'adr' } });
+		expect(settled.unchecked).toMatchObject([{ source: 'adar', id: 'L', reason: noClass }]);
+	});
+
+	it("count a route naming a criteria that isn't defined, which isn't taken as met", () => {
+		const needy = adar('N', { order: 1, ierrCriteria: [needs('smp-unheard-of')] });
+		const settled = settleFlight(filed, known({ adars: [needy, adar('A', { order: 2 })] }), now);
+		expect(settled.ruled).toMatchObject({ route: { id: 'A' } });
+		expect(settled.unchecked).toMatchObject([
+			{ id: 'N', reason: "criteria ICT smp-unheard-of isn't defined" }
+		]);
+	});
+
+	it('count a silent ADAR, and not a silent ADR', () => {
+		const silent = { routeString: null, silentRouteString: '..SMPYY..' };
+		const held = known({ adars: [adar('S', silent)], adrs: [adr('Q', silent)] });
+		const settled = settleFlight(filed, held, now);
+		expect(settled.ruled).toMatchObject({ kind: 'valid', filed: { id: 'Q', source: 'adr' } });
+		expect(settled.unchecked).toEqual([
+			{ source: 'adar', id: 'S', label: null, reason: 'silent ADAR' }
+		]);
+	});
+
+	it('count an ADR only when the ADRs are tried', () => {
+		const tried = settleFlight(filed, known({ adrs: [lostAdr, departure] }), now);
+		expect(tried.ruled).toMatchObject({ route: { id: 'D1' } });
+		expect(tried.unchecked).toEqual([{ source: 'adr', id: 'D2', label: 'D2', reason: noClass }]);
+		const held = known({ adars: [adar('A')], adrs: [lostAdr] });
+		expect(settleFlight(filed, held, now).unchecked).toEqual([]);
 	});
 });
 
@@ -277,7 +330,9 @@ describe('whether giving a route needs coordination', () => {
 	/** A route as the list of other routes has it: whatever the requested altitude. */
 	const offered = (of: ReturnType<typeof flight>, held: Known, id: string) => {
 		const all = [
-			...routeCandidates(of, held.adars, held.classes, now, { anyAltitude: true }),
+			...routeCandidates(of, held.adars, held.classes, held.navCriteria, now, {
+				anyAltitude: true
+			}).candidates,
 			...cdrCandidates(of, held.cdrsByPair)
 		];
 		const found = all.find((candidate) => candidate.id === id);
@@ -349,6 +404,7 @@ describe('whether giving a route needs coordination', () => {
 			const here = settleFlight(of, held, now);
 			expect(here.adrsTried).toBe(false);
 			const asked = {
+				artcc: 'ZYY',
 				id: 'D1',
 				source: 'adr' as const,
 				needsCoordination: false,

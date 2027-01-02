@@ -24,7 +24,10 @@ import {
 } from './sample-routes';
 
 /** The routing data, served only to a caller carrying `CMS_API_TOKEN` (payload 0006). */
-const ROUTING = 'https://cms.flyindycenter.com/api/routing/v1';
+const ROUTING = 'https://cms.flyindycenter.com/api/routing';
+
+/** The reads that are ERAM's records, in the schema's terms (ict 0034). The rest are at v1. */
+const ERAM_READS = new Set(['adars', 'adrs', 'aircraft-classes', 'nav-criteria']);
 
 /** What of the Worker's environment says where the routing data comes from. */
 export type CmsEnv = {
@@ -64,13 +67,13 @@ export type RouteData = {
 	/** `cdrs` again, by departure and arrival. */
 	cdrsByPair: CdrsByPair;
 	cdrFile: CdrData['file'];
-	/** What each criteria a route names asks of a flight plan (ict 0017). */
+	/** What each criteria a route names asks of a flight plan (ict 0017), as the CMS serves it. */
 	navCriteria: NavCriteria[];
 	/** Every ADR ERAM applies: the parked ones are dropped as they're read. */
 	adrs: Adr[];
 	/** True while the routes are invented, because the app isn't reading the CMS. */
 	sample: boolean;
-	/** True when the CDRs or the ADRs couldn't be read, and an empty list stands in for them. */
+	/** True when the CDRs or ADRs couldn't be read, and an empty list stands in for them. */
 	partial?: boolean;
 };
 
@@ -103,7 +106,13 @@ function routingReader(fetcher: typeof fetch, env: CmsEnv) {
 	const token = env.CMS_API_TOKEN;
 	if (!token) throw new Error('CMS_API_TOKEN is not set, so the CMS routing data cannot be read');
 	return <T>(name: string, what?: string, signal?: AbortSignal) =>
-		getJson<T>(fetcher, `${ROUTING}/${name}`, token, what, signal);
+		getJson<T>(
+			fetcher,
+			`${ROUTING}/${ERAM_READS.has(name) ? 'v2' : 'v1'}/${name}`,
+			token,
+			what,
+			signal
+		);
 }
 type Reader = ReturnType<typeof routingReader>;
 
@@ -124,6 +133,10 @@ async function optional<T>(what: string, fallback: T, read: () => Promise<T>): P
 const NO_CDRS = indexed({ file: { uploadedAt: null }, cdrs: [] });
 const NO_ADRS: Adr[] = [];
 
+/** A record with neither route string says nothing to fly, and is skipped as it's read. */
+const hasRouteString = ({ routeString, silentRouteString }: Adar | Adr) =>
+	routeString !== null || silentRouteString !== null;
+
 const SAMPLE_CDR_DATA = indexed({ file: SAMPLE_CDR_FILE, cdrs: SAMPLE_CDRS });
 
 function cdrData(read: Reader): Promise<HeldCdrs> {
@@ -137,17 +150,17 @@ function cdrData(read: Reader): Promise<HeldCdrs> {
 	);
 }
 
-/** The served criteria, with the built-in copy of any the CMS doesn't serve (ict 0017). */
-async function navCriteria(read: Reader): Promise<NavCriteria[]> {
-	const served = await optional<NavCriteria[]>('Navigation criteria', [], () =>
-		criteriaCache('all', async () => {
-			const body = await read<{ criteria: NavCriteria[] }>('nav-criteria');
-			if (!Array.isArray(body.criteria)) throw new Error('CMS sent no criteria list');
-			return body.criteria;
-		})
-	);
-	const names = new Set(served.map(({ criteria }) => criteria));
-	return [...served, ...DEFAULT_NAV_CRITERIA.filter(({ criteria }) => !names.has(criteria))];
+/**
+ * The served criteria and no others: a route naming one that isn't among them isn't given. Throws
+ * when they can't be read and no copy is held (the agent's choice, not the maintainer's): without
+ * them every route that names one would be left out, and a flight that filed it rerouted.
+ */
+function navCriteria(read: Reader): Promise<NavCriteria[]> {
+	return criteriaCache('all', async () => {
+		const body = await read<{ criteria: NavCriteria[] }>('nav-criteria');
+		if (!Array.isArray(body.criteria)) throw new Error('CMS sent no criteria list');
+		return body.criteria;
+	});
 }
 
 function adrData(read: Reader): Promise<Adr[]> {
@@ -156,7 +169,7 @@ function adrData(read: Reader): Promise<Adr[]> {
 			const body = await read<{ adrs: Adr[] }>('adrs');
 			if (!Array.isArray(body.adrs)) throw new Error('CMS sent no ADR list');
 			// The only place parked records are dropped, so nothing after this sees one.
-			return body.adrs.filter((adr) => !isParked(adr));
+			return body.adrs.filter((adr) => !isParked(adr) && hasRouteString(adr));
 		})
 	);
 }
@@ -165,8 +178,8 @@ function adrData(read: Reader): Promise<Adr[]> {
  * ADARs, CDRs, ADRs, the navigation criteria and every aircraft class: all of each.
  *
  * `ROUTES_SOURCE=cms` reads the CMS; anything else serves the invented sample data. Reading the
- * CMS never falls back to it: with no token, or when the ADARs or the classes can't be read and no
- * earlier copy is held, this throws.
+ * CMS never falls back to it: with no token, or when the ADARs, the classes or the criteria can't
+ * be read and no earlier copy is held, this throws.
  */
 export async function routeData(
 	fetcher: typeof fetch,
@@ -190,9 +203,13 @@ export async function routeData(
 		adarCache('all', async () => {
 			const body = await read<{ adars: Adar[] }>('adars');
 			if (!Array.isArray(body.adars)) throw new Error('CMS sent no ADAR list');
-			return body.adars;
+			return body.adars.filter(hasRouteString);
 		}),
-		classCache('all', () => read<AircraftClass[]>('aircraft-classes')),
+		classCache('all', async () => {
+			const body = await read<{ classes: AircraftClass[] }>('aircraft-classes');
+			if (!Array.isArray(body.classes)) throw new Error('CMS sent no class list');
+			return body.classes;
+		}),
 		cdrData(read),
 		navCriteria(read),
 		adrData(read)
@@ -258,7 +275,7 @@ const askedFor = new WeakMap<NavIndex, Set<string>>();
  */
 function routeFixNames({ adars, adrs }: RouteData, index: NavIndex): string[] {
 	const texts = [
-		...adars.map((adar) => adar.routeString),
+		...adars.map((adar) => adar.routeString ?? ''),
 		...adrs.flatMap((adr) => [
 			adr.routeString ?? '',
 			...adr.transitionFixes.map(({ fix }) => fix),

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RouteMapData } from '../src/lib/routing/path';
 import { ROUTING, airport, cms, fresh, logged, refused, served, session } from './fixtures/cms';
 import { CMS_ENV } from './fixtures/feed';
+import { adr, crossingLine } from './fixtures/routes';
 import { now } from './fixtures/watch';
 
 describe('reading the CMS', () => {
@@ -453,11 +454,11 @@ describe('reading the CMS', () => {
 
 	describe('GET /routing/map', () => {
 		/** The endpoint's answer to this query, against this CMS. */
-		async function ask(query: string, fetcher: typeof fetch) {
+		async function ask(query: string, fetcher: typeof fetch, who: object = session) {
 			vi.resetModules();
 			const { GET } = await import('../src/routes/routing/map/+server');
 			const url = new URL(`https://tools.flyindycenter.com/routing/map?${query}`);
-			return GET({ url, fetch: fetcher, locals: { session }, platform: { env } } as never);
+			return GET({ url, fetch: fetcher, locals: { session: who }, platform: { env } } as never);
 		}
 
 		it.each([
@@ -471,6 +472,20 @@ describe('reading the CMS', () => {
 				body: { message: 'Give from, to and one to four routes' }
 			});
 			expect(asked).toEqual([]);
+		});
+
+		it("says whose each crossing line is, where two centers' ADRs and lines share ids", async () => {
+			const adrs = ['ZXX', 'ZYY'].map((artcc) =>
+				adr('SMPADR1', { artcc, airports: ['KSMC'], crossingLines: [crossingLine('SMPLN1')] })
+			);
+			const { fetcher } = cms((name) => (name === 'adrs' ? Response.json({ adrs }) : served(name)));
+			const staff = { roles: ['training:admin'] };
+			const response = await ask('from=KSMC&to=KSMD&route=SMPAA', fetcher, staff);
+			const { lines } = (await response.json()) as RouteMapData;
+			expect(lines.map((line) => [line.artcc, line.adr, line.id])).toEqual([
+				['ZXX', 'SMPADR1', 'SMPLN1'],
+				['ZYY', 'SMPADR1', 'SMPLN1']
+			]);
 		});
 
 		it('says nothing can be drawn when the navigation read gives nothing', async () => {

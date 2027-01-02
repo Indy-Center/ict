@@ -23,7 +23,7 @@ import type {
 } from '$lib/routing/listed';
 import { otherRoutes } from '$lib/routing/others';
 import { namesToLookUp, type NavIndex } from '$lib/routing/path';
-import { judge, type NavCriteria, type NavFlightPlan, type NavState } from '$lib/routing/pbn';
+import { DEFAULT_NAV_CRITERIA, judge, type NavFlightPlan, type NavState } from '$lib/routing/pbn';
 import { routeTokens } from '$lib/routing/route-text';
 import { coordinationOf, ifrFlight, settleFlight, triesAdrs } from '$lib/routing/settle-flight';
 import { applyChoice, hasFiled, openFlights, type OpenFlights } from './choices';
@@ -163,9 +163,10 @@ async function othersOnline(
 	}
 }
 
-function navBasis(plan: NavFlightPlan, criteria: NavCriteria[]): NavBasis {
-	const stateOf = (name: string): NavState => {
-		const found = criteria.find((known) => known.criteria === name);
+/** By ICT's own criteria, not a center's. */
+function navBasis(plan: NavFlightPlan): NavBasis {
+	const stateOf = (id: string): NavState => {
+		const found = DEFAULT_NAV_CRITERIA.find((known) => known.id === id);
 		return found ? judge(plan, found).state : 'unsure';
 	};
 	return {
@@ -194,7 +195,7 @@ export type Routing = {
 	partial?: boolean;
 };
 
-/** Reads it all. Throws when the routes, the classes or the airports can't be read. */
+/** Reads it all. Throws when the routes, the classes, the criteria or the airports can't be read. */
 export async function readRouting(
 	fetcher: typeof fetch,
 	env: CmsEnv | undefined
@@ -360,11 +361,11 @@ export function settleDepartures(
 			aircraftType: plan.aircraft_short?.toUpperCase() ?? '',
 			filedRoute: plan.route.trim(),
 			status: entry.groundspeed === null ? ('prefile' as const) : ('ground' as const),
-			navBasis: navBasis(plan, data.navCriteria)
+			navBasis: navBasis(plan)
 		};
 
 		const settled = settleFlight(flight, known, now);
-		const { adrs, ruled, adrsTried } = settled;
+		const { adrs, ruled, adrsTried, unchecked } = settled;
 		const row = open?.get(rowKey(base));
 		const { settlement, choice } = applyChoice(ruled, row, base.filedRoute, (route) =>
 			hasFiled(flight, route, routing)
@@ -383,6 +384,7 @@ export function settleDepartures(
 			altitude: flight.altitude,
 			others: all.filter(({ text }) => !shown.includes(text)),
 			adrTried: adrsTried && data.adrs.some((adr) => adr.airports.includes(departure)),
+			unchecked,
 			...(choice ? { choice } : {}),
 			...(row ? { choiceAt: row.choiceAt?.toISOString() ?? null } : {})
 		};

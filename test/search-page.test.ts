@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, within } from '@testing-library/svelte';
+import { cleanup, render, screen, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { page } from '$app/state';
 import { routeName } from '$lib/routing/wording';
@@ -49,6 +49,34 @@ describe('the route search page', () => {
 		unmount();
 		await shown('?demo&departure=KIND&arrival=MDW');
 		expect(link('SMPAA SMPAB SMPAR1')).toHaveAttribute('href', sky('KIND SMPAA SMPAB SMPAR1 KMDW'));
+	});
+
+	it('names the classes of each route, an excluded one as not it', async () => {
+		const data = await show('?demo&arrival=MDW&source=adar');
+		const classesOf = (id: string) =>
+			within(screen.getByText(`ADAR ${id}`).closest('tr')!).getAllByRole('cell')[4];
+		expect(classesOf('SAMPLE-IND-MDW-1')).toHaveTextContent(/^Any, not SMPPROP$/);
+		expect(classesOf('SAMPLE-IND-ORD-1')).toHaveTextContent(/^SMPJET$/);
+		expect(classesOf('SAMPLE-IND-ORD-2')).toHaveTextContent(/^Any$/);
+
+		cleanup();
+		const classes = [
+			{ facility: 'ZYY', id: 'SMPOUT1', isExcluded: true },
+			{ facility: 'ZYY', id: 'SMPIN1', isExcluded: false },
+			{ facility: 'ZYY', id: 'SMPIN2', isExcluded: false },
+			{ facility: 'ZYY', id: 'SMPOUT2', isExcluded: true }
+		];
+		const routes = [{ ...data.routes[0], id: 'SMPBOTH', classes }];
+		render(SearchPage, { props: { data: { ...data, routes } } } as never);
+		expect(classesOf('SMPBOTH')).toHaveTextContent(/^SMPIN1 SMPIN2, not SMPOUT1, not SMPOUT2$/);
+	});
+
+	it("lists two centers' routes that are alike in all but whose they are", async () => {
+		const data = await show('?demo&arrival=MDW&source=adar');
+		cleanup();
+		const routes = ['ZXX', 'ZYY'].map((artcc) => ({ ...data.routes[0], id: 'SMPSAME', artcc }));
+		render(SearchPage, { props: { data: { ...data, routes } } } as never);
+		expect(screen.getAllByText('ADAR SMPSAME')).toHaveLength(2);
 	});
 
 	it('fills the form from the address, and says when nothing fits', async () => {

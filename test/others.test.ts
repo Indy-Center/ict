@@ -6,7 +6,7 @@ import { DEFAULT_NAV_CRITERIA } from '../src/lib/routing/pbn';
 import { needsCoordination, type Settlement } from '../src/lib/routing/settle';
 import { settleFlight } from '../src/lib/routing/settle-flight';
 import type { Adar, Adr, Cdr } from '../src/lib/routing/types';
-import { adar, adr, aircraftClass, cdr as aCdr, flight } from './fixtures/routes';
+import { adar, adr, aircraftClass, cdr as aCdr, classed, flight, needs } from './fixtures/routes';
 
 // Invented airports, fixes, routes and classes.
 const now = new Date('2026-01-01T00:00:00Z');
@@ -27,10 +27,9 @@ const route = (id: string, routeString: string, extra: Partial<Adar> = {}) =>
 const cdr = (code: string, between: string, extra: Partial<Cdr> = {}) =>
 	aCdr(code, { departureFix: null, routeString: `KSMA ${between} KSMB`, ...extra });
 
-const rnavDeparture = [{ criteria: 'rnav-departure', priority: 1 }];
 const classes = [
-	aircraftClass('JET', { label: 'Jets', types: ['B738'] }),
-	aircraftClass('PROP', { label: 'Props', types: ['C172'] })
+	aircraftClass('JET', { label: 'Jets', aircraftTypes: ['B738'] }),
+	aircraftClass('PROP', { label: 'Props', aircraftTypes: ['C172'] })
 ];
 
 function others(
@@ -64,6 +63,7 @@ describe('the other routes for a flight', () => {
 		});
 		expect(found).toEqual([
 			{
+				artcc: 'ZYY',
 				id: 'A1',
 				source: 'adar',
 				label: null,
@@ -72,6 +72,7 @@ describe('the other routes for a flight', () => {
 				needsCoordination: false
 			},
 			{
+				artcc: null,
 				id: 'SMPSMAB1',
 				source: 'cdr',
 				label: 'SMPSMAB1',
@@ -80,6 +81,7 @@ describe('the other routes for a flight', () => {
 				needsCoordination: false
 			},
 			{
+				artcc: 'ZYY',
 				id: 'ADR1',
 				source: 'adr',
 				label: 'ADR1',
@@ -133,9 +135,30 @@ describe('the other routes for a flight', () => {
 			expect(flags({ adars })).toEqual({ A1: false, A2: false, A3: true });
 		});
 
+		it("is yes for a lower route of another center's with the id of the one given", () => {
+			const found = (known: Parameters<typeof others>[1]) =>
+				others(flight(), known).map((o) => [o.artcc, o.id, o.text, o.needsCoordination]);
+			const adars = [
+				route('A1', '..SMPAA.', { artcc: 'ZXX' }),
+				route('A1', '..SMPAB.', { artcc: 'ZYY', order: 2 })
+			];
+			expect(found({ adars })).toEqual([
+				['ZXX', 'A1', 'SMPAA', false],
+				['ZYY', 'A1', 'SMPAB', true]
+			]);
+			const departures = [
+				adr('ADR1', { artcc: 'ZXX', order: 1 }),
+				adr('ADR1', { artcc: 'ZYY', order: 2, routeString: '.SMPD2.SMPYY..' })
+			];
+			expect(found({ adrs: departures })).toEqual([
+				['ZXX', 'ADR1', 'SMPD1 SMPYY', false],
+				['ZYY', 'ADR1', 'SMPD2 SMPYY', true]
+			]);
+		});
+
 		it('is yes for the conventional route when the RNAV one is given', () => {
 			const rnav = route('A2', '..SMPAB.', {
-				navRequirements: [{ criteria: 'rnav-departure', priority: 1 }]
+				ierrCriteria: [needs('rnav-departure')]
 			});
 			expect(flags({ adars: [given, rnav] })).toEqual({ A1: true, A2: false });
 		});
@@ -186,13 +209,13 @@ describe('the other routes for a flight', () => {
 	});
 
 	it('leaves out a route for another aircraft class', () => {
-		const routes = [route('P', '..SMPAA.', { aircraftClasses: ['PROP'] })];
+		const routes = [route('P', '..SMPAA.', { classCriteria: classed('PROP') })];
 		expect(others(flight({ aircraft_short: 'B738' }), { adars: routes })).toEqual([]);
 	});
 
 	describe('by what the plan shows', () => {
 		const routes = [
-			route('RNAV', '.SMPD1.SMPAA.', { navRequirements: rnavDeparture }),
+			route('RNAV', '.SMPD1.SMPAA.', { ierrCriteria: [needs('rnav-departure')] }),
 			route('CONV', '..SMPBA.')
 		];
 

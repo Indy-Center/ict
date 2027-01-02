@@ -161,6 +161,9 @@
 		});
 	});
 
+	/** By center too: two centers' ADRs can share an id, and their lines one as well. */
+	const keyOf = ({ artcc, adr, id }: RouteMapData['lines'][number]) => `${artcc} ${adr} ${id}`;
+
 	type Position = { latitude: number; longitude: number };
 
 	/**
@@ -278,7 +281,7 @@
 				.map(({ label }) => label)
 				.join(' and ')}, {departure} to {arrival}"
 		>
-			{#each lines as line (line.adr + line.id)}
+			{#each lines as line (keyOf(line))}
 				<polyline
 					points={path(line.points.map(place))}
 					fill="none"
@@ -303,7 +306,7 @@
 					{/each}
 				</g>
 			{/each}
-			{#each lines as line (line.adr + line.id)}
+			{#each lines as line (keyOf(line))}
 				{#if line.crossing}
 					{@const { x, y } = place(line.crossing)}
 					<circle

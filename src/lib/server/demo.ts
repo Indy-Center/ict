@@ -129,7 +129,31 @@ const DEMO_FEED = {
 		{ callsign: 'DEMO19', groundspeed: 0, flight_plan: plan({ departure: 'PYYD' }) },
 		{ callsign: 'DEMO20', groundspeed: 0, flight_plan: plan({ departure: 'KYYC' }) },
 		// Out of the third, which has no routes loaded: on nobody's lists.
-		{ callsign: 'DEMO21', groundspeed: 0, flight_plan: plan({ departure: 'KXXA' }) }
+		{ callsign: 'DEMO21', groundspeed: 0, flight_plan: plan({ departure: 'KXXA' }) },
+		// In the class the pair's first route excludes: given the next one.
+		{
+			callsign: 'DEMO22',
+			groundspeed: 0,
+			flight_plan: plan({
+				aircraft: 'C172/L-SDGR/S',
+				aircraft_faa: 'C172/G',
+				aircraft_short: 'C172',
+				arrival: 'KMDW',
+				altitude: '8000'
+			})
+		},
+		// Two of the pair's routes can't be evaluated: settled from the third, one to reroute and one
+		// that filed it.
+		{
+			callsign: 'DEMO23',
+			groundspeed: 0,
+			flight_plan: plan({ departure: 'KSDF' })
+		},
+		{
+			callsign: 'DEMO24',
+			groundspeed: 0,
+			flight_plan: plan({ departure: 'KSDF', route: 'SMPCC SMPAD' })
+		}
 	],
 	prefiles: [
 		// G but no R in Item 10: the RNAV route over the conventional one, marked as assumed.

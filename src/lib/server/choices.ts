@@ -46,7 +46,10 @@ export async function openFlights(db: Database, universe: Universe): Promise<Ope
 /** The route a choice names, null when it names none. */
 function chosenRoute(row: OpenFlight): SettledRoute | null {
 	const { choiceRoute: text, choiceSource: source, choiceId: id, choiceLabel: label } = row;
-	return text !== null && source !== null && id !== null ? { id, source, text, label } : null;
+	// The row doesn't keep whose record it is.
+	return text !== null && source !== null && id !== null
+		? { artcc: null, id, source, text, label }
+		: null;
 }
 
 /**
@@ -94,7 +97,7 @@ export function applyChoice(
 export function hasFiled(
 	flight: Flight,
 	route: SettledRoute,
-	{ data, nav }: { data: Pick<RouteData, 'adrs' | 'classes'>; nav: NavIndex }
+	{ data, nav }: { data: Pick<RouteData, 'adrs' | 'classes' | 'navCriteria'>; nav: NavIndex }
 ): boolean {
 	const tokens = (text: string) => routeTokens(text, flight.departure, flight.arrival);
 	const filed = tokens(flight.filedRoute);
@@ -102,7 +105,8 @@ export function hasFiled(
 	if (route.source !== 'adr') return false;
 	// An ADR is only the start of a route: the pilot may have changed what comes after it.
 	const options = { anyAltitude: true, nav };
-	return adrCandidates(flight, data.adrs, data.classes, options).some(
+	const { candidates } = adrCandidates(flight, data.adrs, data.classes, data.navCriteria, options);
+	return candidates.some(
 		(candidate) => candidate.id === route.id && candidate.assignable && candidate.filedBy(filed)
 	);
 }

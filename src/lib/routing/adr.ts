@@ -1,8 +1,10 @@
-import { fitsClasses, type Candidate, type CandidateOptions } from './candidate';
+import { byFacilityAndId, judgeClasses, judgeRecord, meetsContent } from './applies';
+import type { Candidate, CandidateOptions, Sorted, Unchecked } from './candidate';
 import type { Flight } from './flight';
 import { lineCrossing, type CrossingLine } from './crossing';
 import { drawLegs, routeLegs, type DrawnLeg, type Leg, type NavIndex } from './path';
-import { follows, formatRoute, routeTokens } from './route-text';
+import type { NavCriteria } from './pbn';
+import { formatRoute, routeTokens } from './route-text';
 import type { Adr, AircraftClass } from './types';
 
 /** After every CDR, whose first rank number is lower (ict 0010). */
@@ -51,72 +53,64 @@ function fixesAlong(filed: string[], nav: NavIndex | undefined): Passed[] {
 /**
  * The ADRs that fit the flight and have a transition fix on its filed route, or a crossing line
  * across it, as candidates. An ADR replaces the route only as far as that fix; the rest is the
- * pilot's own.
+ * pilot's own. Beside them, the unchecked ones, whether or not a fix or a line would have matched.
  */
 export function adrCandidates(
 	flight: Flight,
 	adrs: Adr[],
 	classes: AircraftClass[],
+	navCriteria: NavCriteria[],
 	{ anyAltitude = false, nav }: AdrOptions = {}
-): Candidate[] {
-	const byCode = new Map(classes.map((found) => [found.code, found]));
+): Sorted {
+	const classIndex = byFacilityAndId(classes);
+	const criteriaIndex = byFacilityAndId(navCriteria);
+	const unchecked: Unchecked[] = [];
 	const path = routeTokens(flight.filedRoute, flight.departure, flight.arrival);
 	const along = fixesAlong(path, nav);
 	const draw: Draw = (filed) => (nav ? drawLegs(filed, flight.departure, flight.arrival, nav) : []);
 	const legs = draw(path);
-	const applies = (to: Applies) => appliesTo(to, flight, byCode, anyAltitude);
+	// A line whose own classes can't be evaluated isn't matched by, as one that isn't for the flight.
+	const applies = (line: CrossingLine) =>
+		covers(line, flight, anyAltitude) &&
+		judgeClasses(line.classCriteria, flight, classIndex).state === 'for';
 
 	const matched = adrs
-		.filter((adr) => fits(adr, flight, path, byCode, anyAltitude))
+		.filter((adr) => covers(adr, flight, anyAltitude) && meetsContent(adr.contentCriteria, path))
 		.flatMap((adr) => {
+			const verdict = judgeRecord(adr, flight, classIndex, criteriaIndex);
+			if (verdict.state === 'unknown') {
+				unchecked.push({ source: 'adr', id: adr.id, label: adr.id, reason: verdict.reason });
+			}
+			if (verdict.state !== 'for') return [];
 			const found = match(adr, along, legs, applies);
-			return found ? [{ adr, found }] : [];
+			return found ? [{ adr, criteria: verdict.criteria, found }] : [];
 		})
 		// How a record matched changes no rank.
 		.sort((a, b) => compareAdrs(a.adr, b.adr))
-		.map(({ adr, found }, place) => ({
+		.map(({ adr, criteria, found }, place) => ({
 			silent: isSilent(adr),
-			candidate: toCandidate(adr, found, place, nav, draw)
+			candidate: toCandidate(adr, criteria, found, place, nav, draw)
 		}));
 
 	// A silent record counts only when it's the one ERAM would choose, so never behind an ordinary
 	// one (ict 0020). The rest stay behind it, for a plan that rules it out.
 	const ordinary = matched.findIndex(({ silent }) => !silent);
-	return matched
+	const candidates = matched
 		.filter(({ silent }, place) => !silent || ordinary === -1 || place < ordinary)
 		.map(({ candidate }) => candidate);
+	return { candidates, unchecked };
 }
 
-/** What a record, and each of its crossing lines, says about who it is for. */
-type Applies = Pick<Adr, 'airports' | 'lowerAltitude' | 'upperAltitude' | 'aircraftClasses'>;
-
-function appliesTo(
-	to: Applies,
+/** Whether a record, or one of its crossing lines, is for the flight's departure and altitude. */
+function covers(
+	to: Pick<Adr, 'airports' | 'lowerAltitude' | 'upperAltitude'>,
 	flight: Flight,
-	classes: Map<string, AircraftClass>,
 	anyAltitude: boolean
 ): boolean {
 	return (
 		to.airports.includes(flight.departure) &&
 		// Assumption (ict 0019): the filed cruise altitude is the one ERAM compares.
-		(anyAltitude || (flight.altitude >= to.lowerAltitude && flight.altitude <= to.upperAltitude)) &&
-		fitsClasses(to.aircraftClasses, flight, classes)
-	);
-}
-
-function fits(
-	adr: Adr,
-	flight: Flight,
-	path: string[],
-	classes: Map<string, AircraftClass>,
-	anyAltitude: boolean
-): boolean {
-	return (
-		appliesTo(adr, flight, classes, anyAltitude) &&
-		// Assumption: the filed route has to contain one of them. ERAM's schema says only
-		// "content criteria".
-		(adr.contentCriteria.length === 0 ||
-			adr.contentCriteria.some((content) => follows(path, routeTokens(formatRoute(content)))))
+		(anyAltitude || (flight.altitude >= to.lowerAltitude && flight.altitude <= to.upperAltitude))
 	);
 }
 
@@ -194,6 +188,7 @@ function afterCrossing(filed: string[], line: CrossingLine, draw: Draw): string[
 
 function toCandidate(
 	adr: Adr,
+	requirements: NavCriteria[],
 	{ transition, line }: Match,
 	place: number,
 	nav: NavIndex | undefined,
@@ -216,10 +211,11 @@ function toCandidate(
 		);
 	};
 	return {
+		artcc: adr.artcc,
 		id: adr.id,
 		source: 'adr',
 		// None means conventional, even when the route names a procedure (ict 0021).
-		requirements: adr.navRequirements.map((needed) => needed.criteria),
+		requirements,
 		// ERAM applies a silent record for its own track: nothing to give or flag (ict 0020).
 		assignable: !silent,
 		needsCoordination: false,
@@ -296,12 +292,15 @@ function compareAdrs(a: Adr, b: Adr): number {
 	);
 }
 
-/** 0 when the record needs an RNAV procedure, 1 when it doesn't: point-to-point isn't one. */
+/**
+ * 0 when the record needs an RNAV procedure, 1 when it doesn't: point-to-point isn't one. By the
+ * criteria's id, in whatever case the file writes it.
+ */
 function withoutRnav(adr: Adr): number {
-	return Number(!adr.navRequirements.some(({ criteria }) => criteria.startsWith('rnav-')));
+	return Number(!adr.ierrCriteria.some(({ id }) => id.toLowerCase().startsWith('rnav-')));
 }
 
 function priority(adr: Adr): number {
-	const known = adr.navRequirements.flatMap((needed) => needed.priority ?? []);
+	const known = adr.ierrCriteria.flatMap((needed) => needed.routePriority ?? []);
 	return known.length > 0 ? Math.min(...known) : NO_PRIORITY;
 }

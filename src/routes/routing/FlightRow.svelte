@@ -54,6 +54,7 @@
 			| 'filedRoute'
 			| 'status'
 			| 'navBasis'
+			| 'unchecked'
 		> &
 			Partial<Pick<WatchedFlight, 'others' | 'choice'>>;
 		open?: boolean;
@@ -136,7 +137,8 @@
 
 <!-- Routes the controller could give instead, each to copy or to assign for everyone (ict 0015). -->
 {#snippet offer(routes: Offered[])}
-	{#each routes as route (route.source + route.id + route.text)}
+	<!-- By center too: two centers' routes can share an id and a text. -->
+	{#each routes as route (`${route.artcc} ${route.source} ${route.id} ${route.text}`)}
 		{@const name = routeName(route)}
 		<li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
 			<div class="min-w-0 flex-1 basis-48 space-y-1">
@@ -187,6 +189,10 @@
 				{#each tags as tag (tag)}
 					<Badge variant="gray" size="sm" pill>{tag}</Badge>
 				{/each}
+				<!-- Records ICT can't evaluate are never left out silently (ict 0034): the open row names them. -->
+				{#if flight.unchecked.length > 0}
+					<Badge variant="gray" size="sm" pill>Not checked</Badge>
+				{/if}
 				<!--
 					The action line: always a line of its own, the row's second (the user, 2026-12-27).
 					Beside the chips it was there or not by the width left over, so no two rows read alike.
@@ -284,6 +290,15 @@
 							</Badge>{/if}
 					</dd>
 				</div>
+				{#if flight.unchecked.length > 0}
+					<div>
+						<dt>Not checked</dt>
+						<!-- No key: two centers' records can share an id, and a reason with it. -->
+						{#each flight.unchecked as record}
+							<dd class="break-words">{routeName(record)}: {record.reason}</dd>
+						{/each}
+					</div>
+				{/if}
 			</DescriptionList>
 			{@render children?.()}
 			{#if others.length > 0}

@@ -146,6 +146,7 @@ describe('what is written', () => {
 	it.each([
 		['VFR', { flight_rules: 'V' }, 0],
 		['from an airport no center owns', { departure: 'KORD', arrival: 'KIND' }, 0],
+		// Though a sample route of another center's, ZYY's, departs it.
 		['from an airport whose center has no routes loaded', { departure: 'KXXA' }, 0],
 		['from an airport the CMS does not hold', { departure: 'KYYZ' }, 0],
 		['first seen already airborne', {}, 300]
@@ -156,7 +157,7 @@ describe('what is written', () => {
 
 	it('records a departure at a supported airport of any center, with the center that owns it', async () => {
 		const from = (callsign: string, departure: string) => pilot(callsign, { departure });
-		// The sample's second center, ZYY: routes depart one of its airports, KYYA.
+		// The sample's second center, ZYY, has one route of its own, from neither of these.
 		await run(0, { pilots: [from('SMP1', 'KYYB'), from('SMP2', 'KIND'), from('SMP3', 'Y1Y')] });
 
 		expect((await rows()).map((r) => [r.callsign, r.departure, r.center]).sort()).toEqual([
@@ -353,7 +354,8 @@ describe('how it ended', () => {
 		async function assigned(extra: object) {
 			await run(0, { pilots: [pilot('SMP1', extra)] });
 			const { assignedId, assignedSource, assignedRoute } = await only();
-			return { id: assignedId!, source: assignedSource!, text: assignedRoute!, label: null };
+			const named = { artcc: null, id: assignedId!, source: assignedSource! };
+			return { ...named, text: assignedRoute!, label: null };
 		}
 		/** What the page would say of the same flight, asked about that route. */
 		async function onThePage(extra: object, route: Awaited<ReturnType<typeof assigned>>) {
@@ -620,42 +622,45 @@ describe('a minute that is skipped', () => {
 		expect(logged).not.toContain('smp-invented-token');
 	});
 
-	it.each(['adrs', 'cdrs', 'airways'])(
-		"is skipped when the CMS's %s can't be read, which the page goes on without",
-		async (down) => {
-			env.ROUTES_SOURCE = 'cms';
-			env.CMS_API_TOKEN = 'smp-invented-token';
-			const answers: Record<string, object> = {
-				adars: { adars: [] },
-				'aircraft-classes': [],
-				cdrs: { file: { uploadedAt: null }, cdrs: [] },
-				'nav-criteria': { criteria: [] },
-				adrs: { adrs: [] },
-				airports: { airports: [servedAirport('IND')] },
-				airways: { airways: [] },
-				'departure-procedures': { procedures: [] },
-				'arrival-procedures': { procedures: [] }
-			};
-			const cms = (failing?: string) => (url: string) => {
-				const read = (url.split('/').pop() ?? '').split('?')[0];
-				if (read === failing) return new Response('down', { status: 503 });
-				return read in answers ? Response.json(answers[read]) : undefined;
-			};
-			// A Worker that holds no copy from an earlier read.
-			vi.resetModules();
-			const { recordDepartures: job } = await import('../src/lib/server/record');
+	// The page goes on without all but the criteria.
+	it.each([
+		['adrs', 'could not be read'],
+		['cdrs', 'could not be read'],
+		['airways', 'could not be read'],
+		['nav-criteria', 'CMS answered 503 for .*nav-criteria']
+	])("is skipped when the CMS's %s can't be read", async (down, why) => {
+		env.ROUTES_SOURCE = 'cms';
+		env.CMS_API_TOKEN = 'smp-invented-token';
+		const answers: Record<string, object> = {
+			adars: { adars: [] },
+			'aircraft-classes': { classes: [] },
+			cdrs: { file: { uploadedAt: null }, cdrs: [] },
+			'nav-criteria': { criteria: [] },
+			adrs: { adrs: [] },
+			airports: { airports: [servedAirport('IND')] },
+			airways: { airways: [] },
+			'departure-procedures': { procedures: [] },
+			'arrival-procedures': { procedures: [] }
+		};
+		const cms = (failing?: string) => (url: string) => {
+			const read = (url.split('/').pop() ?? '').split('?')[0];
+			if (read === failing) return new Response('down', { status: 503 });
+			return read in answers ? Response.json(answers[read]) : undefined;
+		};
+		// A Worker that holds no copy from an earlier read.
+		vi.resetModules();
+		const { recordDepartures: job } = await import('../src/lib/server/record');
 
-			await run(0, { cms: cms(down), job });
-			const logged = error.mock.calls.flat().map(String).join(' ');
-			expect(logged).toMatch(/Scheduled job failed: departures.*could not be read/s);
+		await run(0, { cms: cms(down), job });
+		const logged = error.mock.calls.flat().map(String).join(' ');
+		expect(logged).toMatch(new RegExp(`Scheduled job failed: departures.*${why}`, 's'));
 
-			error.mockClear();
-			vi.resetModules();
-			const again = await import('../src/lib/server/record');
-			await run(1, { cms: cms(), job: again.recordDepartures });
-			expect(error).not.toHaveBeenCalled();
-		}
-	);
+		error.mockClear();
+		vi.resetModules();
+		const again = await import('../src/lib/server/record');
+		await run(1, { cms: cms(), job: again.recordDepartures });
+		expect(error).not.toHaveBeenCalled();
+	});
 });
 
 describe('the demo Worker, for trying the job by hand', () => {
@@ -682,8 +687,8 @@ describe('the demo Worker, for trying the job by hand', () => {
 		const outOf = async (center: string) =>
 			(await rows()).filter((row) => row.center === center).map((row) => row.callsign);
 		expect((await outOf('ZYY')).sort()).toEqual(['DEMO18', 'DEMO19', 'DEMO20']);
-		expect(await outOf('ZID')).toHaveLength(17);
-		expect(count).toBe(20);
+		expect(await outOf('ZID')).toHaveLength(20);
+		expect(count).toBe(23);
 		await demo(1, 'ground');
 		expect(batch).toHaveBeenCalledTimes(1);
 

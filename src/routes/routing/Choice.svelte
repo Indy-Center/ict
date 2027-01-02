@@ -24,7 +24,7 @@
 		action: 'keep' | 'coordinated' | 'return' | 'undo' | 'assign';
 		label: string;
 		/** The route to assign, and its name as a chip has it. */
-		route?: Pick<SettledRoute, 'source' | 'id' | 'text'> & {
+		route?: Pick<SettledRoute, 'artcc' | 'source' | 'id' | 'text'> & {
 			name: string;
 			needsCoordination: boolean;
 		};
@@ -70,6 +70,7 @@
 		const fields = { callsign, departure, arrival, filedRoute };
 		for (const [name, value] of Object.entries(fields)) body.set(name, value);
 		if (route) {
+			body.set('artcc', route.artcc ?? '');
 			body.set('source', route.source);
 			body.set('id', route.id);
 			body.set('route', route.text);
