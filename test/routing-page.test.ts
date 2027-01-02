@@ -356,12 +356,14 @@ describe('route page', () => {
 		const navigation = (callsign: string) => {
 			const open = within(screen.getByText(callsign).closest('details')!);
 			const term = open.queryByText('Navigation', { selector: 'dt' });
-			const lines = term?.parentElement!.querySelectorAll('dd') ?? [];
-			return [...lines].map((dd) => dd.textContent?.replace(/\s+/g, ' ').trim());
+			if (!term) return 'no line';
+			return [...term.parentElement!.querySelectorAll('dd')].map((dd) =>
+				dd.textContent?.replace(/\s+/g, ' ').trim()
+			);
 		};
 		expect(navigation('TST9')).toEqual(['SMPQ 7 Assumed']);
 		expect(navigation('TST8')).toEqual(['SMPQ 7 Assumed', 'SMPQ 7 Assumed']);
-		expect(navigation('TST7')).toEqual([]);
+		expect(navigation('TST7')).toBe('no line');
 	});
 
 	it('keeps an open row open when the list refreshes', async () => {
