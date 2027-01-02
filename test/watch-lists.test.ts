@@ -83,6 +83,7 @@ describe('watch', () => {
 					}
 				],
 				adrTried: false,
+				unchecked: [],
 				settlement: {
 					kind: 'valid',
 					reason: 'accepted',
@@ -123,6 +124,7 @@ describe('watch', () => {
 	it('asks nothing to be coordinated for the route the flight would be given at another altitude', async () => {
 		const adar = (id: string, routeString: string, lowerAltitude: number, upperAltitude: number) =>
 			anAdar(id, {
+				artcc: 'ZID',
 				routeString,
 				departures: ['KIND'],
 				arrivals: ['KMEM'],
@@ -181,6 +183,7 @@ describe('watch', () => {
 	it('recognises no CDR while an event route that fits is in its window', async () => {
 		const event = { name: 'Invented', start: '2026-06-01T10:00:00Z', end: '2026-06-01T14:00:00Z' };
 		const served = anAdar('SMP-EVENT', {
+			artcc: 'ZID',
 			source: 'manual',
 			routeString: '..SMPEA..',
 			departures: ['KIND'],
@@ -222,6 +225,7 @@ describe('watch', () => {
 	async function judgedBy(criteria: () => Response, extra: object) {
 		const route = (id: string, routeString: string, ierrCriteria: IerrCriterion[]) =>
 			anAdar(id, {
+				artcc: 'ZID',
 				source: 'manual',
 				routeString,
 				departures: ['KIND'],
@@ -294,6 +298,7 @@ describe('watch', () => {
 			['DEMO14', 'ground', 'accepted'],
 			['DEMO15', 'ground', 'no-route'],
 			['DEMO16', 'ground', 'no-route'],
+			['DEMO24', 'ground', 'as-filed'],
 			['DEMO5', 'prefile', 'no-route'],
 			['DEMO7', 'ground', 'as-filed'],
 			['DEMO8', 'ground', 'accepted']
@@ -315,6 +320,8 @@ describe('watch', () => {
 			DEMO17: { route: true, assumed: false, note: false },
 			DEMO9: { route: true, assumed: false, note: false },
 			DEMO2: { route: true, assumed: true, note: false },
+			DEMO22: { route: true, assumed: false, note: false },
+			DEMO23: { route: true, assumed: false, note: false },
 			DEMO3: { route: true, assumed: true, note: false },
 			DEMO4: { route: true, assumed: false, note: false },
 			DEMO6: { route: true, assumed: false, note: true }
@@ -381,6 +388,32 @@ describe('watch', () => {
 			['DEMO15', false],
 			['DEMO16', true]
 		]);
+	});
+
+	it("shows in the demo the records a flight wasn't checked against, and a class left out", async () => {
+		const { flights, valid } = await demoWatch(fetcher);
+		const lists = { attention: flights, valid };
+		const withAny = Object.entries(lists).flatMap(([list, all]) =>
+			all.filter((f) => f.unchecked.length).map((f) => [list, f.callsign, f.unchecked])
+		);
+		const unchecked = [
+			{
+				source: 'adar',
+				id: 'SAMPLE-SDF-ORD-1',
+				label: null,
+				reason: "class ZID SMPLOST isn't defined"
+			},
+			{ source: 'adar', id: 'SAMPLE-SDF-ORD-2', label: null, reason: 'silent ADAR' }
+		];
+		expect(withAny).toEqual([
+			['attention', 'DEMO23', unchecked],
+			['valid', 'DEMO24', unchecked]
+		]);
+		const given = (callsign: string) =>
+			flights.find((f) => f.callsign === callsign)?.settlement.route?.id;
+		expect(given('DEMO23')).toBe('SAMPLE-SDF-ORD-3');
+		// A prop, which SAMPLE-IND-MDW-1 excludes.
+		expect(given('DEMO22')).toBe('SAMPLE-IND-ORD-2');
 	});
 
 	it('narrows to the airports a controller is working', async () => {

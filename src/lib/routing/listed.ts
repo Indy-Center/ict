@@ -3,6 +3,7 @@
  * choices make of it, and whose airports they are. Types only: the server makes the lists
  * (`src/lib/server/watch.ts`) and the page draws them.
  */
+import type { Unchecked } from './candidate';
 import type { OtherRoute } from './others';
 import type { NavState } from './pbn';
 import type { SettledRoute, Settlement } from './settle';
@@ -51,6 +52,8 @@ export type ListedFlight = {
 	others: OtherRoute[];
 	/** No route fits, so ERAM's departure routes were looked at, with some for this airport. */
 	adrTried: boolean;
+	/** The records it was settled without, since ICT can't evaluate them. Empty for most flights. */
+	unchecked: Unchecked[];
 	/** The controller's choice the row shows, and who made it. Absent while none applies. */
 	choice?: MadeChoice;
 	/**

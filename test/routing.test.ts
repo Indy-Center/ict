@@ -30,7 +30,7 @@ const classes = [
 	aircraftClass('AIR', { carrierIds: ['SMP'] })
 ];
 const candidatesOf = (f: ReturnType<typeof flight>, routes: Adar[]) =>
-	routeCandidates(f, routes, classes, DEFAULT_NAV_CRITERIA, now);
+	routeCandidates(f, routes, classes, DEFAULT_NAV_CRITERIA, now).candidates;
 
 describe('reading the flight', () => {
 	it('takes the airline from a callsign with digits after three letters', () => {
@@ -128,6 +128,43 @@ describe('routeCandidates', () => {
 		expect(ids([silent, lost, route('A')])).toEqual(['A']);
 	});
 
+	it('asks the filed route for one of its content criteria, at each end it has any for', () => {
+		const filed = flight({ route: 'SMPXX SMPYY SMPZZ' });
+		const fits = (extra: Partial<Adar>) => ids([route('A', extra)], filed).length === 1;
+		// Side by side in the filed route, and any one of them.
+		const met = ['..SMPQQ..', '..SMPXX..SMPYY..'];
+		const unmet = ['..SMPQQ..', '..SMPXX..SMPZZ..'];
+		expect(fits({ departureContentCriteria: met })).toBe(true);
+		expect(fits({ departureContentCriteria: unmet })).toBe(false);
+		expect(fits({ destinationContentCriteria: met })).toBe(true);
+		expect(fits({ destinationContentCriteria: unmet })).toBe(false);
+		// One end's doesn't stand for the other's.
+		expect(fits({ departureContentCriteria: met, destinationContentCriteria: unmet })).toBe(false);
+		expect(fits({ departureContentCriteria: unmet, destinationContentCriteria: met })).toBe(false);
+	});
+
+	it("says which it can't evaluate, of those that otherwise fit", () => {
+		const unchecked = (extra: Partial<Adar>) =>
+			routeCandidates(flight(), [route('A', extra)], classes, DEFAULT_NAV_CRITERIA, now).unchecked;
+		const lost = { classCriteria: classed('NONE') };
+		const why = (reason: string, source = 'adar') => [{ source, id: 'A', label: null, reason }];
+		const noClass = "class ZYY NONE isn't defined";
+
+		expect(unchecked(lost)).toEqual(why(noClass));
+		expect(unchecked({ ...lost, source: 'manual', event: on })).toEqual(why(noClass, 'event'));
+		const silent = { routeString: null, silentRouteString: '..SMPAA..' };
+		expect(unchecked(silent)).toEqual(why('silent ADAR'));
+		expect(unchecked({ ...silent, ...lost })).toEqual(why('silent ADAR'));
+
+		expect(unchecked({})).toEqual([]);
+		expect(unchecked({ ...lost, departures: ['KCMH'] })).toEqual([]);
+		expect(unchecked({ ...lost, arrivals: ['KMDW'] })).toEqual([]);
+		expect(unchecked({ ...lost, upperAltitude: 17000 })).toEqual([]);
+		expect(unchecked({ ...lost, event: over })).toEqual([]);
+		expect(unchecked({ ...lost, departureContentCriteria: ['..SMPQQ..'] })).toEqual([]);
+		expect(unchecked({ ...silent, classCriteria: excluding('JET') })).toEqual([]);
+	});
+
 	it('judges each of two criteria with one id by its own facility', () => {
 		// The same id twice: ZYY's asks for a letter the plan has, ZXX's for one it lacks.
 		const served = [
@@ -138,7 +175,8 @@ describe('routeCandidates', () => {
 			route(facility, { ierrCriteria: [{ facility, id: 'SMP-RULE', routePriority: 1 }] });
 		const given = (...facilities: string[]) => {
 			const f = flight();
-			return settle(f, routeCandidates(f, facilities.map(by), classes, served, now)).route?.id;
+			const { candidates } = routeCandidates(f, facilities.map(by), classes, served, now);
+			return settle(f, candidates).route?.id;
 		};
 		expect(given('ZYY')).toBe('ZYY');
 		expect(given('ZXX')).toBeUndefined();

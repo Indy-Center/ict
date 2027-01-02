@@ -107,8 +107,8 @@ describe('settling a flight with CDRs', () => {
 	const now = new Date('2026-06-01T12:00:00Z');
 	const outcome = (cdrs: Cdr[], extra: Partial<VatsimFlightPlan> = {}, routes = [route('A')]) => {
 		const f = flight(extra);
-		const candidates = [...routeCandidates(f, routes, [], [], now), ...cdrCandidates(f, cdrs)];
-		return settle(f, candidates);
+		const { candidates } = routeCandidates(f, routes, [], [], now);
+		return settle(f, [...candidates, ...cdrCandidates(f, cdrs)]);
 	};
 
 	it('accepts a filed no-coordination CDR, with the route that applies as the way back', () => {

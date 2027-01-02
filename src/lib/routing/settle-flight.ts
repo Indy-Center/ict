@@ -5,7 +5,7 @@
  * rule lives here.
  */
 import { adrCandidates } from './adr';
-import { routeCandidates, type Candidate } from './candidate';
+import { routeCandidates, type Candidate, type Unchecked } from './candidate';
 import { cdrCandidates, type CdrsByPair } from './cdr';
 import { toFlight, type Flight, type VatsimFlightPlan } from './flight';
 import type { NavIndex } from './path';
@@ -37,6 +37,8 @@ export type SettledFlight = {
 	adrs: Candidate[];
 	/** True when no route the plan allows fits the flight, so ADRs were looked at. */
 	adrsTried: boolean;
+	/** The records it was settled without, since ICT can't evaluate them; ADRs only if tried. */
+	unchecked: Unchecked[];
 };
 
 /**
@@ -62,10 +64,12 @@ type Gathering = {
 
 /** The CMS's routes that fit the flight, and the CDRs for its airports: every source but ADRs. */
 function routesAndCdrs(flight: Flight, known: Known, now: Date, anyAltitude = false) {
-	return [
-		...routeCandidates(flight, known.adars, known.classes, known.navCriteria, now, { anyAltitude }),
-		...cdrCandidates(flight, known.cdrsByPair)
-	];
+	const { adars, classes, navCriteria } = known;
+	const routes = routeCandidates(flight, adars, classes, navCriteria, now, { anyAltitude });
+	return {
+		candidates: [...routes.candidates, ...cdrCandidates(flight, known.cdrsByPair)],
+		unchecked: routes.unchecked
+	};
 }
 
 /**
@@ -74,31 +78,37 @@ function routesAndCdrs(flight: Flight, known: Known, now: Date, anyAltitude = fa
  * route the plan rules out isn't one; a route it leaves unsure is, RNAV 1 being assumed.
  */
 export function triesAdrs(flight: Flight, known: Known, now: Date): boolean {
-	return !hasRoute(flyable(flight, routesAndCdrs(flight, known, now)).routes);
+	return !hasRoute(flyable(flight, routesAndCdrs(flight, known, now).candidates).routes);
 }
 
 /**
  * Every source's candidates for the flight. Which of them the flight can fly, and which applies,
  * is `settle`'s to say; ADRs are left out here when a route fits only because matching them is
- * the costly part, and `settle` wouldn't look at them.
+ * the costly part, and `settle` wouldn't look at them. `unchecked` are the records of the sources
+ * looked at that ICT can't evaluate for the flight (ict 0034).
  */
 export function gather(flight: Flight, known: Known, now: Date, how: Gathering = {}) {
 	const routes = routesAndCdrs(flight, known, now, how.anyAltitude);
-	const adrsTried = !hasRoute(flyable(flight, routes).routes);
+	const adrsTried = !hasRoute(flyable(flight, routes.candidates).routes);
 	const adrs =
 		how.everyAdr || adrsTried
 			? adrCandidates(flight, known.adrs, known.classes, known.navCriteria, {
 					anyAltitude: how.anyAltitude,
 					nav: known.nav
 				})
-			: [];
-	return { candidates: [...routes, ...adrs], adrs, adrsTried };
+			: { candidates: [], unchecked: [] };
+	return {
+		candidates: [...routes.candidates, ...adrs.candidates],
+		adrs: adrs.candidates,
+		adrsTried,
+		unchecked: [...routes.unchecked, ...adrs.unchecked]
+	};
 }
 
 export function settleFlight(flight: Flight, known: Known, now: Date): SettledFlight {
-	const { candidates, adrs, adrsTried } = gather(flight, known, now);
+	const { candidates, adrs, adrsTried, unchecked } = gather(flight, known, now);
 	const { settlement, among } = rule(flight, candidates);
-	return { ruled: settlement, candidates: among, adrs, adrsTried };
+	return { ruled: settlement, candidates: among, adrs, adrsTried, unchecked };
 }
 
 /** A route a controller might give, as `needsCoordination` reads one, with its altitudes if any. */

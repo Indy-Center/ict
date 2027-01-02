@@ -365,7 +365,7 @@ export function settleDepartures(
 		};
 
 		const settled = settleFlight(flight, known, now);
-		const { adrs, ruled, adrsTried } = settled;
+		const { adrs, ruled, adrsTried, unchecked } = settled;
 		const row = open?.get(rowKey(base));
 		const { settlement, choice } = applyChoice(ruled, row, base.filedRoute, (route) =>
 			hasFiled(flight, route, routing)
@@ -384,6 +384,7 @@ export function settleDepartures(
 			altitude: flight.altitude,
 			others: all.filter(({ text }) => !shown.includes(text)),
 			adrTried: adrsTried && data.adrs.some((adr) => adr.airports.includes(departure)),
+			unchecked,
 			...(choice ? { choice } : {}),
 			...(row ? { choiceAt: row.choiceAt?.toISOString() ?? null } : {})
 		};

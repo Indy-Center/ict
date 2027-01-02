@@ -1,4 +1,4 @@
-import { byFacilityAndId, criteriaFor, judgeClasses } from './applies';
+import { byFacilityAndId, judgeRecord, meetsContent } from './applies';
 import type { Flight } from './flight';
 import type { NavCriteria } from './pbn';
 import { follows, formatRoute, routeTokens } from './route-text';
@@ -33,6 +33,16 @@ export type Candidate = {
 	altitudes?: { lower: number; upper: number };
 };
 
+/**
+ * A record that fits the flight by all ICT can evaluate, and names something it can't (ict 0034).
+ * Never a candidate: the flight is settled from the rest, and its row says so. `reason` is ready to
+ * show after the record's name (`routeName`).
+ */
+export type Unchecked = Pick<Candidate, 'source' | 'id' | 'label'> & { reason: string };
+
+/** What a source that names classes and criteria makes of its records for one flight. */
+export type Sorted = { candidates: Candidate[]; unchecked: Unchecked[] };
+
 /** How a source picks its candidates. */
 export type CandidateOptions = {
 	/** Keep those the requested altitude is outside of: for the list of other routes. */
@@ -53,10 +63,12 @@ function tier(route: Adar): number {
 	return route.source === 'rmt' ? 2 : 1;
 }
 
+const sourceOf = (route: Adar) => (route.event ? 'event' : route.source);
+
 /**
- * The candidates among the CMS's routes: those for the flight's airports, altitude and aircraft
- * class, an event route only inside its window. Equipment isn't looked at here, nor which of
- * them applies: `settle` does both.
+ * The candidates among the CMS's routes: those for the flight's airports, altitude, aircraft class
+ * and filed route, an event route only inside its window. Beside them, the unchecked ones.
+ * Equipment isn't looked at here, nor which of them applies: `settle` does both.
  */
 export function routeCandidates(
 	flight: Flight,
@@ -65,9 +77,11 @@ export function routeCandidates(
 	navCriteria: NavCriteria[],
 	now: Date,
 	{ anyAltitude = false }: CandidateOptions = {}
-): Candidate[] {
+): Sorted {
 	const classIndex = byFacilityAndId(classes);
 	const criteriaIndex = byFacilityAndId(navCriteria);
+	const path = routeTokens(flight.filedRoute, flight.departure, flight.arrival);
+	const unchecked: Unchecked[] = [];
 	const fitting = adars
 		.filter(
 			(route) =>
@@ -75,37 +89,42 @@ export function routeCandidates(
 				route.arrivals.includes(flight.arrival) &&
 				inEvent(route, now) &&
 				(anyAltitude ||
-					(flight.altitude >= route.lowerAltitude && flight.altitude <= route.upperAltitude))
+					(flight.altitude >= route.lowerAltitude && flight.altitude <= route.upperAltitude)) &&
+				meetsContent(route.departureContentCriteria, path) &&
+				meetsContent(route.destinationContentCriteria, path)
 		)
 		.flatMap((route) => {
-			// Waiting on unchecked records: a silent record, a class list that can't be evaluated and a
-			// criteria that isn't defined each leave the route out, and the reason is dropped.
-			if (route.routeString === null) return [];
-			if (judgeClasses(route.classCriteria, flight, classIndex).state !== 'for') return [];
-			const { criteria } = criteriaFor(route.ierrCriteria, criteriaIndex);
-			return criteria ? [{ route, text: formatRoute(route.routeString), criteria }] : [];
+			const verdict = judgeRecord(route, flight, classIndex, criteriaIndex);
+			if (verdict.state === 'not-for') return [];
+			const leave = (reason: string) => {
+				unchecked.push({ source: sourceOf(route), id: route.id, label: null, reason });
+				return [];
+			};
+			// ict 0034: ICT has no rule for a silent ADAR, whatever else it names.
+			if (route.routeString === null) return leave('silent ADAR');
+			if (verdict.state === 'unknown') return leave(verdict.reason);
+			return [{ route, text: formatRoute(route.routeString), criteria: verdict.criteria }];
 		});
 
-	return (
-		fitting
-			// By id, so a route's place in the list is the last number of its rank.
-			.sort(({ route: a }, { route: b }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-			.map(({ route, text, criteria }, place) => {
-				const parts = routeTokens(text);
-				const conventional = criteria.length === 0;
-				return {
-					id: route.id,
-					source: route.event ? 'event' : route.source,
-					requirements: criteria,
-					assignable: true,
-					needsCoordination: false,
-					filedBy: (filed) => follows(filed, parts),
-					amendTo: () => text,
-					// An RNAV route before a conventional one, then the lowest order, none last.
-					rank: [tier(route), Number(conventional), route.order ?? Infinity, place],
-					label: null,
-					altitudes: { lower: route.lowerAltitude, upper: route.upperAltitude }
-				};
-			})
-	);
+	const candidates = fitting
+		// By id, so a route's place in the list is the last number of its rank.
+		.sort(({ route: a }, { route: b }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+		.map(({ route, text, criteria }, place): Candidate => {
+			const parts = routeTokens(text);
+			const conventional = criteria.length === 0;
+			return {
+				id: route.id,
+				source: sourceOf(route),
+				requirements: criteria,
+				assignable: true,
+				needsCoordination: false,
+				filedBy: (filed) => follows(filed, parts),
+				amendTo: () => text,
+				// An RNAV route before a conventional one, then the lowest order, none last.
+				rank: [tier(route), Number(conventional), route.order ?? Infinity, place],
+				label: null,
+				altitudes: { lower: route.lowerAltitude, upper: route.upperAltitude }
+			};
+		});
+	return { candidates, unchecked };
 }

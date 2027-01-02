@@ -184,13 +184,15 @@ export const SAMPLE_CLASSES: AircraftClass[] = [
 		aircraftTypes: ['A320', 'A321', 'B737', 'B738', 'B739', 'CRJ9', 'E175']
 	}),
 	sampleClass('SMPPROP', 'Props (sample)', { aircraftTypes: ['C172', 'BE58', 'DH8D'] }),
-	sampleClass('SMPAIR', '', { carrierIds: ['DAL', 'SWA'] })
+	sampleClass('SMPAIR', '', { carrierIds: ['DAL', 'SWA'] }),
+	// Named by a route and defined nowhere, so the route can't be evaluated.
+	sampleClass('SMPLOST', '', { defined: false })
 ];
 
 /** At any altitude, for any aircraft and equipment, first in order, but for what's given. */
 function sampleAdar(
 	id: string,
-	routeString: string,
+	routeString: string | null,
 	departures: string[],
 	arrivals: string[],
 	extra: Partial<Adar> = {}
@@ -262,6 +264,16 @@ export const SAMPLE_ADARS: Adar[] = [
 	sampleAdar('SAMPLE-SDF-MIA-1', '.SMPDP6.SMPCE..SMPCF..', ['KSDF'], ['KMIA'], {
 		ierrCriteria: [needs('rnav-departure')]
 	}),
+	// Two no flight is ever given, one for a class that isn't defined and one silent, and the route
+	// every flight of the pair is settled from instead.
+	sampleAdar('SAMPLE-SDF-ORD-1', '..SMPCE..SMPAD..', ['KSDF'], ['KORD'], {
+		classCriteria: [classed('SMPLOST')]
+	}),
+	sampleAdar('SAMPLE-SDF-ORD-2', null, ['KSDF'], ['KORD'], {
+		silentRouteString: '..SMPAD..',
+		order: 2
+	}),
+	sampleAdar('SAMPLE-SDF-ORD-3', '..SMPCC..SMPAD..', ['KSDF'], ['KORD'], { order: 3 }),
 	// The only one from the second center, which makes it one with routes loaded.
 	sampleAdar('SAMPLE-YYA-ORD-1', '..SMPAE..SMPAD..', ['KYYA'], ['KORD'], { artcc: 'ZYY' })
 ];
@@ -316,7 +328,7 @@ export const SAMPLE_AIRPORTS: ServedAirport[] = [
 	airport('PYYD', 'M', 44.1, -91.2, 'ZYY'),
 	// No ICAO code.
 	{ ...airport('KY1Y', 'N', 43.1, -90.8, 'ZYY'), code: 'Y1Y', icao: null },
-	// Its third, ZXX, made up too: no sample route departs it, so it has none loaded.
+	// Its third, ZXX, made up too: no sample route is its own, so it has none loaded.
 	airport('KXXA', 'P', 44.3, -88.9, 'ZXX')
 ];
 

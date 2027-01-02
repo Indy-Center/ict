@@ -80,7 +80,7 @@ const zulu = (iso: string) => `${iso.slice(0, 10)} ${iso.slice(11, 16)}Z`;
 
 function fromAdar(adar: Adar): FoundRoute[] {
 	const { event } = adar;
-	// Waiting on a rule for silent ADARs: none is listed.
+	// ICT has no rule for a silent ADAR (ict 0034), so none is listed.
 	if (adar.routeString === null) return [];
 	const found: FoundRoute = {
 		source: event ? 'event' : adar.source,

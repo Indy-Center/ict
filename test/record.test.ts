@@ -146,6 +146,7 @@ describe('what is written', () => {
 	it.each([
 		['VFR', { flight_rules: 'V' }, 0],
 		['from an airport no center owns', { departure: 'KORD', arrival: 'KIND' }, 0],
+		// Though a sample route of another center's, ZYY's, departs it.
 		['from an airport whose center has no routes loaded', { departure: 'KXXA' }, 0],
 		['from an airport the CMS does not hold', { departure: 'KYYZ' }, 0],
 		['first seen already airborne', {}, 300]
@@ -156,7 +157,7 @@ describe('what is written', () => {
 
 	it('records a departure at a supported airport of any center, with the center that owns it', async () => {
 		const from = (callsign: string, departure: string) => pilot(callsign, { departure });
-		// The sample's second center, ZYY: routes depart one of its airports, KYYA.
+		// The sample's second center, ZYY, has one route of its own, from neither of these.
 		await run(0, { pilots: [from('SMP1', 'KYYB'), from('SMP2', 'KIND'), from('SMP3', 'Y1Y')] });
 
 		expect((await rows()).map((r) => [r.callsign, r.departure, r.center]).sort()).toEqual([
@@ -682,8 +683,8 @@ describe('the demo Worker, for trying the job by hand', () => {
 		const outOf = async (center: string) =>
 			(await rows()).filter((row) => row.center === center).map((row) => row.callsign);
 		expect((await outOf('ZYY')).sort()).toEqual(['DEMO18', 'DEMO19', 'DEMO20']);
-		expect(await outOf('ZID')).toHaveLength(17);
-		expect(count).toBe(20);
+		expect(await outOf('ZID')).toHaveLength(20);
+		expect(count).toBe(23);
 		await demo(1, 'ground');
 		expect(batch).toHaveBeenCalledTimes(1);
 

@@ -102,7 +102,8 @@ export function hasFiled(
 	if (route.source !== 'adr') return false;
 	// An ADR is only the start of a route: the pilot may have changed what comes after it.
 	const options = { anyAltitude: true, nav };
-	return adrCandidates(flight, data.adrs, data.classes, data.navCriteria, options).some(
+	const { candidates } = adrCandidates(flight, data.adrs, data.classes, data.navCriteria, options);
+	return candidates.some(
 		(candidate) => candidate.id === route.id && candidate.assignable && candidate.filedBy(filed)
 	);
 }

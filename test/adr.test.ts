@@ -29,7 +29,7 @@ const adrCandidates = (
 	adrs: Adr[],
 	classes: AircraftClass[],
 	options?: AdrOptions
-): Candidate[] => fromRecords(of, adrs, classes, DEFAULT_NAV_CRITERIA, options);
+): Candidate[] => fromRecords(of, adrs, classes, DEFAULT_NAV_CRITERIA, options).candidates;
 
 // All invented: fixes start TST, procedures end in a digit, ADR ids and class ids are made up.
 /** This file's record: it gives `TSTA TSTB`, by the fix TSTB, to a flight of any altitude. */
@@ -107,6 +107,30 @@ describe('which ADRs fit a flight', () => {
 
 	it("leaves out one naming a criteria that isn't defined", () => {
 		expect(fits({ ierrCriteria: [needs('smp-unheard-of')] })).toBe(false);
+	});
+
+	it("says which it can't evaluate, of those that otherwise fit, matched by a fix or not", () => {
+		const unchecked = (extra: Partial<Adr>, options?: AdrOptions) =>
+			fromRecords(flight(), [adr('TST01', extra)], classes, DEFAULT_NAV_CRITERIA, options)
+				.unchecked;
+		const lost = { classCriteria: classed('TSTLOST') };
+		const why = (reason: string) => [{ source: 'adr', id: 'TST01', label: 'TST01', reason }];
+		const noClass = why("class ZYY TSTLOST isn't defined");
+
+		expect(unchecked(lost)).toEqual(noClass);
+		expect(unchecked({ ...lost, transitionFixes: [fix('TSTQ')] })).toEqual(noClass);
+		expect(unchecked({ ierrCriteria: [needs('smp-unheard-of')] })).toEqual(
+			why("criteria ICT smp-unheard-of isn't defined")
+		);
+
+		expect(unchecked({})).toEqual([]);
+		expect(unchecked({ ...lost, airports: ['KCMH'] })).toEqual([]);
+		expect(unchecked({ ...lost, upperAltitude: 17000 })).toEqual([]);
+		expect(unchecked({ ...lost, upperAltitude: 17000 }, { anyAltitude: true })).toEqual(noClass);
+		expect(unchecked({ ...lost, contentCriteria: ['..TSTM..'] })).toEqual([]);
+		// Not for the flight by its classes, whatever its criteria.
+		const notFor = { classCriteria: classed('TSTPROP'), ierrCriteria: [needs('smp-unheard-of')] };
+		expect(unchecked(notFor)).toEqual([]);
 	});
 
 	it('asks for one of its content criteria side by side in the filed route', () => {
@@ -241,7 +265,7 @@ describe('an ADR as a candidate', () => {
 			ierrCriteria: [{ facility: 'ZYY', id: 'RNAV-SMP', routePriority: null }]
 		});
 		const made = fromRecords(flight(), [adr('TST01', { order: 1 }), needing], classes, [upper]);
-		expect(ids(made)).toEqual(['TST02', 'TST01']);
+		expect(ids(made.candidates)).toEqual(['TST02', 'TST01']);
 	});
 
 	it('goes by the lowest of several priorities', () => {
@@ -666,6 +690,13 @@ describe('a crossing line the filed route crosses', () => {
 		expect(found(made, 'TSTA TSTL TSTY')).toMatchObject({ label: 'TST01' });
 		const other = record([line('DL1', { classCriteria: excluding('TSTPROP') })]);
 		expect(found(other, DIRECT)).toMatchObject({ label: 'TST01 · line DL1' });
+	});
+
+	it("matches no line whose classes can't be evaluated, and the record isn't unchecked for it", () => {
+		const made = record([line('DL1', { classCriteria: classed('TSTLOST') })]);
+		const sorted = fromRecords(flight(DIRECT), [made], classes, DEFAULT_NAV_CRITERIA, { nav });
+		expect(sorted).toEqual({ candidates: [], unchecked: [] });
+		expect(found(made, 'TSTA TSTL TSTY')).toMatchObject({ label: 'TST01' });
 	});
 
 	it('keeps a line the altitude is outside of for the list of other routes, with both bands', () => {

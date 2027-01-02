@@ -165,6 +165,57 @@ describe('the ADRs for a flight', () => {
 	});
 });
 
+describe("the records ICT can't evaluate for a flight", () => {
+	const lost = adar('L', { order: 1, classCriteria: classed('LOST') });
+	const noClass = "class ZYY LOST isn't defined";
+	const lostAdr = adr('D2', { order: 1, classCriteria: classed('LOST') });
+
+	it('are none for most', () => {
+		expect(settleFlight(filed, known({ adars: [adar('A')] }), now).unchecked).toEqual([]);
+		expect(settleFlight(filed, known({ adrs: [departure] }), now).unchecked).toEqual([]);
+	});
+
+	it('are named, and the flight is settled from the rest', () => {
+		const settled = settleFlight(filed, known({ adars: [lost, adar('A', { order: 2 })] }), now);
+		expect(settled.ruled).toMatchObject({ issue: 'reroute', route: { id: 'A' } });
+		expect(settled.unchecked).toEqual([{ source: 'adar', id: 'L', label: null, reason: noClass }]);
+	});
+
+	it('leave the ADRs to be tried when no other route fits', () => {
+		const settled = settleFlight(filed, known({ adars: [lost], adrs: [departure] }), now);
+		expect(settled.adrsTried).toBe(true);
+		expect(settled.ruled).toMatchObject({ route: { id: 'D1', source: 'adr' } });
+		expect(settled.unchecked).toMatchObject([{ source: 'adar', id: 'L', reason: noClass }]);
+	});
+
+	it("count a route naming a criteria that isn't defined, which isn't taken as met", () => {
+		const needy = adar('N', { order: 1, ierrCriteria: [needs('smp-unheard-of')] });
+		const settled = settleFlight(filed, known({ adars: [needy, adar('A', { order: 2 })] }), now);
+		expect(settled.ruled).toMatchObject({ route: { id: 'A' } });
+		expect(settled.unchecked).toMatchObject([
+			{ id: 'N', reason: "criteria ICT smp-unheard-of isn't defined" }
+		]);
+	});
+
+	it('count a silent ADAR, and not a silent ADR', () => {
+		const silent = { routeString: null, silentRouteString: '..SMPYY..' };
+		const held = known({ adars: [adar('S', silent)], adrs: [adr('Q', silent)] });
+		const settled = settleFlight(filed, held, now);
+		expect(settled.ruled).toMatchObject({ kind: 'valid', filed: { id: 'Q', source: 'adr' } });
+		expect(settled.unchecked).toEqual([
+			{ source: 'adar', id: 'S', label: null, reason: 'silent ADAR' }
+		]);
+	});
+
+	it('count an ADR only when the ADRs are tried', () => {
+		const tried = settleFlight(filed, known({ adrs: [lostAdr, departure] }), now);
+		expect(tried.ruled).toMatchObject({ route: { id: 'D1' } });
+		expect(tried.unchecked).toEqual([{ source: 'adr', id: 'D2', label: 'D2', reason: noClass }]);
+		const held = known({ adars: [adar('A')], adrs: [lostAdr] });
+		expect(settleFlight(filed, held, now).unchecked).toEqual([]);
+	});
+});
+
 describe('a filed CDR', () => {
 	const coded = cdr('SMPAAAA1', { routeString: 'KSMA SMPFA SMPFB KSMB' });
 	const onCdr = flight({ route: 'SMPFA SMPFB' });
@@ -281,7 +332,7 @@ describe('whether giving a route needs coordination', () => {
 		const all = [
 			...routeCandidates(of, held.adars, held.classes, held.navCriteria, now, {
 				anyAltitude: true
-			}),
+			}).candidates,
 			...cdrCandidates(of, held.cdrsByPair)
 		];
 		const found = all.find((candidate) => candidate.id === id);

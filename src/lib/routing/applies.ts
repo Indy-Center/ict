@@ -1,7 +1,8 @@
 /*
- * Who a record is for, by the classes and criteria it names (ict 0034). The only place a flight is
- * set against a class, and a class or criteria found by its name. Each rule says what it rests on:
- * the schema (ERAM's ACCriteria.xsd, ADR.xsd or ADAR.xsd), a decision, an Assumption or a Deviation.
+ * Who a record is for, by the classes, criteria and content it names (ict 0034). The only place a
+ * flight is set against any of them, and a class or criteria found by its name. Each rule says what
+ * it rests on: the schema (ERAM's ACCriteria.xsd, ADR.xsd or ADAR.xsd), a decision, an Assumption or
+ * a Deviation.
  *
  * ACCriteria.xsd, of a class: "If a flight meets the performance or engine type filter, or is in
  * the include list of aircraft types of any other Aircraft Class Criteria adapted for the [record,
@@ -12,6 +13,7 @@
  * is applicable. IsExcluded criteria must not be met to be applicable."
  */
 import type { Flight } from './flight';
+import { follows, formatRoute, routeTokens } from './route-text';
 import type { AircraftClass, ClassCriterion, IerrCriterion } from './types';
 
 type Name = { facility: string | null; id: string };
@@ -140,4 +142,41 @@ export function criteriaFor<T extends Name & { defined: boolean }>(
 		found.push(one);
 	}
 	return { criteria: found, reason: null };
+}
+
+/** Whether a record is for the flight by all it names, with the criteria it needs when it is. */
+export type RecordVerdict<T> =
+	{ state: 'for'; criteria: T[] } | { state: 'not-for' } | { state: 'unknown'; reason: string };
+
+/**
+ * A record's classes, then its criteria. One that isn't for the flight by its classes is that,
+ * whatever its criteria; one with either that can't be evaluated is unchecked, never applied
+ * (ict 0034).
+ */
+export function judgeRecord<T extends Name & { defined: boolean }>(
+	record: { classCriteria: ClassCriterion[]; ierrCriteria: IerrCriterion[] },
+	flight: Aircraft,
+	classes: ByFacilityAndId<AircraftClass>,
+	criteria: ByFacilityAndId<T>
+): RecordVerdict<T> {
+	const verdict = judgeClasses(record.classCriteria, flight, classes);
+	if (verdict.state === 'unknown') return verdict;
+	if (verdict.state === 'not-for') return { state: 'not-for' };
+	const named = criteriaFor(record.ierrCriteria, criteria);
+	return named.criteria
+		? { state: 'for', criteria: named.criteria }
+		: { state: 'unknown', reason: named.reason };
+}
+
+/**
+ * Whether a filed path, from `routeTokens()`, meets one of a record's lists of content criteria.
+ *
+ * Assumption: the filed route has to contain one of them. ERAM's schema says only "content
+ * criteria".
+ */
+export function meetsContent(contentCriteria: string[], filed: string[]): boolean {
+	return (
+		contentCriteria.length === 0 ||
+		contentCriteria.some((content) => follows(filed, routeTokens(formatRoute(content))))
+	);
 }
