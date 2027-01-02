@@ -1,8 +1,8 @@
 /*
  * Who a record is for, by the classes, criteria and content it names (ict 0034). The only place a
  * flight is set against any of them, and a class or criteria found by its name. Each rule says what
- * it rests on: the schema (ERAM's ACCriteria.xsd, ADR.xsd or ADAR.xsd), a decision, an Assumption or
- * a Deviation.
+ * it is: the schema's (ERAM's ACCriteria.xsd, ADR.xsd or ADAR.xsd), an Assumption where the schema
+ * doesn't say, or a Deviation from it.
  *
  * ACCriteria.xsd, of a class: "If a flight meets the performance or engine type filter, or is in
  * the include list of aircraft types of any other Aircraft Class Criteria adapted for the [record,
@@ -62,7 +62,8 @@ function membership(
 	const unknown = (why: string): Membership => ({ unknown: `class ${nameOf(named)} ${why}` });
 	const found = classes.get(keyOf(named));
 
-	// ict 0034: what ICT can't evaluate it says so of, and never applies.
+	// Assumption (ict 0034): a class with no definition, or with no filter, can't be evaluated. The
+	// schema says nothing of either.
 	if (!found?.defined) return unknown("isn't defined");
 	const { aircraftTypes, carrierIds, engineTypes, performance } = found;
 	if (!aircraftTypes && !carrierIds && !engineTypes && !performance) {
@@ -70,19 +71,20 @@ function membership(
 	}
 
 	if (carrierIds) {
-		// The schema's sentence says nothing of carriers, so not how they combine with another filter
-		// (routing 0009).
+		// Assumption (ict 0009): carriers beside another filter can't be evaluated. The schema's
+		// sentence says nothing of carriers, so not how the two combine.
 		if (aircraftTypes || engineTypes || performance) {
 			return unknown('has a carrier filter beside another');
 		}
-		// Routing 0009: a class of carriers alone takes their flights.
+		// Assumption (ict 0009): a class of carriers alone takes their flights.
 		return flight.airline !== null && carrierIds.includes(flight.airline) ? 'in' : 'out';
 	}
 
 	// The schema's: the type, engine and performance filters are alternatives, so a listed type is
 	// enough whatever the others ask.
 	if (aircraftTypes?.includes(flight.aircraftType)) return 'in';
-	// ict 0034: ICT has no aircraft data to meet either of these with.
+	// Deviation (ict 0034): the schema has a flight that meets either filter in the class. ICT has no
+	// aircraft data to meet one with, so it can't be evaluated.
 	if (engineTypes) return unknown('has an engine filter');
 	if (performance) return unknown('has a performance filter');
 	return 'out';
@@ -111,20 +113,23 @@ export function judgeClasses(
 	// The schema's: an exclusion comes before any inclusion. It speaks of the aircraft type; that an
 	// excluded carrier class is the same is an Assumption.
 	if (excluded.includes('in')) return { state: 'not-for', reason: null };
-	// ict 0034: the flight might be in it, so the record can't be said to be for the flight.
+	// Assumption (ict 0034): the flight might be in an excluded class that can't be evaluated, so the
+	// record can't be said to be for it.
 	const unsure = firstUnknown(excluded);
 	if (unsure) return unsure;
 	// The schema's: any one included class is enough. A list with none included is for any aircraft
 	// but the excluded.
 	if (included.length === 0 || included.includes('in')) return { state: 'for', reason: null };
-	// ict 0034: the flight is in none ICT can evaluate, and might be in one it can't.
+	// Assumption (ict 0034): a flight in none ICT can evaluate might be in one it can't, so the
+	// record can't be said not to be for it. With none such, the schema's: one must be met.
 	return firstUnknown(included) ?? { state: 'not-for', reason: null };
 }
 
 /**
- * The criteria a record names, for `judge` (`pbn.ts`) to set against the plan. One that isn't
- * defined, or isn't in the read, can't be evaluated (ict 0034), and the reason is the first such
- * one's.
+ * The criteria a record names, for `judge` (`pbn.ts`) to set against the plan.
+ *
+ * Assumption (ict 0034): one that isn't defined, or isn't in the read, can't be evaluated. The
+ * reason is the first such one's.
  *
  * Deviation: a criteria's surveillance codes and advanced navigation capabilities are read and not
  * judged, as if met. ICT doesn't read Item 10b, and NAV/ proves nothing (ict 0026).
@@ -149,9 +154,9 @@ export type RecordVerdict<T> =
 	{ state: 'for'; criteria: T[] } | { state: 'not-for' } | { state: 'unknown'; reason: string };
 
 /**
- * A record's classes, then its criteria. One that isn't for the flight by its classes is that,
- * whatever its criteria; one with either that can't be evaluated is unchecked, never applied
- * (ict 0034).
+ * A record's classes, then its criteria. The schema's: one that isn't for the flight by its classes
+ * is that, whatever its criteria. Assumption (ict 0034): one with either that can't be evaluated is
+ * unchecked, never applied.
  */
 export function judgeRecord<T extends Name & { defined: boolean }>(
 	record: { classCriteria: ClassCriterion[]; ierrCriteria: IerrCriterion[] },
