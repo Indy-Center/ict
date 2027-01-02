@@ -1,6 +1,7 @@
 // What the tests of the watch lists share: invented flights at real ZID airports, against the
 // sample routes (KIND to KORD), and a CMS that serves invented ADRs.
 import { vi } from 'vitest';
+import { DEFAULT_NAV_CRITERIA } from '$lib/routing/pbn';
 import type { Adr } from '$lib/routing/types';
 import { watch } from '$lib/server/watch';
 import {
@@ -51,17 +52,18 @@ export const listed = async (key: string, extra: object) =>
 
 /** An invented ADR in the CMS's shape: from KIND, through one fix, at any altitude. */
 export const servedAdr = (id: string, extra: Partial<Adr> = {}): Adr => ({
+	artcc: 'ZID',
 	id,
 	airports: ['KIND'],
 	lowerAltitude: 0,
 	upperAltitude: 99900,
-	aircraftClasses: [],
-	navRequirements: [],
+	classCriteria: [],
+	ierrCriteria: [],
 	order: 1,
 	autoRouteLimit: null,
 	routeString: '..SMPHA..SMPHB..',
 	silentRouteString: null,
-	clearanceText: null,
+	clearanceSupportAlphas: null,
 	procedure: null,
 	contentCriteria: [],
 	transitionFixes: [{ fix: 'SMPHB', kind: 'explicit', index: null, procedure: null }],
@@ -114,7 +116,8 @@ export function adrCms(
 		vnas: () => vnasFeed(others),
 		center: () => Response.json(center),
 		cms: (url) => {
-			if (url.endsWith('/nav-criteria')) return Response.json({ release: {}, criteria: [] });
+			if (url.endsWith('/nav-criteria')) return Response.json({ criteria: DEFAULT_NAV_CRITERIA });
+			if (url.endsWith('/aircraft-classes')) return Response.json({ classes: [] });
 			if (url.endsWith('/adrs')) return Response.json({ release: {}, adrs });
 			if (url.endsWith('/adars')) return Response.json({ adars: [] });
 			if (url.endsWith('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [] });

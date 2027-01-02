@@ -1,10 +1,34 @@
 import type { Candidate } from './candidate';
 import type { Flight } from './flight';
+import type { NavCriteria } from './pbn';
 import { routeTokens } from './route-text';
 import type { Cdr } from './types';
 
 /** After every candidate from the CMS's routes, whose first rank number is lower. */
 const CDR_TIER = 3;
+
+/** RNAV 1 in one phase of flight, as ICT asks it: `D` on departure, `A` on arrival. */
+const rnav1 = (id: string, routeNavPhase: 'D' | 'A'): NavCriteria => ({
+	facility: 'ICT',
+	id,
+	defined: true,
+	group: null,
+	icaoCommNavList: ['R'],
+	corequisiteIcaoCommNavList: [],
+	icaoSurvList: null,
+	navQualification: {
+		conjunction: 'AND',
+		data: [{ routeNavMethod: '', routeNavClass: 'RNV', routeNavPhase, routeNavLevel: 1 }]
+	},
+	advancedNavCapabilityList: []
+});
+
+/**
+ * What a CDR with RNAV parts needs. A CDR isn't ERAM's, so these are ICT's own and nothing is
+ * looked up for it (ict 0034). The FAA's number doesn't say which end has the RNAV part, so both
+ * (ict 0018).
+ */
+const CDR_RNAV: NavCriteria[] = [rnav1('rnav-departure', 'D'), rnav1('rnav-arrival', 'A')];
 
 /** CDRs by departure and arrival, so a flight's are looked up and not searched for. */
 export type CdrsByPair = ReadonlyMap<string, readonly Cdr[]>;
@@ -35,12 +59,11 @@ export function cdrCandidates(flight: Flight, cdrs: CdrsByPair): Candidate[] {
 			.map((cdr, place) => {
 				const path = routeTokens(cdr.routeString, cdr.departure, cdr.arrival);
 				const text = withoutAirports(cdr);
-				// The FAA's number doesn't say which end has the RNAV part, so both (ict 0018).
 				const rnav = cdr.navEquipment === 2 || cdr.navEquipment === 3;
 				return {
 					id: cdr.code,
 					source: 'cdr',
-					requirements: rnav ? ['rnav-departure', 'rnav-arrival'] : [],
+					requirements: rnav ? CDR_RNAV : [],
 					assignable: false,
 					needsCoordination: cdr.coordinationRequired,
 					// The whole route, so the whole path: not `follows()`.

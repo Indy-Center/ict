@@ -6,7 +6,7 @@ import { DEFAULT_NAV_CRITERIA } from '../src/lib/routing/pbn';
 import { needsCoordination, type Settlement } from '../src/lib/routing/settle';
 import { settleFlight } from '../src/lib/routing/settle-flight';
 import type { Adar, Adr, Cdr } from '../src/lib/routing/types';
-import { adar, adr, aircraftClass, cdr as aCdr, flight } from './fixtures/routes';
+import { adar, adr, aircraftClass, cdr as aCdr, classed, flight, needs } from './fixtures/routes';
 
 // Invented airports, fixes, routes and classes.
 const now = new Date('2026-01-01T00:00:00Z');
@@ -27,10 +27,9 @@ const route = (id: string, routeString: string, extra: Partial<Adar> = {}) =>
 const cdr = (code: string, between: string, extra: Partial<Cdr> = {}) =>
 	aCdr(code, { departureFix: null, routeString: `KSMA ${between} KSMB`, ...extra });
 
-const rnavDeparture = [{ criteria: 'rnav-departure', priority: 1 }];
 const classes = [
-	aircraftClass('JET', { label: 'Jets', types: ['B738'] }),
-	aircraftClass('PROP', { label: 'Props', types: ['C172'] })
+	aircraftClass('JET', { label: 'Jets', aircraftTypes: ['B738'] }),
+	aircraftClass('PROP', { label: 'Props', aircraftTypes: ['C172'] })
 ];
 
 function others(
@@ -135,7 +134,7 @@ describe('the other routes for a flight', () => {
 
 		it('is yes for the conventional route when the RNAV one is given', () => {
 			const rnav = route('A2', '..SMPAB.', {
-				navRequirements: [{ criteria: 'rnav-departure', priority: 1 }]
+				ierrCriteria: [needs('rnav-departure')]
 			});
 			expect(flags({ adars: [given, rnav] })).toEqual({ A1: true, A2: false });
 		});
@@ -186,13 +185,13 @@ describe('the other routes for a flight', () => {
 	});
 
 	it('leaves out a route for another aircraft class', () => {
-		const routes = [route('P', '..SMPAA.', { aircraftClasses: ['PROP'] })];
+		const routes = [route('P', '..SMPAA.', { classCriteria: classed('PROP') })];
 		expect(others(flight({ aircraft_short: 'B738' }), { adars: routes })).toEqual([]);
 	});
 
 	describe('by what the plan shows', () => {
 		const routes = [
-			route('RNAV', '.SMPD1.SMPAA.', { navRequirements: rnavDeparture }),
+			route('RNAV', '.SMPD1.SMPAA.', { ierrCriteria: [needs('rnav-departure')] }),
 			route('CONV', '..SMPBA.')
 		];
 

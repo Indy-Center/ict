@@ -17,9 +17,11 @@ import {
 	adr,
 	aircraftClass,
 	cdr,
+	classed,
 	fixAt,
 	fixRef,
 	flight,
+	needs,
 	plan,
 	transitionFix
 } from './fixtures/routes';
@@ -43,7 +45,7 @@ const departure = adr('D1', {
 	routeString: '.SMPD1.SMPYY..',
 	transitionFixes: [transitionFix('SMPYY')]
 });
-const rnavDeparture = { navRequirements: [{ criteria: 'rnav-departure', priority: 1 }] };
+const rnavDeparture = { ierrCriteria: [needs('rnav-departure')] };
 /** `R` in Item 10 with `PBN/` codes none of which is RNAV 1: the plan rules RNAV 1 out. */
 const noRnav1 = { remarks: 'PBN/B2 /V/' };
 
@@ -116,7 +118,7 @@ describe('the ADRs for a flight', () => {
 	});
 
 	const on = { name: 'On', start: '2026-06-01T10:00:00Z', end: '2026-06-01T14:00:00Z' };
-	const jets = aircraftClass('JET', { types: ['B738'] });
+	const jets = aircraftClass('JET', { aircraftTypes: ['B738'] });
 	it.each([
 		['no route is held', known(), true],
 		['a route fits', known({ adars: [adar('A')] }), false],
@@ -143,12 +145,12 @@ describe('the ADRs for a flight', () => {
 		],
 		[
 			'the only route is for a class the aircraft is in',
-			known({ adars: [adar('A', { aircraftClasses: ['JET'] })], classes: [jets] }),
+			known({ adars: [adar('A', { classCriteria: classed('JET') })], classes: [jets] }),
 			false
 		],
 		[
 			"the only route is for a class the aircraft isn't in",
-			known({ adars: [adar('A', { aircraftClasses: ['PROP'] })], classes: [jets] }),
+			known({ adars: [adar('A', { classCriteria: classed('PROP') })], classes: [jets] }),
 			true
 		],
 		[
@@ -277,7 +279,9 @@ describe('whether giving a route needs coordination', () => {
 	/** A route as the list of other routes has it: whatever the requested altitude. */
 	const offered = (of: ReturnType<typeof flight>, held: Known, id: string) => {
 		const all = [
-			...routeCandidates(of, held.adars, held.classes, now, { anyAltitude: true }),
+			...routeCandidates(of, held.adars, held.classes, held.navCriteria, now, {
+				anyAltitude: true
+			}),
 			...cdrCandidates(of, held.cdrsByPair)
 		];
 		const found = all.find((candidate) => candidate.id === id);

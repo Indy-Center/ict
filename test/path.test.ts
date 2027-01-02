@@ -78,7 +78,7 @@ describe('a route as legs', () => {
 			lowerAltitude: 0,
 			upperAltitude: 99900,
 			airports: ['KSMC'],
-			aircraftClasses: [],
+			classCriteria: [],
 			applicability: 'direct-or-adapted' as const,
 			prefersLine: false,
 			routeList: null,

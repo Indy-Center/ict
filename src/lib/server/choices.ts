@@ -94,7 +94,7 @@ export function applyChoice(
 export function hasFiled(
 	flight: Flight,
 	route: SettledRoute,
-	{ data, nav }: { data: Pick<RouteData, 'adrs' | 'classes'>; nav: NavIndex }
+	{ data, nav }: { data: Pick<RouteData, 'adrs' | 'classes' | 'navCriteria'>; nav: NavIndex }
 ): boolean {
 	const tokens = (text: string) => routeTokens(text, flight.departure, flight.arrival);
 	const filed = tokens(flight.filedRoute);
@@ -102,7 +102,7 @@ export function hasFiled(
 	if (route.source !== 'adr') return false;
 	// An ADR is only the start of a route: the pilot may have changed what comes after it.
 	const options = { anyAltitude: true, nav };
-	return adrCandidates(flight, data.adrs, data.classes, options).some(
+	return adrCandidates(flight, data.adrs, data.classes, data.navCriteria, options).some(
 		(candidate) => candidate.id === route.id && candidate.assignable && candidate.filedBy(filed)
 	);
 }

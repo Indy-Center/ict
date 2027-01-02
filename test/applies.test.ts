@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { byFacilityAndId, criteriaFor, judgeClasses } from '../src/lib/routing/applies';
-import type { AircraftClassV2, ClassCriterion } from '../src/lib/routing/types';
+import type { AircraftClass, ClassCriterion } from '../src/lib/routing/types';
 
 // All invented: the facilities are ZYY and ZXX, and every class and criteria id starts SMP.
 
 /** A class of ZYY's that is defined and has no filter until it is given one. */
-const aClass = (id: string, extra: Partial<AircraftClassV2> = {}): AircraftClassV2 => ({
+const aClass = (id: string, extra: Partial<AircraftClass> = {}): AircraftClass => ({
 	facility: 'ZYY',
 	id,
 	label: '',
@@ -17,7 +17,7 @@ const aClass = (id: string, extra: Partial<AircraftClassV2> = {}): AircraftClass
 	...extra
 });
 
-const climb: AircraftClassV2['performance'] = {
+const climb: AircraftClass['performance'] = {
 	climbDescentIndicator: 'CLIMB',
 	referenceAltitude: 110,
 	minAltitudeRate: 1700,

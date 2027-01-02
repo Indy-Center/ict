@@ -1,6 +1,6 @@
 import type { Candidate } from './candidate';
 import type { Flight } from './flight';
-import { judge, type NavCriteria, type NavState } from './pbn';
+import { judge, type NavState } from './pbn';
 import { routeTokens } from './route-text';
 
 export type SettledRoute = {
@@ -40,8 +40,8 @@ export type Settlement =
 type Judged = {
 	candidate: Candidate;
 	state: NavState;
-	/** The criteria ruled out, and why. */
-	ruledOut: { criteria: string; reason: string }[];
+	/** The criteria ruled out, by id, and why. */
+	ruledOut: { id: string; reason: string }[];
 };
 
 /** A route the plan allows. */
@@ -60,12 +60,11 @@ export type Able = {
  */
 export function flyable(
 	flight: Flight,
-	candidates: Candidate[],
-	criteria: NavCriteria[]
+	candidates: Candidate[]
 ): { routes: Able[]; ruledOut: Judged[] } {
 	const judged = [...candidates]
 		.sort((a, b) => compareRanks(a.rank, b.rank))
-		.map((candidate) => judgeCandidate(flight, candidate, criteria));
+		.map((candidate) => judgeCandidate(flight, candidate));
 	return {
 		routes: judged
 			.filter(({ state }) => state !== 'ruled-out')
@@ -116,8 +115,7 @@ function cascade(routes: Able[]): { among: Able[]; tier: number } {
  */
 export function rule(
 	flight: Flight,
-	candidates: Candidate[],
-	criteria: NavCriteria[]
+	candidates: Candidate[]
 ): { settlement: Settlement; among: Candidate[] } {
 	const path = routeTokens(flight.filedRoute, flight.departure, flight.arrival);
 	const toRoute = ({ candidate, assumed }: Able): SettledRoute => ({
@@ -129,7 +127,7 @@ export function rule(
 		...(candidate.byLine ? { byLine: true } : {})
 	});
 
-	const { routes, ruledOut } = flyable(flight, candidates, criteria);
+	const { routes, ruledOut } = flyable(flight, candidates);
 	const { among, tier } = cascade(routes);
 	const settled = (settlement: Settlement) => ({
 		settlement,
@@ -203,12 +201,8 @@ export function rule(
 	});
 }
 
-export function settle(
-	flight: Flight,
-	candidates: Candidate[],
-	criteria: NavCriteria[]
-): Settlement {
-	return rule(flight, candidates, criteria).settlement;
+export function settle(flight: Flight, candidates: Candidate[]): Settlement {
+	return rule(flight, candidates).settlement;
 }
 
 /**
@@ -254,19 +248,14 @@ export function compareRanks(a: number[], b: number[]): number {
 }
 
 /** The worst of what the plan says about each requirement; none means shown. */
-function judgeCandidate(flight: Flight, candidate: Candidate, criteria: NavCriteria[]): Judged {
+function judgeCandidate(flight: Flight, candidate: Candidate): Judged {
 	let state: NavState = 'shown';
 	const ruledOut: Judged['ruledOut'] = [];
-	for (const name of candidate.requirements) {
-		const found = criteria.find((known) => known.criteria === name);
-		if (!found) {
-			warnUnknown(name);
-			continue;
-		}
-		const verdict = judge(flight.plan, found);
+	for (const criteria of candidate.requirements) {
+		const verdict = judge(flight.plan, criteria);
 		if (verdict.state === 'ruled-out') {
 			state = 'ruled-out';
-			ruledOut.push({ criteria: name, reason: verdict.reason ?? '' });
+			ruledOut.push({ id: criteria.id, reason: verdict.reason ?? '' });
 		} else if (verdict.state === 'unsure' && state === 'shown') {
 			state = 'unsure';
 		}
@@ -274,17 +263,9 @@ function judgeCandidate(flight: Flight, candidate: Candidate, criteria: NavCrite
 	return { candidate, state, ruledOut };
 }
 
-const warned = new Set<string>();
-
-/** Once for each name: every flight is settled again on each refresh. */
-function warnUnknown(name: string): void {
-	if (warned.has(name)) return;
-	warned.add(name);
-	console.warn(`No definition for navigation criteria "${name}": treated as shown`);
-}
-
 function ruledOutNote({ candidate, ruledOut }: Judged): string {
-	const needing = ruledOut.some(({ criteria }) => criteria !== 'point-to-point')
+	// In whatever case the file writes the id.
+	const needing = ruledOut.some(({ id }) => id.toLowerCase() !== 'point-to-point')
 		? 'RNAV 1'
 		: 'RNAV';
 	const reasons = [...new Set(ruledOut.map(({ reason }) => reason))].join(' and ');

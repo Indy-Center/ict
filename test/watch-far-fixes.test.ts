@@ -48,7 +48,7 @@ describe('watch', () => {
 					lowerAltitude: 0,
 					upperAltitude: 99900,
 					airports: ['KIND'],
-					aircraftClasses: [],
+					classCriteria: [],
 					applicability: 'direct-or-adapted',
 					prefersLine: false,
 					routeList: null,

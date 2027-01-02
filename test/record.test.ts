@@ -620,14 +620,14 @@ describe('a minute that is skipped', () => {
 		expect(logged).not.toContain('smp-invented-token');
 	});
 
-	it.each(['adrs', 'cdrs', 'airways'])(
+	it.each(['adrs', 'cdrs', 'nav-criteria', 'airways'])(
 		"is skipped when the CMS's %s can't be read, which the page goes on without",
 		async (down) => {
 			env.ROUTES_SOURCE = 'cms';
 			env.CMS_API_TOKEN = 'smp-invented-token';
 			const answers: Record<string, object> = {
 				adars: { adars: [] },
-				'aircraft-classes': [],
+				'aircraft-classes': { classes: [] },
 				cdrs: { file: { uploadedAt: null }, cdrs: [] },
 				'nav-criteria': { criteria: [] },
 				adrs: { adrs: [] },

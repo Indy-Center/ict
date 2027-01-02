@@ -63,7 +63,7 @@ type Gathering = {
 /** The CMS's routes that fit the flight, and the CDRs for its airports: every source but ADRs. */
 function routesAndCdrs(flight: Flight, known: Known, now: Date, anyAltitude = false) {
 	return [
-		...routeCandidates(flight, known.adars, known.classes, now, { anyAltitude }),
+		...routeCandidates(flight, known.adars, known.classes, known.navCriteria, now, { anyAltitude }),
 		...cdrCandidates(flight, known.cdrsByPair)
 	];
 }
@@ -74,7 +74,7 @@ function routesAndCdrs(flight: Flight, known: Known, now: Date, anyAltitude = fa
  * route the plan rules out isn't one; a route it leaves unsure is, RNAV 1 being assumed.
  */
 export function triesAdrs(flight: Flight, known: Known, now: Date): boolean {
-	return !hasRoute(flyable(flight, routesAndCdrs(flight, known, now), known.navCriteria).routes);
+	return !hasRoute(flyable(flight, routesAndCdrs(flight, known, now)).routes);
 }
 
 /**
@@ -84,10 +84,10 @@ export function triesAdrs(flight: Flight, known: Known, now: Date): boolean {
  */
 export function gather(flight: Flight, known: Known, now: Date, how: Gathering = {}) {
 	const routes = routesAndCdrs(flight, known, now, how.anyAltitude);
-	const adrsTried = !hasRoute(flyable(flight, routes, known.navCriteria).routes);
+	const adrsTried = !hasRoute(flyable(flight, routes).routes);
 	const adrs =
 		how.everyAdr || adrsTried
-			? adrCandidates(flight, known.adrs, known.classes, {
+			? adrCandidates(flight, known.adrs, known.classes, known.navCriteria, {
 					anyAltitude: how.anyAltitude,
 					nav: known.nav
 				})
@@ -97,7 +97,7 @@ export function gather(flight: Flight, known: Known, now: Date, how: Gathering =
 
 export function settleFlight(flight: Flight, known: Known, now: Date): SettledFlight {
 	const { candidates, adrs, adrsTried } = gather(flight, known, now);
-	const { settlement, among } = rule(flight, candidates, known.navCriteria);
+	const { settlement, among } = rule(flight, candidates);
 	return { ruled: settlement, candidates: among, adrs, adrsTried };
 }
 

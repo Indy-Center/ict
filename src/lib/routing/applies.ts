@@ -12,7 +12,7 @@
  * is applicable. IsExcluded criteria must not be met to be applicable."
  */
 import type { Flight } from './flight';
-import type { AircraftClassV2 as AircraftClass, ClassCriterion, IerrCriterion } from './types';
+import type { AircraftClass, ClassCriterion, IerrCriterion } from './types';
 
 type Name = { facility: string | null; id: string };
 

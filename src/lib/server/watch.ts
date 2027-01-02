@@ -23,7 +23,7 @@ import type {
 } from '$lib/routing/listed';
 import { otherRoutes } from '$lib/routing/others';
 import { namesToLookUp, type NavIndex } from '$lib/routing/path';
-import { judge, type NavCriteria, type NavFlightPlan, type NavState } from '$lib/routing/pbn';
+import { DEFAULT_NAV_CRITERIA, judge, type NavFlightPlan, type NavState } from '$lib/routing/pbn';
 import { routeTokens } from '$lib/routing/route-text';
 import { coordinationOf, ifrFlight, settleFlight, triesAdrs } from '$lib/routing/settle-flight';
 import { applyChoice, hasFiled, openFlights, type OpenFlights } from './choices';
@@ -163,9 +163,10 @@ async function othersOnline(
 	}
 }
 
-function navBasis(plan: NavFlightPlan, criteria: NavCriteria[]): NavBasis {
-	const stateOf = (name: string): NavState => {
-		const found = criteria.find((known) => known.criteria === name);
+/** By ICT's own criteria, not a center's. */
+function navBasis(plan: NavFlightPlan): NavBasis {
+	const stateOf = (id: string): NavState => {
+		const found = DEFAULT_NAV_CRITERIA.find((known) => known.id === id);
 		return found ? judge(plan, found).state : 'unsure';
 	};
 	return {
@@ -188,8 +189,8 @@ export type Routing = {
 	/** Every airport the CMS serves: what code flights use for it, and which center owns it. */
 	airports: ServedAirport[];
 	/**
-	 * True when the ADRs, the CDRs or the navigation data couldn't be read, and flights are settled
-	 * without them: the page goes on, and the shared record skips its minute.
+	 * True when the ADRs, the CDRs, the criteria or the navigation data couldn't be read, and flights
+	 * are settled without them: the page goes on, and the shared record skips its minute.
 	 */
 	partial?: boolean;
 };
@@ -360,7 +361,7 @@ export function settleDepartures(
 			aircraftType: plan.aircraft_short?.toUpperCase() ?? '',
 			filedRoute: plan.route.trim(),
 			status: entry.groundspeed === null ? ('prefile' as const) : ('ground' as const),
-			navBasis: navBasis(plan, data.navCriteria)
+			navBasis: navBasis(plan)
 		};
 
 		const settled = settleFlight(flight, known, now);

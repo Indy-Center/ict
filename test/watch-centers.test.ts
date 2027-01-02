@@ -10,6 +10,7 @@ import {
 	tower,
 	tracon
 } from './fixtures/feed';
+import { adar } from './fixtures/routes';
 import { EMPTY_NAV, servedAdr, vnasFeed } from './fixtures/watch';
 
 // ZYY is an invented center, with invented airports: a TRACON, YYA, with a tower and an untowered
@@ -57,6 +58,7 @@ describe("a member's own center", () => {
 			adars: { adars: state.adar.length ? [servedAdar(state.adar)] : [] },
 			adrs: { adrs: [servedAdr('SMPADR1', { airports: state.adr })] },
 			cdrs: { file: { uploadedAt: null }, cdrs: [] },
+			'aircraft-classes': { classes: [] },
 			'nav-criteria': { criteria: [] },
 			'arrival-procedures': { procedures: [] }
 		});
@@ -93,19 +95,8 @@ describe("a member's own center", () => {
 		return { state, asked, sees, opens };
 	}
 
-	const servedAdar = (departures: string[]) => ({
-		id: 'SMP1',
-		source: 'adar',
-		routeString: '..SMPAA..SMPAB..',
-		departures,
-		arrivals: ['KORD'],
-		lowerAltitude: 0,
-		upperAltitude: 99900,
-		aircraftClasses: [],
-		navRequirements: [],
-		order: 1,
-		event: null
-	});
+	const servedAdar = (departures: string[]) =>
+		adar('SMP1', { routeString: '..SMPAA..SMPAB..', departures, arrivals: ['KORD'] });
 	/** The airports read with another owning center for these, by code. */
 	const owned = (by: Record<string, string | null>) => () =>
 		Response.json({

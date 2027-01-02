@@ -243,7 +243,13 @@
 								{/each}
 							</td>
 							<td class="whitespace-nowrap">{altitudes(route)}</td>
-							<td class="font-mono">{route.classes.join(' ') || 'Any'}</td>
+							<!-- Waiting on the cell's own wording: an excluded class isn't shown yet. -->
+							<td class="font-mono">
+								{route.classes
+									.filter(({ isExcluded }) => !isExcluded)
+									.map(({ id }) => id)
+									.join(' ') || 'Any'}
+							</td>
 							<td class="whitespace-nowrap">{NAVIGATION[route.navigation]}</td>
 						</tr>
 					{/each}

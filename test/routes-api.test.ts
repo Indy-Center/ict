@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_NAV_CRITERIA } from '../src/lib/routing/pbn';
 import { routeData } from '../src/lib/server/routes-api';
 import {
 	ROUTING,
@@ -11,7 +10,8 @@ import {
 	logged,
 	refused,
 	served,
-	session
+	session,
+	urlOf
 } from './fixtures/cms';
 import { CMS_ENV } from './fixtures/feed';
 import { now } from './fixtures/watch';
@@ -31,7 +31,7 @@ describe('routeData', () => {
 			if (url.includes('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [] });
 			if (url.includes('/nav-criteria')) return Response.json({ release: {}, criteria: [] });
 			if (url.includes('/adrs')) return Response.json({ release: {}, adrs: [] });
-			return Response.json([]);
+			return Response.json({ classes: [] });
 		});
 		const data = await routeData(fetcher as never, CMS_ENV);
 		expect(data).toEqual({
@@ -40,13 +40,29 @@ describe('routeData', () => {
 			cdrs: [],
 			cdrsByPair: new Map(),
 			cdrFile: { uploadedAt: null },
-			navCriteria: DEFAULT_NAV_CRITERIA,
+			navCriteria: [],
 			adrs: [],
 			sample: false
 		});
-		expect(fetcher).toHaveBeenCalledWith('https://cms.flyindycenter.com/api/routing/v1/adars', {
+		// The four that are ERAM's records at v2, the CDRs at v1.
+		const at = 'https://cms.flyindycenter.com/api/routing/';
+		expect(fetcher.mock.calls.map(([url]) => url).sort()).toEqual([
+			`${at}v1/cdrs`,
+			`${at}v2/adars`,
+			`${at}v2/adrs`,
+			`${at}v2/aircraft-classes`,
+			`${at}v2/nav-criteria`
+		]);
+		expect(fetcher).toHaveBeenCalledWith(`${at}v2/adars`, {
 			headers: { Authorization: 'Bearer smp-invented-token' }
 		});
+	});
+
+	it('has a sample route that excludes a class', async () => {
+		const { adars, classes } = await routeData(vi.fn(), undefined);
+		const excluded = adars.flatMap((r) => r.classCriteria).filter((named) => named.isExcluded);
+		expect(excluded).toHaveLength(1);
+		expect(classes.map(({ id }) => id)).toContain(excluded[0].id);
 	});
 
 	it('serves invented CDRs with the sample routes', async () => {
@@ -85,7 +101,7 @@ describe('routeData', () => {
 		const data = await freshRead((url) => {
 			if (url.endsWith('/adars')) return Response.json({ adars: [served] });
 			if (url.endsWith('/cdrs')) return Response.json({ file, cdrs: [invented] });
-			return Response.json([]);
+			return Response.json({ classes: [] });
 		});
 		expect(data.cdrs).toEqual([invented]);
 		expect(data.cdrFile).toEqual(file);
@@ -100,7 +116,7 @@ describe('routeData', () => {
 				return Response.json({ file: { uploadedAt: null }, cdrs: [coded] });
 			if (url.endsWith('/adars')) return Response.json({ adars: [] });
 			if (url.endsWith('/adrs')) return adrAnswer();
-			return url.endsWith('/nav-criteria') ? criteriaAnswer(url) : Response.json([]);
+			return url.endsWith('/nav-criteria') ? criteriaAnswer(url) : Response.json({ classes: [] });
 		}) as typeof fetch;
 		const first = await fresh.routeData(fetcher, CMS_ENV);
 		const second = await fresh.routeData(fetcher, CMS_ENV);
@@ -117,10 +133,10 @@ describe('routeData', () => {
 		const data = await freshRead((url) => {
 			if (url.endsWith('/adars')) return Response.json({ adars: [served] });
 			if (url.endsWith('/cdrs')) return new Response('down', { status: 500 });
-			return Response.json([]);
+			return Response.json({ classes: [] });
 		});
 		expect(data.adars).toEqual([served]);
-		expect(data.navCriteria).toEqual([other, ...DEFAULT_NAV_CRITERIA]);
+		expect(data.navCriteria).toEqual([other]);
 		expect(data.adrs).toEqual([record]);
 		expect(data.cdrs).toEqual([]);
 		expect(data.cdrFile).toEqual({ uploadedAt: null });
@@ -131,31 +147,52 @@ describe('routeData', () => {
 	it("carries on with no CDRs when the answer isn't a CDR list", async () => {
 		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
 		const data = await freshRead((url) =>
-			Response.json(url.endsWith('/adars') ? { adars: [served] } : [])
+			Response.json(url.endsWith('/adars') ? { adars: [served] } : { classes: [] })
 		);
 		expect(data.adars).toEqual([served]);
 		expect(data.cdrs).toEqual([]);
 		error.mockRestore();
 	});
 
-	it('uses the served criteria as they are, with the default for a name not served', async () => {
-		const departure = criteriaNamed('rnav-departure', { equipmentAnyOf: ['Z'] });
-		const other = criteriaNamed('smp-rule', { surveillanceAnyOf: ['SMPSMP'] });
+	it('uses the served criteria as they are, and no others', async () => {
+		const departure = criteriaNamed('rnav-departure', { icaoCommNavList: ['Z'] });
+		const other = criteriaNamed('smp-rule', { icaoSurvList: 'SMPSMP' });
 		criteriaAnswer = () => Response.json({ release: {}, criteria: [departure, other] });
 		const data = await freshRead((url) =>
-			Response.json(url.endsWith('/adars') ? { adars: [] } : [])
+			Response.json(url.endsWith('/adars') ? { adars: [] } : { classes: [] })
 		);
-		expect(data.navCriteria).toEqual([
-			departure,
-			other,
-			...DEFAULT_NAV_CRITERIA.filter((c) => c.criteria !== 'rnav-departure')
-		]);
+		expect(data.navCriteria).toEqual([departure, other]);
+	});
+
+	it('skips a record with neither route string, and keeps a silent one', async () => {
+		const strings = (id: string, routeString: string | null, silentRouteString: string | null) => ({
+			id,
+			routeString,
+			silentRouteString
+		});
+		const all = [
+			strings('SMPNONE', null, null),
+			strings('SMPSILENT', null, '..SMPAA..'),
+			strings('SMPROUTE', '..SMPAA..', null)
+		];
+		adrAnswer = () => Response.json({ releases: [], adrs: all });
+		const data = await freshRead((url) =>
+			Response.json(url.endsWith('/adars') ? { adars: all } : { classes: [] })
+		);
+		expect(data.adars.map(({ id }) => id)).toEqual(['SMPSILENT', 'SMPROUTE']);
+		expect(data.adrs.map(({ id }) => id)).toEqual(['SMPSILENT', 'SMPROUTE']);
+	});
+
+	it("throws when the answer isn't a class list", async () => {
+		await expect(
+			freshRead((url) => Response.json(url.endsWith('/adars') ? { adars: [] } : []))
+		).rejects.toThrow('CMS sent no class list');
 	});
 
 	it.each([
 		['fails', () => new Response('down', { status: 500 })],
 		["isn't a criteria list", () => Response.json([])]
-	])('uses the default criteria when their read %s, and logs it', async (_, answer) => {
+	])('carries on with no criteria when their read %s, and logs it', async (_, answer) => {
 		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
 		criteriaAnswer = answer;
 		adrAnswer = () => Response.json({ release: {}, adrs: [record] });
@@ -163,9 +200,10 @@ describe('routeData', () => {
 			if (url.endsWith('/adars')) return Response.json({ adars: [served] });
 			if (url.endsWith('/cdrs'))
 				return Response.json({ file: { uploadedAt: null }, cdrs: [invented] });
-			return Response.json([]);
+			return Response.json({ classes: [] });
 		});
-		expect(data.navCriteria).toEqual(DEFAULT_NAV_CRITERIA);
+		expect(data.navCriteria).toEqual([]);
+		expect(data.partial).toBe(true);
 		expect(data.adars).toEqual([served]);
 		expect(data.cdrs).toEqual([invented]);
 		expect(data.adrs).toEqual([record]);
@@ -185,7 +223,7 @@ describe('routeData', () => {
 	it('reads the ADRs from the CMS', async () => {
 		adrAnswer = () => Response.json({ release: {}, adrs: [{ id: 'SMPADR9' }] });
 		const data = await freshRead((url) =>
-			Response.json(url.endsWith('/adars') ? { adars: [] } : [])
+			Response.json(url.endsWith('/adars') ? { adars: [] } : { classes: [] })
 		);
 		expect(data.adrs).toEqual([{ id: 'SMPADR9' }]);
 	});
@@ -205,7 +243,7 @@ describe('routeData', () => {
 		];
 		adrAnswer = () => Response.json({ release: {}, adrs: served });
 		const data = await freshRead((url) =>
-			Response.json(url.endsWith('/adars') ? { adars: [] } : [])
+			Response.json(url.endsWith('/adars') ? { adars: [] } : { classes: [] })
 		);
 		expect(data.adrs.map(({ id }) => id)).toEqual(['SMPREAL1', 'SMPREAL2']);
 		// The sample routes hold one, and it isn't served either.
@@ -225,12 +263,12 @@ describe('routeData', () => {
 			if (url.endsWith('/adars')) return Response.json({ adars: [served] });
 			if (url.endsWith('/cdrs'))
 				return Response.json({ file: { uploadedAt: null }, cdrs: [invented] });
-			return Response.json([]);
+			return Response.json({ classes: [] });
 		});
 		expect(data.adrs).toEqual([]);
 		expect(data.adars).toEqual([served]);
 		expect(data.cdrs).toEqual([invented]);
-		expect(data.navCriteria).toEqual([other, ...DEFAULT_NAV_CRITERIA]);
+		expect(data.navCriteria).toEqual([other]);
 		expect(error).toHaveBeenCalledOnce();
 		error.mockRestore();
 	});
@@ -256,7 +294,7 @@ describe('reading the CMS', () => {
 		expect(asked.sort(byUrl)).toEqual(
 			// The fix the one route names is asked for as the navigation data is read.
 			[...Object.keys(bodies), 'fixes?ids=SMPCA']
-				.map((name) => ({ url: ROUTING + name, authorization: `Bearer ${TOKEN}` }))
+				.map((name) => ({ url: urlOf(name), authorization: `Bearer ${TOKEN}` }))
 				.sort(byUrl)
 		);
 	});
@@ -324,7 +362,7 @@ describe('reading the CMS', () => {
 			searchLink: '/routing/search'
 		});
 		expect(log()).toContain('CMS_API_TOKEN is not set');
-		expect(asked.filter(({ url }) => url.startsWith(ROUTING))).toEqual([]);
+		expect(asked.filter(({ url }) => url.includes('/api/routing/'))).toEqual([]);
 	});
 
 	it('fails the load when the token is refused and no copy is held, without logging the token', async () => {
@@ -442,7 +480,7 @@ describe('reading the CMS', () => {
 		}) as typeof fetch;
 		await watch(slow, env, session, now, 'once');
 
-		expect(asked.filter(({ url }) => url === `${ROUTING}adars`)).toHaveLength(1);
+		expect(asked.filter(({ url }) => url === urlOf('adars'))).toHaveLength(1);
 	});
 
 	it('draws without airports when only that read fails', async () => {

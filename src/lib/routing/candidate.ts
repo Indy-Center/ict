@@ -1,4 +1,6 @@
+import { byFacilityAndId, criteriaFor, judgeClasses } from './applies';
 import type { Flight } from './flight';
+import type { NavCriteria } from './pbn';
 import { follows, formatRoute, routeTokens } from './route-text';
 import type { Adar, AircraftClass } from './types';
 
@@ -9,8 +11,8 @@ import type { Adar, AircraftClass } from './types';
 export type Candidate = {
 	id: string;
 	source: 'event' | 'adar' | 'manual' | 'rmt' | 'cdr' | 'adr';
-	/** Criteria names, such as `rnav-departure`; all are needed. */
-	requirements: string[];
+	/** The criteria it names, found when the candidate is built; all are needed. */
+	requirements: NavCriteria[];
 	/** False for a route ICT accepts when filed and never gives (a CDR, a silent ADR). */
 	assignable: boolean;
 	/** True when a controller must coordinate before it is used. */
@@ -37,26 +39,6 @@ export type CandidateOptions = {
 	anyAltitude?: boolean;
 };
 
-/**
- * The flight fits a class on its type or its airline. No codes means any aircraft; a code with
- * no class fits nothing.
- */
-export function fitsClasses(
-	codes: string[],
-	flight: Flight,
-	classes: Map<string, AircraftClass>
-): boolean {
-	if (codes.length === 0) return true;
-	return codes.some((code) => {
-		const found = classes.get(code);
-		if (!found) return false;
-		return (
-			found.types.includes(flight.aircraftType) ||
-			(flight.airline !== null && found.carriers.includes(flight.airline))
-		);
-	});
-}
-
 /** False only for an event route outside its window. */
 function inEvent(route: Adar, now: Date): boolean {
 	if (!route.event) return true;
@@ -80,32 +62,41 @@ export function routeCandidates(
 	flight: Flight,
 	adars: Adar[],
 	classes: AircraftClass[],
+	navCriteria: NavCriteria[],
 	now: Date,
 	{ anyAltitude = false }: CandidateOptions = {}
 ): Candidate[] {
-	const byCode = new Map(classes.map((found) => [found.code, found]));
-	const fitting = adars.filter(
-		(route) =>
-			route.departures.includes(flight.departure) &&
-			route.arrivals.includes(flight.arrival) &&
-			inEvent(route, now) &&
-			(anyAltitude ||
-				(flight.altitude >= route.lowerAltitude && flight.altitude <= route.upperAltitude)) &&
-			fitsClasses(route.aircraftClasses, flight, byCode)
-	);
+	const classIndex = byFacilityAndId(classes);
+	const criteriaIndex = byFacilityAndId(navCriteria);
+	const fitting = adars
+		.filter(
+			(route) =>
+				route.departures.includes(flight.departure) &&
+				route.arrivals.includes(flight.arrival) &&
+				inEvent(route, now) &&
+				(anyAltitude ||
+					(flight.altitude >= route.lowerAltitude && flight.altitude <= route.upperAltitude))
+		)
+		.flatMap((route) => {
+			// Waiting on unchecked records: a silent record, a class list that can't be evaluated and a
+			// criteria that isn't defined each leave the route out, and the reason is dropped.
+			if (route.routeString === null) return [];
+			if (judgeClasses(route.classCriteria, flight, classIndex).state !== 'for') return [];
+			const { criteria } = criteriaFor(route.ierrCriteria, criteriaIndex);
+			return criteria ? [{ route, text: formatRoute(route.routeString), criteria }] : [];
+		});
 
 	return (
 		fitting
 			// By id, so a route's place in the list is the last number of its rank.
-			.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-			.map((route, place) => {
-				const text = formatRoute(route.routeString);
+			.sort(({ route: a }, { route: b }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+			.map(({ route, text, criteria }, place) => {
 				const parts = routeTokens(text);
-				const conventional = route.navRequirements.length === 0;
+				const conventional = criteria.length === 0;
 				return {
 					id: route.id,
 					source: route.event ? 'event' : route.source,
-					requirements: route.navRequirements.map((needed) => needed.criteria),
+					requirements: criteria,
 					assignable: true,
 					needsCoordination: false,
 					filedBy: (filed) => follows(filed, parts),
