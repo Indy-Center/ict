@@ -57,7 +57,7 @@
 			{#each flights as flight (flight.callsign)}
 				{@const { reason, filed } = flight.settlement}
 				<!--
-					A silent ADAR or ADR with no clearance text, which ERAM applies for its own track, leaves
+					A silent record, ADAR or ADR, with no clearance text, which ERAM applies for its own track, leaves
 					the controller nothing to do, so the row says nothing of it (ict 0034): no chip, as a
 					flight nothing applies to has none. Only it and a CDR are ever accepted.
 				-->
