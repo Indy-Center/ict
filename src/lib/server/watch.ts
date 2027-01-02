@@ -31,6 +31,7 @@ import {
 	settleFlight,
 	triesAdrs
 } from '$lib/routing/settle-flight';
+import { saysNothing } from '$lib/routing/silent';
 import { applyChoice, hasFiled, openFlights, type OpenFlights } from './choices';
 import { database } from './db';
 import { leftoverPrefiles } from './leftover';
@@ -240,10 +241,11 @@ const flightKey = ({ callsign, plan }: FeedFlight) =>
 
 /**
  * `settleDepartures` for a universe's whole feed, once the CMS has been asked for the fixes not yet
- * held that ADRs are matched with (ict 0027), all in one lookup. A flight that names one
- * the lookup couldn't read is in neither list, so it's never listed as valid and then turned into
- * a reroute; but only until it has been in the feed for a minute, when it is settled from the
- * fixes held. `/routing` and the shared record both settle through this, the record without `open`.
+ * held that ADRs are matched with (ict 0027), for every flight considered, all in one lookup: ADRs
+ * are among the other routes of a flight they aren't tried for too. A flight ADRs are tried for
+ * that names one the lookup couldn't read is in neither list, so it's never listed as valid and
+ * then turned into a reroute; but only until it has been in the feed for a minute, when it is
+ * settled from the fixes held. `/routing` and the shared record both settle through this, the record without `open`.
  */
 export function settleWithFarFixes(
 	universe: Universe,
@@ -283,20 +285,21 @@ export async function settleWithFarFixes(
 	const known = { ...routing.data, nav };
 	const asking = entries.flatMap((entry) => {
 		const found = considered(entry, airports, routing, leftover);
-		if (!found || !triesAdrs(found.flight, known, now)) return [];
+		if (!found) return [];
 		const { filedRoute, departure, arrival } = found.flight;
 		const tokens = routeTokens(filedRoute, departure, arrival);
 		const names = namesToLookUp(tokens, nav);
 		// A name the route files is asked for though it's held near, but isn't waited for. One an
 		// airway or a procedure passes is asked for only when that very fix isn't held.
 		const far = names.filter((name) => !tokens.includes(name) || !nav.named.has(name));
-		return [{ entry, names, far }];
+		return [{ entry, names, far, tried: triesAdrs(found.flight, known, now) }];
 	});
 	const failed = await routing.lookUp(asking.flatMap(({ names }) => names));
 	// With no ADRs or no navigation data read, nothing is asked for and so nothing fails: every
 	// flight ADRs are tried for waits its minute then too (the user, 2026-12-28).
 	const waiting = new Set(
 		asking
+			.filter(({ tried }) => tried)
 			.filter(({ far }) => routing.partial || far.some((name) => failed.has(name)))
 			.map(({ entry }) => entry)
 			.filter((entry) => now.getTime() - seenAt.get(flightKey(entry))! < HELD_BACK_FOR)
@@ -376,10 +379,10 @@ export function settleDepartures(
 				? gather(flight, known, now, { anyAltitude: true, everyAdr: true }).candidates
 				: settled.candidates;
 		const criteria = applying && criteriaOf(flight, applying, among);
-		// The row says nothing of a silent ADR (the user, 2026-12-27), so nor of what one names.
-		const silent =
-			settlement.kind === 'valid' && settlement.reason === 'accepted' && applying?.source === 'adr';
-		const assumed = silent ? [] : (criteria ?? []).filter(({ state }) => state === 'unsure');
+		// The row says nothing of a silent record (the user, 2026-12-27), so nor of what one names.
+		const assumed = saysNothing(settlement)
+			? []
+			: (criteria ?? []).filter(({ state }) => state === 'unsure');
 		const listed = {
 			...base,
 			aircraftType: flight.aircraftType,

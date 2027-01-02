@@ -303,8 +303,9 @@ describe('reading the CMS', () => {
 		expect(index.airports.get('KSMC')).toEqual(airport);
 		const byUrl = (a: { url: string }, b: { url: string }) => (a.url < b.url ? -1 : 1);
 		expect(asked.sort(byUrl)).toEqual(
-			// The fix the one route names is asked for as the navigation data is read.
-			[...Object.keys(bodies), 'fixes?ids=SMPCA']
+			// The fix the one route names is asked for as the navigation data is read, and the one the
+			// flight files before it is listed.
+			[...Object.keys(bodies), 'fixes?ids=SMPCA', 'fixes?ids=SMPXX']
 				.map((name) => ({ url: urlOf(name), authorization: `Bearer ${TOKEN}` }))
 				.sort(byUrl)
 		);

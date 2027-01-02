@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { lineCrossing } from '../src/lib/routing/crossing';
-import { drawLegs, drawRoute, mapRoute, navIndex, type NavData } from '../src/lib/routing/path';
+import {
+	drawLegs,
+	drawRoute,
+	mapRoute,
+	namesToLookUp,
+	navIndex,
+	type NavData
+} from '../src/lib/routing/path';
 import { routeTokens } from '../src/lib/routing/route-text';
 import { fixAt as at, fixRef as ref } from './fixtures/routes';
 
@@ -39,6 +46,34 @@ const legs = (text: string, departure = 'KSMC', arrival = 'SM1') =>
 	drawLegs(routeTokens(text, departure, arrival), departure, arrival, index).map(
 		({ from, to, on, at }) => [from.name, to.name, on.kind === 'direct' ? 'direct' : on.id, at]
 	);
+
+describe('the names to ask the CMS for', () => {
+	// SMPAB and SMPDA are held; SMPZA and SMPZB aren't.
+	const held = navIndex({
+		fixes: [at('SMPAB', 38, -85), at('SMPDA', 39, -86)],
+		airports: [],
+		airways: [{ id: 'V999', fixes: ['SMPAA', 'SMPAB', 'SMPZA', 'SMPAD'].map((f) => ref(f)) }],
+		procedures: [
+			{
+				id: 'SMPDP1',
+				rnav: true,
+				commonRoute: [ref('SMPDA'), ref('SMPZB')],
+				airports: [],
+				transitions: []
+			}
+		]
+	});
+
+	it("are every one the route files, and of an airway's or procedure's only the unheld", () => {
+		expect(namesToLookUp(['SMPAA', 'V999', 'SMPAD'], held)).toEqual(['SMPAA', 'SMPZA', 'SMPAD']);
+		expect(namesToLookUp(['SMPDP1', 'SMPAB'], held)).toEqual(['SMPZB', 'SMPAB']);
+	});
+
+	it('include the fix a procedure is named for only when none of that name is held', () => {
+		expect(namesToLookUp(['SMPAB4'], held)).toEqual(['SMPAB4']);
+		expect(namesToLookUp(['SMPZZ4'], held)).toEqual(['SMPZZ4', 'SMPZZ']);
+	});
+});
 
 describe('a route as legs', () => {
 	it('says what each leg is on: a procedure, an airway or neither', () => {

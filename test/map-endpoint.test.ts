@@ -138,7 +138,7 @@ describe('reading the CMS', () => {
 			expect(routes[1].points.at(-1)).toMatchObject({ name: 'SMPAB', longitude: -61 });
 		});
 
-		it("asks for an airway's and a procedure's fixes it doesn't hold, not those it does", async () => {
+		it("asks for an airway's and a procedure's fixes, none a second time", async () => {
 			const ref = ({ fix, region }: { fix: string; region: string }) => ({ fix, region });
 			const inside = [at('SMPFB', -70), at('SMPFC', -75)];
 			const airway = [near[0], near[1], inside[0], far[0], at('SMPFD', -50)];
@@ -243,6 +243,64 @@ describe('reading the CMS', () => {
 			expect(index.named.get('SMPAA')).toEqual([near[0]]);
 			expect(index.named.get('SMPAB')).toEqual([near[1], far[1]]);
 			expect(index.exact.size).toBe(4);
+		});
+
+		describe('an hourly read while the fixes cannot be asked for', () => {
+			const HOUR_ON = 61 * 60 * 1000;
+			const down = () => new Response('', { status: 500 });
+			/** Fixes answered by `state.byName`, the clock wound on by `later`. */
+			function hourly() {
+				logged();
+				vi.useFakeTimers({ toFake: ['Date'] });
+				vi.setSystemTime(now);
+				const state = { byName: holding as (names: string[]) => Response };
+				const { fetcher } = cms(answering((wanted) => state.byName(wanted)));
+				const later = () => vi.setSystemTime(Date.now() + HOUR_ON);
+				return { state, fetcher, later };
+			}
+			async function reader() {
+				await fresh();
+				return await import('../src/lib/server/routes-api');
+			}
+
+			it('holds what the last answer gave, and says which names it has nothing for', async () => {
+				const { state, fetcher, later } = hourly();
+				const { navigation, lookUpFixes } = await reader();
+				await lookUpFixes(fetcher, env, await navigation(fetcher, env), ['SMPFA']);
+				state.byName = down;
+				// Two reads on, with nobody asking in between.
+				later();
+				await navigation(fetcher, env);
+				later();
+				const index = await navigation(fetcher, env);
+				const failed = await lookUpFixes(fetcher, env, index, ['SMPFA', 'SMPQQ']);
+				expect(failed).toEqual(new Set(['SMPQQ']));
+				expect(index.named.get('SMPFA')).toEqual([far[0]]);
+			});
+
+			it("doesn't bring back a fix a later answer no longer has", async () => {
+				const { state, fetcher, later } = hourly();
+				const { navigation, lookUpFixes } = await reader();
+				await lookUpFixes(fetcher, env, await navigation(fetcher, env), ['SMPFA']);
+				state.byName = () => Response.json({ fixes: [] });
+				later();
+				await lookUpFixes(fetcher, env, await navigation(fetcher, env), ['SMPFA']);
+				state.byName = down;
+				later();
+				const index = await navigation(fetcher, env);
+				await lookUpFixes(fetcher, env, index, ['SMPFA']);
+				expect(index.named.has('SMPFA')).toBe(false);
+			});
+
+			it('draws a fix only a map asked for', async () => {
+				const { state, fetcher, later } = hourly();
+				const map = await mapper(fetcher);
+				const drawn = [['KSMC', 'SMPFA']];
+				expect(names(await map('SMPFA'))).toEqual(drawn);
+				state.byName = down;
+				later();
+				expect(names(await map('SMPFA'))).toEqual(drawn);
+			});
 		});
 
 		it('sends no lookup with the sample data, or while the navigation reads fail', async () => {
@@ -386,14 +444,6 @@ describe('reading the CMS', () => {
 				expect(lookups(asked)).toEqual([['SMPAB'], ['SMPAA', 'SMPGB']]);
 			});
 
-			it("asks for no stand-in when a fix of the procedure's name is held", async () => {
-				const { asked, fetcher } = cms(answering(all, more));
-				const map = await mapper(fetcher);
-				await map('SMPAB');
-				await map('SMPAB4');
-				expect(lookups(asked)).toEqual([['SMPAB'], ['SMPAB4']]);
-			});
-
 			it.each([
 				['fails', () => new Response('', { status: 500 })],
 				['has no list', () => Response.json({})]
@@ -488,9 +538,29 @@ describe('reading the CMS', () => {
 			]);
 		});
 
-		it('says nothing can be drawn when the navigation read gives nothing', async () => {
-			const response = await ask('from=KSMC&to=KSMD&route=SMPAA', cms(served).fetcher);
+		it('says nothing can be drawn when the navigation read fails', async () => {
+			logged();
+			const { fetcher } = cms((name) =>
+				name === 'airways' ? new Response('', { status: 500 }) : served(name)
+			);
+			const response = await ask('from=KSMC&to=KSMD&route=SMPAA', fetcher);
 			expect(await response.json()).toMatchObject({ available: false });
+		});
+
+		it('draws the routes that name no fix while every fix lookup fails', async () => {
+			logged();
+			const airports = [airport, { ...airport, code: 'KSMD', longitude: -60 }];
+			const { fetcher } = cms((name) => {
+				if (name.startsWith('fixes?')) return new Response('', { status: 500 });
+				return name === 'airports' ? Response.json({ airports }) : served(name);
+			});
+			const response = await ask('from=KSMC&to=KSMD&route=DCT&route=', fetcher);
+			const { available, routes } = (await response.json()) as RouteMapData;
+			expect(available).toBe(true);
+			expect(routes.map(({ points }) => points.map(({ name }) => name))).toEqual([
+				['KSMC', 'KSMD'],
+				['KSMC', 'KSMD']
+			]);
 		});
 	});
 });

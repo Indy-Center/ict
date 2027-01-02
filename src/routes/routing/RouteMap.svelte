@@ -10,8 +10,8 @@
 	 * The routes of one flight, drawn (ict 0020): ICT's own SVG, with no base map and no outline
 	 * (the user, 2026-12-26), so only fixes, routes and ADR crossing lines. Neither Centerline nor
 	 * the tech docs covers maps. Drawn as far as the CMS's navigation data goes, with the view
-	 * fitted to the part near Indy Center's area (ict 0027); the row's routes link to SkyVector for
-	 * the whole of one. The colour says which route a line is, and dashes that the path of a leg
+	 * fitted to the part near the departure airport (ict 0027); the row's routes link to SkyVector
+	 * for the whole of one. The colour says which route a line is, and dashes that the path of a leg
 	 * isn't held; the key says both in words.
 	 *
 	 * One of the flight's other routes can be picked, to see it in place of the route to give. The

@@ -4,7 +4,7 @@ import { lineCrossing } from '$lib/routing/crossing';
 import { drawLegs, mapRoute, namesToLookUp, type RouteMapData } from '$lib/routing/path';
 import { routeTokens } from '$lib/routing/route-text';
 import { isAuditor } from '$lib/server/auditor';
-import { lookUpFixes, mapNavigation, routeData } from '$lib/server/routes-api';
+import { isUnread, lookUpFixes, mapNavigation, routeData } from '$lib/server/routes-api';
 import type { RequestHandler } from './$types';
 
 const AIRPORT = /^[A-Z0-9]{3,4}$/;
@@ -47,7 +47,8 @@ export const GET: RequestHandler = async ({ url, fetch, platform, locals }) => {
 				}))
 		);
 	const body: RouteMapData = {
-		available: index.named.size > 0,
+		// A route that names no fix is drawn with none looked up.
+		available: !isUnread(index),
 		routes: texts.map((text) => mapRoute(text, from, to, index)),
 		lines
 	};
