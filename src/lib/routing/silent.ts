@@ -5,6 +5,7 @@
  * provided to the controller at the time the auto-route is applied."
  */
 import type { Candidate } from './candidate';
+import type { FinalSettlement } from './listed';
 import { formatRoute, isOnRoute, routeTokens } from './route-text';
 import { compareRanks } from './settle';
 import type { Adar } from './types';
@@ -41,6 +42,18 @@ export function silentRules(
 	if (given === null) return { assignable: false, hidesRest: true, filedBy: () => true };
 	const route = routeTokens(record.silentRouteString ?? '', departure, arrival);
 	return { filedBy: (filed) => isOnRoute(filed, route, null), amendTo: () => given };
+}
+
+/**
+ * Whether a flight's row says nothing of the record it is on: a silent one with no clearance text,
+ * which ERAM applies for its own track. Only such a record and a CDR are ever accepted.
+ */
+export function saysNothing(settlement: FinalSettlement): boolean {
+	return (
+		settlement.kind === 'valid' &&
+		settlement.reason === 'accepted' &&
+		settlement.filed?.source !== 'cdr'
+	);
 }
 
 /**

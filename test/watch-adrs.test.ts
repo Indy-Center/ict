@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { RouteMapData } from '../src/lib/routing/path';
 import type { Adr } from '../src/lib/routing/types';
 import { CMS_ENV, centerRecord, controller, servedAirport, tracon } from './fixtures/feed';
-import { needs } from './fixtures/routes';
-import { AIRPORTS, EMPTY_NAV, adrCms, servedAdr, watchAdrs, watchOne } from './fixtures/watch';
+import { adar, needs } from './fixtures/routes';
+import { AIRPORTS, EMPTY_NAV, adrCms, now, servedAdr, watchAdrs, watchOne } from './fixtures/watch';
 
 describe('watch', () => {
 	it('tries the ADRs for a flight no route fits, and says so', async () => {
@@ -193,6 +193,34 @@ describe('watch', () => {
 		expect(await assumed(silent)).toEqual([['valid', []]]);
 		const named = [{ facility: 'ZYY', id: 'SMP-UP' }];
 		expect(await assumed({})).toEqual([['issue', named]]);
+	});
+
+	it("names no criteria assumed for a silent ADAR, which the row doesn't name", async () => {
+		const silent = { routeString: null, silentRouteString: '..SMPHA..SMPHB..' };
+		const gps = { aircraft: 'B738/M-SDGW/LB1', remarks: '/V/', route: 'SMPXX SMPHB SMPYY' };
+		const assumed = async (extra: object) => {
+			const record = adar('SMPSIL', {
+				artcc: 'ZID',
+				departures: ['KIND'],
+				arrivals: ['KMEM'],
+				ierrCriteria: [needs('SMP-UP')],
+				...silent,
+				...extra
+			});
+			const cms = adrCms([], [gps]);
+			const serving = (async (url: string, init?: RequestInit) =>
+				url.endsWith('/adars')
+					? Response.json({ adars: [record] })
+					: cms(url, init)) as typeof fetch;
+			vi.resetModules();
+			const { watch } = await import('../src/lib/server/watch');
+			const session = { activeSession: controller('1', 'IND_TMU') } as never;
+			const { flights, valid } = await watch(serving, CMS_ENV, session, now, 'silent-adar');
+			return [...flights, ...valid].map((f) => [f.settlement.kind, f.assumedCriteria]);
+		};
+		expect(await assumed({})).toEqual([['valid', []]]);
+		const named = [{ facility: 'ZYY', id: 'SMP-UP' }];
+		expect(await assumed({ clearanceSupportAlphas: 'SMPHA SMPHB' })).toEqual([['issue', named]]);
 	});
 
 	describe('airports with no tower', () => {

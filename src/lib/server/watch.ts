@@ -31,6 +31,7 @@ import {
 	settleFlight,
 	triesAdrs
 } from '$lib/routing/settle-flight';
+import { saysNothing } from '$lib/routing/silent';
 import { applyChoice, hasFiled, openFlights, type OpenFlights } from './choices';
 import { database } from './db';
 import { leftoverPrefiles } from './leftover';
@@ -378,10 +379,10 @@ export function settleDepartures(
 				? gather(flight, known, now, { anyAltitude: true, everyAdr: true }).candidates
 				: settled.candidates;
 		const criteria = applying && criteriaOf(flight, applying, among);
-		// The row says nothing of a silent ADR (the user, 2026-12-27), so nor of what one names.
-		const silent =
-			settlement.kind === 'valid' && settlement.reason === 'accepted' && applying?.source === 'adr';
-		const assumed = silent ? [] : (criteria ?? []).filter(({ state }) => state === 'unsure');
+		// The row says nothing of a silent record (the user, 2026-12-27), so nor of what one names.
+		const assumed = saysNothing(settlement)
+			? []
+			: (criteria ?? []).filter(({ state }) => state === 'unsure');
 		const listed = {
 			...base,
 			aircraftType: flight.aircraftType,
