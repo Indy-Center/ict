@@ -264,16 +264,25 @@ export const SAMPLE_ADARS: Adar[] = [
 	sampleAdar('SAMPLE-SDF-MIA-1', '.SMPDP6.SMPCE..SMPCF..', ['KSDF'], ['KMIA'], {
 		ierrCriteria: [needs('rnav-departure')]
 	}),
-	// Two no flight is ever given, one for a class that isn't defined and one silent, and the route
-	// every flight of the pair is settled from instead.
+	// One no flight is ever given, for a class that isn't defined, and the route every flight of the
+	// pair is settled from instead.
 	sampleAdar('SAMPLE-SDF-ORD-1', '..SMPCE..SMPAD..', ['KSDF'], ['KORD'], {
 		classCriteria: [classed('SMPLOST')]
 	}),
-	sampleAdar('SAMPLE-SDF-ORD-2', null, ['KSDF'], ['KORD'], {
-		silentRouteString: '..SMPAD..',
-		order: 2
-	}),
 	sampleAdar('SAMPLE-SDF-ORD-3', '..SMPCC..SMPAD..', ['KSDF'], ['KORD'], { order: 3 }),
+	// Silent, each its pair's only route: with clearance text to give, with DIRECT alone, and with
+	// none, so never given.
+	sampleAdar('SAMPLE-CMH-IND-1', null, ['KCMH'], ['KIND'], {
+		silentRouteString: '..SMPHC..KIND..',
+		clearanceSupportAlphas: 'SMPHA SMPHB SMPHC DIRECT'
+	}),
+	sampleAdar('SAMPLE-SDF-IND-1', null, ['KSDF'], ['KIND'], {
+		silentRouteString: '..KIND..',
+		clearanceSupportAlphas: 'DIRECT'
+	}),
+	sampleAdar('SAMPLE-SDF-CMH-1', null, ['KSDF'], ['KCMH'], {
+		silentRouteString: '..SMPHD..'
+	}),
 	// The second center's only one, which makes it one with routes loaded. It names an airport of the
 	// third's too, which still has none.
 	sampleAdar('SAMPLE-YYA-ORD-1', '..SMPAE..SMPAD..', ['KYYA', 'KXXA'], ['KORD'], { artcc: 'ZYY' })
@@ -364,7 +373,11 @@ export const SAMPLE_NAV: NavData = {
 		place('SMPGM', 37.3, -85.2),
 		place('SMPBF', 40.3, -82.2),
 		place('SMPBG', 40.6, -80.9),
-		place('SMPBC', 40.8, -79.4)
+		place('SMPBC', 40.8, -79.4),
+		// The KCMH to KIND route's.
+		place('SMPHA', 39.8, -84.1),
+		place('SMPHB', 39.3, -84.9),
+		place('SMPHC', 38.8, -85.7)
 	],
 	airports: SAMPLE_AIRPORTS,
 	airways: [],

@@ -687,8 +687,8 @@ describe('the demo Worker, for trying the job by hand', () => {
 		const outOf = async (center: string) =>
 			(await rows()).filter((row) => row.center === center).map((row) => row.callsign);
 		expect((await outOf('ZYY')).sort()).toEqual(['DEMO18', 'DEMO19', 'DEMO20']);
-		expect(await outOf('ZID')).toHaveLength(20);
-		expect(count).toBe(23);
+		expect(await outOf('ZID')).toHaveLength(24);
+		expect(count).toBe(27);
 		await demo(1, 'ground');
 		expect(batch).toHaveBeenCalledTimes(1);
 

@@ -142,7 +142,7 @@ const DEMO_FEED = {
 				altitude: '8000'
 			})
 		},
-		// Two of the pair's routes can't be evaluated: settled from the third, one to reroute and one
+		// One of the pair's routes can't be evaluated: settled from the other, one to reroute and one
 		// that filed it.
 		{
 			callsign: 'DEMO23',
@@ -153,6 +153,29 @@ const DEMO_FEED = {
 			callsign: 'DEMO24',
 			groundspeed: 0,
 			flight_plan: plan({ departure: 'KSDF', route: 'SMPCC SMPAD' })
+		},
+		// A silent route with clearance text, and something else filed: that text, without DIRECT.
+		{
+			callsign: 'DEMO25',
+			groundspeed: 0,
+			flight_plan: plan({ departure: 'KCMH', arrival: 'KIND' })
+		},
+		// A silent route whose text is DIRECT alone: valid filed direct, and a reroute filed by a fix.
+		{
+			callsign: 'DEMO26',
+			groundspeed: 0,
+			flight_plan: plan({ departure: 'KSDF', arrival: 'KIND', route: 'DCT' })
+		},
+		{
+			callsign: 'DEMO27',
+			groundspeed: 0,
+			flight_plan: plan({ departure: 'KSDF', arrival: 'KIND', route: 'SMPXX' })
+		},
+		// A silent route with no text: valid, whatever was filed.
+		{
+			callsign: 'DEMO28',
+			groundspeed: 0,
+			flight_plan: plan({ departure: 'KSDF', arrival: 'KCMH' })
 		}
 	],
 	prefiles: [
