@@ -4,6 +4,7 @@ import {
 	coveredAirports,
 	isRamp,
 	levelOf,
+	routingSupport,
 	staffedBelow,
 	type Staffing
 } from '$lib/routing/coverage';
@@ -468,9 +469,10 @@ async function readRecord(
 }
 
 /**
- * IFR departures on the ground at the member's airports: those that need a reroute or a CDR
- * coordinated, and those that need nothing. Throws when the flights, the routes, the airports or
- * vNAS's record of the member's center can't be read.
+ * IFR departures on the ground at those of the member's airports where routing is supported
+ * (`routingSupport`): those that need a reroute or a CDR coordinated, and those that need nothing.
+ * Throws when the flights, the routes, the airports or vNAS's record of the member's center can't
+ * be read.
  */
 export async function watch(...args: Parameters<typeof watchAs>): Promise<Watch> {
 	return (await watchAs(...args)).watch;
@@ -506,7 +508,14 @@ export async function watchAs(
 	const { level, positions } = worked;
 	const covered = coveredAirports(positions, coverage);
 	const below = staffedBelow(level, online, coverage);
-	const watched = level && covered ? covered : coverage.all;
+	const theirs = [...(level && covered ? covered : coverage.all)];
+	const { centerOf, isSupported } = routingSupport(routing.airports, routing.data);
+	const watched = new Set(theirs.filter(isSupported));
+	const without = theirs.filter((airport) => !isSupported(airport)).map(centerOf);
+	const unloaded = [...new Set(without.filter((center) => center !== null))].sort();
+	if (watched.size === 0) {
+		return nothing({ kind: 'unloaded', centers: unloaded.length ? unloaded : [self.artccId] });
+	}
 	const staffed = [...below].filter((airport) => watched.has(airport)).sort();
 	const { leftover, open } = await readRecord(env?.DB, universe, feed, watched, now);
 	const flights = feed.values();
@@ -527,9 +536,10 @@ export async function watchAs(
 
 	function scopeOf(): Watch['scope'] {
 		const airports = [...watched].sort();
-		if (!level) return { kind: 'pick', ...seat, airports };
-		if (level === 'center' || !covered) return { kind: 'all', ...seat, staffed };
+		const listing = { ...seat, ...(unloaded.length ? { unloaded } : {}) };
+		if (!level) return { kind: 'pick', ...listing, airports };
+		if (level === 'center' || !covered) return { kind: 'all', ...listing, staffed };
 		const callsigns = positions.map((p) => p.callsign).filter(Boolean);
-		return { kind: 'session', ...seat, level, callsigns, airports, staffed };
+		return { kind: 'session', ...listing, level, callsigns, airports, staffed };
 	}
 }

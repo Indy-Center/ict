@@ -285,6 +285,19 @@ export const SAMPLE_ADARS: Adar[] = [
 		navRequirements: [{ criteria: 'rnav-departure', priority: 1 }],
 		order: 1,
 		event: null
+	},
+	{
+		// The only one from the second center, which makes it one with routes loaded.
+		id: 'SAMPLE-YYA-ORD-1',
+		source: 'adar',
+		routeString: '..SMPAE..SMPAD..',
+		departures: ['KYYA'],
+		arrivals: ['KORD'],
+		...always,
+		aircraftClasses: [],
+		navRequirements: [],
+		order: 1,
+		event: null
 	}
 ];
 
@@ -335,9 +348,12 @@ export const SAMPLE_AIRPORTS: ServedAirport[] = [
 	// The demo's second center, ZYY (`demo.ts`): it and its airports are all made up.
 	airport('KYYA', 'K', 43.2, -90.1, 'ZYY'),
 	airport('KYYB', 'L', 43.6, -90.4, 'ZYY'),
+	airport('KYYC', 'O', 43.9, -89.6, 'ZYY'),
 	airport('PYYD', 'M', 44.1, -91.2, 'ZYY'),
 	// No ICAO code.
-	{ ...airport('KY1Y', 'N', 43.1, -90.8, 'ZYY'), code: 'Y1Y', icao: null }
+	{ ...airport('KY1Y', 'N', 43.1, -90.8, 'ZYY'), code: 'Y1Y', icao: null },
+	// Its third, ZXX, made up too: no sample route departs it, so it has none loaded.
+	airport('KXXA', 'P', 44.3, -88.9, 'ZXX')
 ];
 
 export const SAMPLE_NAV: NavData = {

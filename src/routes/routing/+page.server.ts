@@ -22,8 +22,9 @@ type Visit = Pick<RequestEvent, 'fetch' | 'platform' | 'locals' | 'url'>;
  * Dev only, `?demo`: invented flights in every state, against the sample routes. `?demo=IND_APP`
  * shows them as that position sees them, `?demo=none` as someone on no position does.
  * `&universe=sweatbox1` (or `sweatbox2`) puts the position on that sweatbox, and `&instructor`
- * makes the member an instructor there; `&observer` makes them one observing the position. Choices
- * are kept in the local database, as the page's are.
+ * makes the member an instructor there; `&observer` makes them one observing the position. With
+ * `&failing`, vNAS's record of their center can't be read. Choices are kept in the local database,
+ * as the page's are.
  */
 function visitor({ fetch, platform, locals, url }: Visit) {
 	const env = platform?.env;
@@ -34,7 +35,8 @@ function visitor({ fetch, platform, locals, url }: Visit) {
 			url.searchParams.get('demo') ?? '',
 			universe === 'sweatbox1' || universe === 'sweatbox2' ? universe : 'live',
 			url.searchParams.has('instructor'),
-			url.searchParams.has('observer')
+			url.searchParams.has('observer'),
+			url.searchParams.has('failing')
 		);
 		return { ...member, demo: true, env: { DB: env?.DB } };
 	}

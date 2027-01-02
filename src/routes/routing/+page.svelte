@@ -18,7 +18,7 @@
 		saveHidden,
 		shareView
 	} from '$lib/routing/preferences';
-	import { OBSERVING, SWEATBOXES } from '$lib/routing/wording';
+	import { centerNames, OBSERVING, SWEATBOXES } from '$lib/routing/wording';
 	import { rowKey } from '$lib/routing/identity';
 	import type { ValidFlight, WatchedFlight } from '$lib/routing/listed';
 	import { APP } from '$lib/tools';
@@ -47,6 +47,8 @@
 	});
 	/** The airports to pick from, for a position that's no cab, TRACON or center. */
 	const pickable = $derived(scope?.kind === 'pick' ? scope.airports : undefined);
+	/** The centers that own some of the member's airports and have no routes loaded. */
+	const unloaded = $derived(scope && 'unloaded' in scope ? (scope.unloaded ?? []) : []);
 	/** An instructor sees the positions below them until they turn that off. */
 	const instructor = $derived(!!scope && 'instructor' in scope && scope.instructor);
 	/** An observer makes no choice about a flight (the user, 2026-12-28): every `Choice` is disabled. */
@@ -76,9 +78,7 @@
 	let settled = $state(false);
 	// The server marks a flight as on a list only where this page lists it.
 	$effect(() => {
-		if (settled && scope && scope.kind !== 'offline' && scope.kind !== 'unused') {
-			shareView(scope, hidden);
-		}
+		if (settled && scope && 'universe' in scope) shareView(scope, hidden);
 	});
 	/** The two lists as the server has them, every controller's choices made. */
 	const lists = $derived(data.watch ?? { flights: [], valid: [] });
@@ -222,11 +222,19 @@
 			{scope.callsign} is a ramp position. Routing is for delivery, ground, tower, approach and center,
 			and opens by itself when you move to one of them.
 		</EmptyState>
+	{:else if scope?.kind === 'unloaded'}
+		{@const centers = centerNames(scope.centers)}
+		<EmptyState title="No routes loaded for {centers}" level={2}>
+			Routing needs {centers}'s routes in the CMS before it can check departures.
+		</EmptyState>
 	{:else}
 		<!-- The two lists, with the page's settings in a column on their right (below them on phones). -->
 		<div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
 			{#if data.watch}
 				<div class="min-w-0 space-y-6">
+					{#if unloaded.length}
+						<Alert level="info">No routes loaded for {centerNames(unloaded)}.</Alert>
+					{/if}
 					<WatchList
 						watch={{ ...data.watch, flights }}
 						{hidden}
@@ -246,7 +254,7 @@
 				</Alert>
 			{:else}
 				<Alert level="danger">
-					We couldn't load the flights to watch. They'll come back when the VATSIM feed and the CMS
+					We couldn't load the flights to watch. They'll come back when VATSIM, vNAS and the CMS all
 					answer again.
 				</Alert>
 			{/if}
