@@ -2,8 +2,8 @@
 // in the shapes the CMS serves.
 import { vi } from 'vitest';
 import type { NavCriteria } from '$lib/routing/pbn';
-import { controller, pilot } from './feed';
-import { now, positions } from './watch';
+import { controller, isCenterRecord, pilot, servedAirport, ZID } from './feed';
+import { now } from './watch';
 
 /** An invented criteria in the CMS's shape, asking for nothing but what a test gives it. */
 export function criteriaNamed(criteria: string, extra: Partial<NavCriteria> = {}): NavCriteria {
@@ -33,7 +33,7 @@ const adar = {
 	event: null
 };
 export const airport = { code: 'KSMC', name: 'Sample City', latitude: 37, longitude: -87 };
-/** What the CMS serves for each routing read, by its name: one route, one airport. */
+/** What the CMS serves for each routing read, by its name: one route, and two airports. */
 export const bodies: Record<string, unknown> = {
 	adars: { release: {}, adars: [adar] },
 	'aircraft-classes': [],
@@ -43,7 +43,7 @@ export const bodies: Record<string, unknown> = {
 	airways: { airways: [] },
 	'departure-procedures': { procedures: [] },
 	'arrival-procedures': { procedures: [] },
-	airports: { airports: [airport] }
+	airports: { airports: [airport, servedAirport('IND')] }
 };
 const pilots = [pilot('TST1', { route: 'SMPXX' })];
 /** Traffic management at Indy, who the reads are made for. */
@@ -53,11 +53,9 @@ export const session = { roles: [], activeSession: controller('1', 'IND_TMU') } 
 export function cms(routing: (name: string) => Response) {
 	const asked: { url: string; authorization: string | null }[] = [];
 	const fetcher = (async (url: string, init?: RequestInit) => {
+		if (isCenterRecord(url)) return Response.json(ZID);
 		if (url.includes('vatsim')) return Response.json({ pilots, prefiles: [] });
-		if (url.includes('vnas'))
-			return Response.json({ updatedAt: now.toISOString(), controllers: [] });
 		asked.push({ url, authorization: new Headers(init?.headers).get('authorization') });
-		if (url.endsWith('/api/public/v1/positions')) return Response.json(positions);
 		return url.startsWith(ROUTING)
 			? routing(url.slice(ROUTING.length))
 			: new Response('', { status: 404 });

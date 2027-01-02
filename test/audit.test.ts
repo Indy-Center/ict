@@ -173,6 +173,48 @@ describe('the list', () => {
 		expect((await open('?departure=KLEX', rows)).departures).toEqual(['KCMH', 'KLEX', 'KSDF']);
 	});
 
+	describe('by center', () => {
+		const rows = [
+			seen('DEMO1', '2026-12-27T10:00:00Z', { center: 'ZID' }),
+			seen('DEMO2', '2026-12-27T11:00:00Z', { center: 'ZYY', departure: 'KYYA' }),
+			seen('DEMO3', '2026-12-27T12:00:00Z'),
+			seen('DEMO4', '2026-12-01T10:00:00Z', { center: 'ZXX', departure: 'KXXA' }),
+			seen('DEMO5', '2026-12-27T10:00:00Z', { center: 'ZWW', universe: 'sweatbox1' })
+		];
+		const inCsv = async (query: string) => {
+			const text = await (await csv(`/csv${query}`, rows)).text();
+			return text
+				.trimEnd()
+				.split('\r\n')
+				.slice(1)
+				.map((line) => line.split(',')[2]);
+		};
+
+		it('takes one, in the list, the counts and the CSV', async () => {
+			const audit = await open('?center=ZYY', rows);
+			expect(callsigns(audit)).toEqual(['DEMO2']);
+			expect(audit.counts.total.flights).toBe(1);
+			expect(await inCsv('?center=ZYY')).toEqual(['DEMO2']);
+			// With another filter, both hold.
+			expect(callsigns(await open('?center=ZYY&departure=KIND', rows))).toEqual([]);
+		});
+
+		it.each(['', '?center=', '?center=zyy', '?center=ZYYY', '?center=ZY', '?center=Z-Y'])(
+			'has every flight, one with no center included, with none it can read: "%s"',
+			async (query) => {
+				const audit = await open(query, rows);
+				expect(audit.filters.center).toBeNull();
+				expect(callsigns(audit)).toEqual(['DEMO3', 'DEMO2', 'DEMO1']);
+				expect(await inCsv(query)).toEqual(['DEMO3', 'DEMO2', 'DEMO1']);
+			}
+		);
+
+		it('offers each center the record holds, whatever the dates, and the one picked', async () => {
+			expect((await open('', rows)).centers).toEqual(['ZID', 'ZXX', 'ZYY']);
+			expect((await open('?center=ZA1', rows)).centers).toEqual(['ZA1', 'ZID', 'ZXX', 'ZYY']);
+		});
+	});
+
 	it.each([
 		['amended', ['DEMO3', 'DEMO5']],
 		['as-filed', ['DEMO1', 'DEMO4', 'DEMO6']],
@@ -214,6 +256,7 @@ describe('the list', () => {
 			from: '2026-12-21',
 			to: '2026-12-27',
 			departure: null,
+			center: null,
 			result: null,
 			group: null,
 			reroute: null

@@ -222,8 +222,8 @@ describe('the audit page', () => {
 
 	it('shows the filters in force, and sends them in the address', async () => {
 		const query =
-			'?from=2026-12-01&to=2026-12-27&departure=KIND&result=other&group=listed&reroute=needed';
-		await show(`${query}&page=1`, [FULL]);
+			'?from=2026-12-01&to=2026-12-27&departure=KIND&center=ZYY&result=other&group=listed&reroute=needed';
+		await show(`${query}&page=1`, [{ ...FULL, center: 'ZYY' }]);
 		const flag = screen.getByRole('checkbox', { name: 'Only flights that needed a reroute' });
 		expect(flag).toBeChecked();
 		expect(flag).toHaveAttribute('name', 'reroute');
@@ -231,6 +231,7 @@ describe('the audit page', () => {
 		expect(screen.getByLabelText(/^First seen from/)).toHaveValue('2026-12-01');
 		expect(screen.getByLabelText(/^First seen to/)).toHaveValue('2026-12-27');
 		expect(screen.getByLabelText('Departure')).toHaveValue('KIND');
+		expect(screen.getByLabelText('Center')).toHaveValue('ZYY');
 		expect(screen.getByLabelText('Result')).toHaveValue('other');
 		expect(screen.getByLabelText('Group')).toHaveValue('listed');
 
@@ -243,6 +244,18 @@ describe('the audit page', () => {
 			'href',
 			`/routing/audit/csv${query}`
 		);
+	});
+
+	it('offers all centers, picked at first, and each the record holds', async () => {
+		await show('', [
+			flight({ callsign: 'DEMO1', center: 'ZYY' }),
+			flight({ callsign: 'DEMO2', center: 'ZID' }),
+			flight({ callsign: 'DEMO3' })
+		]);
+		const center = screen.getByLabelText('Center');
+		expect(center).toHaveValue('');
+		const options = within(center).getAllByRole('option');
+		expect(options.map((option) => option.textContent)).toEqual(['All centers', 'ZID', 'ZYY']);
 	});
 
 	it('needs both dates, and says so in their labels', async () => {

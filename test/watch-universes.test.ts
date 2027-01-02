@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { demoWatch } from '../src/lib/server/demo';
-import { controller } from './fixtures/feed';
-import { feed, nothing, now, positions, vnasFeed } from './fixtures/watch';
+import { controller, isCenterRecord, ZID } from './fixtures/feed';
+import { feed, nothing, now, vnasFeed } from './fixtures/watch';
 
 describe('watch', () => {
 	describe('the three universes', () => {
@@ -28,8 +28,8 @@ describe('watch', () => {
 					const answer = controllers[universe] ?? [];
 					return typeof answer === 'function' ? answer() : vnasFeed(answer);
 				}
-				if (url.includes('vatsim.net')) throw new Error(`Unexpected feed: ${url}`);
-				return Response.json(positions);
+				if (isCenterRecord(url)) return Response.json(ZID);
+				throw new Error(`Unexpected read: ${url}`);
 			}) as typeof fetch;
 			return { asked, fetcher };
 		}
@@ -124,11 +124,9 @@ describe('watch', () => {
 			expect(scope).toMatchObject({ universe: 'sweatbox1', level: 'tracon', staffed: ['KIND'] });
 		});
 
-		it('has nothing for a ramp or a position outside Indy Center on a sweatbox', async () => {
+		it('has nothing for a ramp on a sweatbox', async () => {
 			const ramp = await seen({ sweatbox1: [on('IND_RMP')] });
-			expect(ramp.scope).toEqual({ kind: 'unused', reason: 'ramp', callsign: 'IND_RMP' });
-			const outside = await seen({ sweatbox1: [on('ZZZ_APP', { artccId: 'ZZZ' })] });
-			expect(outside.scope).toEqual({ kind: 'unused', reason: 'outside', callsign: 'ZZZ_APP' });
+			expect(ramp.scope).toEqual({ kind: 'unused', callsign: 'IND_RMP' });
 		});
 
 		it('shows an observer on a sweatbox what the position they observe sees', async () => {

@@ -23,6 +23,8 @@ export type AuditFilters = {
 	from: string;
 	to: string;
 	departure: string | null;
+	/** The center that owned the departure airport, such as `ZID`; null for all of them (ict 0033). */
+	center: string | null;
 	result: AuditResult | null;
 	group: AuditGroup | null;
 	/** `needed`: only the flights the rules asked a reroute of (the user, 2026-12-28). */
@@ -59,10 +61,12 @@ export function readFilters(query: URLSearchParams, now: Date): AuditFilters {
 	const to = readDay(query.get('to')) ?? dayOf(now.getTime());
 	const firstDay = dayOf(startOf(to).getTime() - (DEFAULT_DAYS - 1) * DAY_MS);
 	const departure = (query.get('departure') ?? '').trim().toUpperCase();
+	const center = query.get('center') ?? '';
 	return {
 		from: readDay(query.get('from')) ?? firstDay,
 		to,
 		departure: /^[A-Z0-9]{3,4}$/.test(departure) ? departure : null,
+		center: /^[A-Z0-9]{3}$/.test(center) ? center : null,
 		result: readOne(query.get('result'), RESULTS),
 		group: readOne(query.get('group'), GROUPS),
 		reroute: readOne(query.get('reroute'), ['needed'] as const)

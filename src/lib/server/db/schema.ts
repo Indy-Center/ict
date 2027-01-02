@@ -45,6 +45,11 @@ export const flights = sqliteTable(
 		callsign: text('callsign').notNull(),
 		departure: text('departure').notNull(),
 		arrival: text('arrival').notNull(),
+		/**
+		 * The center that owned the departure airport when the row was made, such as `ZID`. Never null
+		 * on a flight recorded; null on one filed on a sweatbox, which isn't.
+		 */
+		center: text('center'),
 
 		// Where it came from.
 		origin: text('origin').$type<FlightOrigin>().notNull(),

@@ -100,27 +100,35 @@ export type RuledLists = { flights: WatchedFlight[]; valid: Exclude<RuledFlight,
  */
 export type Seat = { universe: Universe; instructor: boolean; observer: boolean };
 
+/**
+ * A member with lists. `unloaded`: the centers, sorted, that own airports of theirs and have no
+ * routes loaded, so those airports are left out. Absent when there are none.
+ */
+type Listing = Seat & { unloaded?: string[] };
+
 export type Watch = {
 	/**
-	 * Whose airports. `session`: a cab's or TRACON's own. `all`: a center's, all of Indy Center.
-	 * `pick`: a position that's no cab, TRACON or center (traffic management), so the page lets
-	 * them choose. `offline`: the member isn't on a position, so there's nothing to show.
-	 * `unused`: a ramp, or a position outside Indy Center, which has no use for the tool.
+	 * Whose airports, of those where routing is supported. `session`: a cab's or TRACON's own. `all`:
+	 * a center's, all of that center. `pick`: a position that's no cab, TRACON or center (traffic
+	 * management), so the page lets them choose. `offline`: the member isn't on a position, so
+	 * there's nothing to show. `unused`: a ramp, which has no use for the tool. `unloaded`: routing
+	 * is supported at none of their airports, for want of routes from these centers, sorted.
 	 *
 	 * `staffed` are the airports among them staffed at a level below. Both lists have their flights
 	 * too: the page leaves them out unless the member asks to see them, or is an instructor.
 	 */
 	scope:
-		| (Seat & {
+		| (Listing & {
 				kind: 'session';
 				level: 'cab' | 'tracon';
 				callsigns: string[];
 				airports: string[];
 				staffed: string[];
 		  })
-		| (Seat & { kind: 'all'; staffed: string[] })
-		| (Seat & { kind: 'pick'; airports: string[] })
-		| { kind: 'unused'; reason: 'ramp' | 'outside'; callsign: string }
+		| (Listing & { kind: 'all'; staffed: string[] })
+		| (Listing & { kind: 'pick'; airports: string[] })
+		| { kind: 'unloaded'; centers: string[] }
+		| { kind: 'unused'; callsign: string }
 		| { kind: 'offline' };
 	/** Both lists have the controllers' choices made already, the same for everyone (ict 0015). */
 	flights: WatchedFlight[];

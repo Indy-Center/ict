@@ -244,7 +244,7 @@ describe('reading the CMS', () => {
 		vi.restoreAllMocks();
 	});
 
-	it('asks every routing read at the guarded path with the token, and positions without', async () => {
+	it('asks every routing read once, at the guarded path with the token, and nothing else', async () => {
 		const { asked, fetcher } = cms(served);
 		const { watch, navigation } = await fresh();
 		const { flights } = await watch(fetcher, env, session, now, 'reads');
@@ -254,15 +254,56 @@ describe('reading the CMS', () => {
 		expect(index.airports.get('KSMC')).toEqual(airport);
 		const byUrl = (a: { url: string }, b: { url: string }) => (a.url < b.url ? -1 : 1);
 		expect(asked.sort(byUrl)).toEqual(
-			[
-				{ url: 'https://cms.flyindycenter.com/api/public/v1/positions', authorization: null },
-				// The fix the one route names is asked for as the navigation data is read.
-				...[...Object.keys(bodies), 'fixes?ids=SMPCA'].map((name) => ({
-					url: ROUTING + name,
-					authorization: `Bearer ${TOKEN}`
-				}))
-			].sort(byUrl)
+			// The fix the one route names is asked for as the navigation data is read.
+			[...Object.keys(bodies), 'fixes?ids=SMPCA']
+				.map((name) => ({ url: ROUTING + name, authorization: `Bearer ${TOKEN}` }))
+				.sort(byUrl)
 		);
+	});
+
+	describe('the airports read', () => {
+		/** A Worker just started, whose airports read answers as `airports` says by then. */
+		async function started() {
+			vi.useFakeTimers({ toFake: ['Date'] });
+			vi.setSystemTime(now);
+			const state = { airports: () => served('airports') };
+			const { fetcher } = cms((name) => (name === 'airports' ? state.airports() : served(name)));
+			const { watch, navigation, page } = await fresh();
+			return {
+				state,
+				lists: () => watch(fetcher, env, session, new Date(), 'airports'),
+				held: async () => [...(await navigation(fetcher, env)).airports.keys()],
+				page: () => page(fetcher, env)
+			};
+		}
+		const down = () => new Response('', { status: 500 });
+
+		it('serves the copy kept when it fails after an hour', async () => {
+			logged();
+			const { state, lists } = await started();
+			const first = await lists();
+			expect(first.flights).toHaveLength(1);
+			state.airports = down;
+			vi.setSystemTime(now.getTime() + 61 * 60 * 1000);
+			expect((await lists()).flights).toEqual(first.flights);
+		});
+
+		it('leaves the page without flights when it fails with nothing kept', async () => {
+			logged();
+			const { state, lists, page } = await started();
+			state.airports = down;
+			await expect(lists()).rejects.toThrow(`500 for ${ROUTING}airports`);
+			expect(await page()).toMatchObject({ signedIn: true, watch: null });
+		});
+
+		it('gives the map its airports once it answers, without waiting for the hour', async () => {
+			logged();
+			const { state, held } = await started();
+			state.airports = down;
+			expect(await held()).toEqual([]);
+			state.airports = () => served('airports');
+			expect(await held()).toEqual(['KSMC', 'KIND']);
+		});
 	});
 
 	it('fails the load when the token is missing, with no sample routes, and says so in the log', async () => {

@@ -5,6 +5,7 @@ import {
 	coveredBy,
 	levelOf,
 	staffedBelow,
+	type Facility,
 	type Level,
 	type Staffing
 } from '../src/lib/routing/coverage';
@@ -29,21 +30,35 @@ describe('following a route', () => {
 });
 
 describe('coverage', () => {
-	// An invented tree in vNAS's shape.
-	const tree = [
-		{ id: 'ZID', parent: null },
-		{ id: 'AAA', parent: 'ZID' },
-		{ id: 'BBB', parent: 'AAA' },
-		{ id: 'CCC', parent: 'ZID' }
+	// An invented center: two TRACONs, AAA with a tower under it that its own list leaves out, and a
+	// tower under neither. Both TRACONs list X02.
+	const facility = (id: string, airports: string[] = [], ...children: Facility[]): Facility => ({
+		id,
+		hasTower: true,
+		airports,
+		children
+	});
+	const center: Facility = {
+		...facility(
+			'ZYY',
+			[],
+			facility('AAA', ['AAA', 'X01', 'X02'], facility('BBB')),
+			facility('DDD', ['DDD', 'X02', 'EEE', 'X03']),
+			facility('CCC')
+		),
+		hasTower: false
+	};
+	// X02 has no ICAO code, EEE is outside the contiguous states, and X03 isn't held.
+	const held = [
+		...['AAA', 'BBB', 'CCC', 'DDD'].map((faa) => ({ faa, code: `K${faa}` })),
+		{ faa: 'X01', code: 'X01' },
+		{ faa: 'X02', code: 'X02' },
+		{ faa: 'EEE', code: 'PEEE' },
+		{ faa: null, code: 'KZZZ' }
 	];
-	const lists = [
-		['KAAA', 'KBBB', 'X01'],
-		['KBBB', 'X01'],
-		['KCCC', 'X02']
-	];
-	const coverage = buildCoverage(tree, lists);
+	const coverage = buildCoverage(center, held);
 	const at = (callsign: string) => ({
-		facilityId: callsign.endsWith('_CTR') ? 'ZID' : callsign.split('_')[0],
+		facilityId: callsign.endsWith('_CTR') ? 'ZYY' : callsign.split('_')[0],
 		callsign
 	});
 	const work = (callsign: string) => coveredAirports([at(callsign)], coverage);
@@ -55,24 +70,51 @@ describe('coverage', () => {
 	const below = (level: Level | null, ...online: Staffing[]) =>
 		[...staffedBelow(level, online, coverage)].sort();
 
-	it('gives a center position all of Indy Center', () => {
+	it("gives a center position every TRACON's and tower's airports, and nothing else", () => {
 		expect(work('AAA_81_CTR')).toBeNull();
-		expect([...coverage.all].sort()).toEqual(['KAAA', 'KBBB', 'KCCC', 'X01', 'X02']);
+		expect([...coverage.all].sort()).toEqual([
+			'KAAA',
+			'KBBB',
+			'KCCC',
+			'KDDD',
+			'PEEE',
+			'X01',
+			'X02',
+			'X03'
+		]);
 	});
 
-	it("doesn't treat ZID's traffic management as center", () => {
-		const tmu = { facilityId: 'ZID', callsign: 'AAA_TMU' };
+	it("doesn't treat a center's traffic management as center", () => {
+		const tmu = { facilityId: 'ZYY', callsign: 'AAA_TMU' };
 		expect(levelOf(tmu)).toBeNull();
 		expect([...coveredAirports([tmu], coverage)!]).toEqual([]);
 	});
 
-	it('gives an approach its towers and the untowered fields beside them', () => {
-		expect([...work('AAA_E_APP')!].sort()).toEqual(['KAAA', 'KBBB', 'X01']);
+	it("gives an approach the airports it lists and its towers'", () => {
+		expect([...work('AAA_E_APP')!].sort()).toEqual(['KAAA', 'KBBB', 'X01', 'X02']);
 	});
 
-	it('gives a tower its own airport', () => {
+	it('uses the code of the airport vNAS names, and its own identifier when none is held', () => {
+		expect([...work('DDD_APP')!].sort()).toEqual(['KDDD', 'PEEE', 'X02', 'X03']);
+	});
+
+	it("leaves out a TRACON's own id when it has no tower there", () => {
+		const tracon = { ...facility('FFF', ['AAA']), hasTower: false };
+		const { all } = buildCoverage({ ...center, children: [tracon] }, held);
+		expect([...all]).toEqual(['KAAA']);
+	});
+
+	it('gives a tower its own airport, under a TRACON or not', () => {
 		expect([...work('BBB_TWR')!]).toEqual(['KBBB']);
 		expect([...work('AAA_GND')!]).toEqual(['KAAA']);
+		expect([...work('CCC_TWR')!]).toEqual(['KCCC']);
+	});
+
+	it('has both TRACONs cover an airport each lists: either takes it from center', () => {
+		for (const approach of ['AAA_APP', 'DDD_APP']) {
+			expect(work(approach)).toContain('X02');
+			expect(below('center', on(approach))).toContain('X02');
+		}
 	});
 
 	it('takes an airport from the TRACON and center once any cab position is staffed', () => {
@@ -84,7 +126,7 @@ describe('coverage', () => {
 	});
 
 	it("takes a TRACON's airports from center only", () => {
-		expect(below('center', on('AAA_APP'))).toEqual(['KAAA', 'KBBB', 'X01']);
+		expect(below('center', on('AAA_APP'))).toEqual(['KAAA', 'KBBB', 'X01', 'X02']);
 		expect(below('tracon', on('AAA_APP'))).toEqual([]);
 		expect(below('cab', on('AAA_APP'))).toEqual([]);
 	});

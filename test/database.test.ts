@@ -5,7 +5,8 @@ import { database } from '$lib/server/db';
 import { flights } from '$lib/server/db/schema';
 import { recordDepartures } from '$lib/server/record';
 import { sweatboxFeed } from '$lib/server/sweatbox';
-import { flight, localD1 } from './local-d1';
+import { fakeFetch } from './fixtures/feed';
+import { flight, localD1, migrateFrom } from './local-d1';
 
 const FIRST_SEEN = new Date('2026-12-27T14:00:00Z');
 
@@ -52,15 +53,43 @@ describe('the flights table', () => {
 
 		expect(await db.select().from(flights)).toHaveLength(3);
 	});
+
+	it('gives every flight recorded before it had a center ZID, and changes nothing else', async () => {
+		const d1 = localD1({ before: '0004' });
+		const columns =
+			'universe, callsign, departure, arrival, origin, first_route, last_route, aircraft, aircraft_faa, aircraft_short, altitude, remarks, departed_at, first_seen_at, last_seen_at';
+		const add = (universe: string, callsign: string, departedAt: number | null) =>
+			d1
+				.prepare(
+					`INSERT INTO flights (${columns}) VALUES (?, ?, 'KIND', 'KCVG', 'feed', '', '', '', '', '', '', '', ?, 1, 2)`
+				)
+				.bind(universe, callsign, departedAt)
+				.run();
+		await add('live', 'DEMO1', null);
+		await add('live', 'DEMO2', 2);
+		await add('sweatbox1', 'DEMO3', null);
+		const { results: before } = await d1.prepare('SELECT * FROM flights').all();
+		expect(before[0]).not.toHaveProperty('center');
+
+		await migrateFrom(d1, '0004');
+
+		const { results: after } = await d1.prepare('SELECT * FROM flights').all();
+		expect(after).toEqual(before.map((row) => ({ ...row, center: 'ZID' })));
+		// One made after it has the center it is given, or none.
+		await database(d1)
+			.insert(flights)
+			.values(flight({ callsign: 'DEMO4' }));
+		const [made] = (await database(d1).select().from(flights)).slice(-1);
+		expect(made).toMatchObject({ callsign: 'DEMO4', center: null });
+	});
 });
 
 /** A feed with nobody on it, for the job: what VATSIM, vNAS and the CMS answer. */
-const nobody = (async (input: RequestInfo | URL) =>
-	Response.json(
-		String(input).includes('vatsim.net')
-			? { pilots: [], prefiles: [], controllers: [], updatedAt: FIRST_SEEN.toISOString() }
-			: []
-	)) as typeof fetch;
+const nobody = fakeFetch({
+	vatsim: () => Response.json({ pilots: [], prefiles: [] }),
+	vnas: () => Response.json({ updatedAt: FIRST_SEEN.toISOString(), controllers: [] }),
+	cms: () => Response.json([])
+});
 
 describe('reading the open rows', () => {
 	// SQLite reads every row the universe has kept when it picks another index.

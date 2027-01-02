@@ -5,15 +5,15 @@ import { demoWatch } from '../src/lib/server/demo';
 import { SAMPLE_NAV } from '../src/lib/server/sample-routes';
 import { watch } from '../src/lib/server/watch';
 import { criteriaNamed } from './fixtures/cms';
-import { CMS_ENV, controller, plan } from './fixtures/feed';
+import { CMS_ENV, controller, isCenterRecord, plan, ZID } from './fixtures/feed';
 import {
+	AIRPORTS,
 	EMPTY_NAV,
 	callsigns,
 	fetcher,
 	listed,
 	nothing,
 	now,
-	positions,
 	vnasFeed,
 	watchOne
 } from './fixtures/watch';
@@ -146,14 +146,16 @@ describe('watch', () => {
 		const filed = plan({ arrival: 'KMEM', route: 'SMPXX SMPYY', altitude: '24000' });
 		const pilots = [{ callsign: 'TST1', flight_plan: filed, groundspeed: 0 }];
 		const cms = (async (url: string) => {
+			if (isCenterRecord(url)) return Response.json(ZID);
 			if (url.includes('vatsim')) return Response.json({ pilots, prefiles: [] });
+			if (url.endsWith('/airports')) return Response.json(AIRPORTS);
 			if (url.endsWith('/nav-criteria')) return Response.json({ release: {}, criteria: [] });
 			if (url.endsWith('/adrs')) return Response.json({ release: {}, adrs: [] });
 			if (url.endsWith('/adars')) return Response.json({ adars });
 			if (url.endsWith('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [] });
 			const read = (url.split('/').pop() ?? '').split('?')[0];
 			if (read in EMPTY_NAV) return Response.json(EMPTY_NAV[read]);
-			return Response.json(url.endsWith('/positions') ? positions : []);
+			return Response.json([]);
 		}) as typeof fetch;
 		vi.resetModules();
 		const fresh = await import('../src/lib/server/watch');
@@ -209,12 +211,14 @@ describe('watch', () => {
 		};
 		const pilots = [{ callsign: 'TST1', flight_plan: plan({ route: 'SMPFA' }), groundspeed: 0 }];
 		const cms = (async (url: string) => {
+			if (isCenterRecord(url)) return Response.json(ZID);
 			if (url.includes('vatsim')) return Response.json({ pilots, prefiles: [] });
+			if (url.endsWith('/airports')) return Response.json(AIRPORTS);
 			if (url.endsWith('/nav-criteria')) return Response.json({ release: {}, criteria: [] });
 			if (url.endsWith('/adrs')) return Response.json({ release: {}, adrs: [] });
 			if (url.endsWith('/adars')) return Response.json({ adars: [served] });
 			if (url.endsWith('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [cdr] });
-			return Response.json(url.endsWith('/positions') ? positions : []);
+			return Response.json([]);
 		}) as typeof fetch;
 		vi.resetModules();
 		const fresh = await import('../src/lib/server/watch');
@@ -248,12 +252,14 @@ describe('watch', () => {
 		];
 		const pilots = [{ callsign: 'TST1', flight_plan: plan(extra), groundspeed: 0 }];
 		const cms = (async (url: string) => {
+			if (isCenterRecord(url)) return Response.json(ZID);
 			if (url.includes('vatsim')) return Response.json({ pilots, prefiles: [] });
+			if (url.endsWith('/airports')) return Response.json(AIRPORTS);
 			if (url.endsWith('/nav-criteria')) return criteria();
 			if (url.endsWith('/adrs')) return Response.json({ release: {}, adrs: [] });
 			if (url.endsWith('/adars')) return Response.json({ adars: routes });
 			if (url.endsWith('/cdrs')) return Response.json({ file: { uploadedAt: null }, cdrs: [] });
-			return Response.json(url.endsWith('/positions') ? positions : []);
+			return Response.json([]);
 		}) as typeof fetch;
 		vi.resetModules();
 		const fresh = await import('../src/lib/server/watch');
@@ -409,7 +415,7 @@ describe('watch', () => {
 	/** What someone on this position watches, with vNAS answering so. */
 	async function watchedBy(callsign: string, key: string, vnas: () => Response) {
 		const withVnas = (async (url: string) =>
-			url.includes('vnas') ? vnas() : fetcher(url)) as typeof fetch;
+			url.includes('controllers.json') ? vnas() : fetcher(url)) as typeof fetch;
 		const session = { activeSession: controller('1', callsign) } as never;
 		return watch(withVnas, undefined, session, now, key);
 	}
@@ -439,24 +445,9 @@ describe('watch', () => {
 		for (const extra of [{}, { isObserver: true, isActive: false }]) {
 			const session = { activeSession: controller('1', 'IND_RMP', extra) } as never;
 			expect(await watch(asked, undefined, session, now, 'ramp')).toEqual({
-				scope: { kind: 'unused', reason: 'ramp', callsign: 'IND_RMP' },
+				scope: { kind: 'unused', callsign: 'IND_RMP' },
 				...nothing
 			});
-		}
-		expect(asked).not.toHaveBeenCalled();
-	});
-
-	it('has nothing for a position outside Indy Center, controlled or observed', async () => {
-		const asked = vi.fn();
-		for (const callsign of ['ZZZ_CTR', 'ZZZ_APP', 'ZZZ_TWR']) {
-			for (const extra of [{}, { isObserver: true, isActive: false }]) {
-				const activeSession = controller('1', callsign, { artccId: 'ZZZ', ...extra });
-				activeSession.positions[0].facilityId = 'ZZZ';
-				expect(await watch(asked, undefined, { activeSession } as never, now, 'outside')).toEqual({
-					scope: { kind: 'unused', reason: 'outside', callsign },
-					...nothing
-				});
-			}
 		}
 		expect(asked).not.toHaveBeenCalled();
 	});
@@ -477,7 +468,7 @@ describe('watch', () => {
 			return seat;
 		};
 		const withVnas = (async (url: string) =>
-			url.includes('vnas')
+			url.includes('controllers.json')
 				? vnasFeed([controller('2', 'IND_TWR'), controller('3', 'IND_APP')])
 				: fetcher(url)) as typeof fetch;
 		const see = async (position: string) =>

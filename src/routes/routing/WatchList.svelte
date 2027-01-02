@@ -32,7 +32,7 @@
 	/** The badge beside the chip: a route a controller assigned says so here as in "Valid". */
 	const tags = (flight: WatchedFlight) =>
 		flight.choice?.kind === 'assigned' ? [MANUALLY_ASSIGNED] : [];
-	/** The airports watched, where the member doesn't have all of Indy Center. */
+	/** The airports watched, where the member doesn't have all of their center. */
 	const airports = $derived(
 		watch.scope.kind === 'session' || watch.scope.kind === 'pick'
 			? watch.scope.airports.filter((code) => !hidden.includes(code))
@@ -57,7 +57,7 @@
 	{#snippet icon()}<Icon path={mdiAirplaneAlert} />{/snippet}
 	<!--
 		The departure airports watched, when the member is controlling below center. Center has all
-		of Indy Center, and everyone else picks theirs in Settings: no chips. On a sweatbox, which
+		its airports, and everyone else picks theirs in Settings: no chips. On a sweatbox, which
 		one comes first, whatever the position.
 	-->
 	{#if sweatbox || observing || chips.length}

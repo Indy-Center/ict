@@ -1,12 +1,11 @@
 import type { OnlineController, SessionContext } from '@indy-center/identity';
 import {
-	ARTCC,
 	buildCoverage,
 	coveredAirports,
 	isRamp,
 	levelOf,
+	routingSupport,
 	staffedBelow,
-	type Coverage,
 	type Staffing
 } from '$lib/routing/coverage';
 import { nauticalMiles } from '$lib/routing/crossing';
@@ -31,17 +30,18 @@ import { applyChoice, hasFiled, openFlights, type OpenFlights } from './choices'
 import { database } from './db';
 import { leftoverPrefiles } from './leftover';
 import {
-	facilities,
 	isUnread,
 	lookUpFixes,
 	navigation,
+	readAirports,
 	routeData,
 	type CmsEnv,
-	type RouteData
+	type RouteData,
+	type ServedAirport
 } from './routes-api';
 import { sweatboxFeed } from './sweatbox';
 import { readFeed, type FeedFlight, type FeedIndex } from './vatsim';
-import { readControllers } from './vnas';
+import { readCenter, readControllers } from './vnas';
 
 /** Faster than this on the ground means the flight is moving: it's past clearance. */
 export const TAXI_SPEED = 50;
@@ -129,16 +129,16 @@ function place(c: OnlineController): number {
 	return (level ? HEIGHT[level] : 0) * 10 + own;
 }
 
-/** Who of these is controlling in Indy Center. An observer isn't, nor is anyone inactive. */
-export function controlling(online: OnlineController[]): Staffing[] {
+/** Who of these is controlling in this center. An observer isn't, nor is anyone inactive. */
+export function controlling(online: OnlineController[], artccId: string): Staffing[] {
 	return online
-		.filter((c) => c.artccId === ARTCC && c.isActive && !c.isObserver)
+		.filter((c) => c.artccId === artccId && c.isActive && !c.isObserver)
 		.map(staffing)
 		.filter((s) => s !== null);
 }
 
 /**
- * Everyone else controlling in Indy Center, in the member's universe, the controllers their own
+ * Everyone else controlling in the member's center, in their universe, the controllers their own
  * lesson simulates included. Nobody when vNAS can't say: a flight listed for two controllers is
  * better than one listed for neither.
  */
@@ -152,7 +152,10 @@ async function othersOnline(
 	try {
 		const online = await readControllers(fetcher, universe, now, feedKey);
 		return controlling(
-			online.filter((c) => String(c.vatsimData.cid) !== String(self.vatsimData.cid) || simulated(c))
+			online.filter(
+				(c) => String(c.vatsimData.cid) !== String(self.vatsimData.cid) || simulated(c)
+			),
+			self.artccId
 		);
 	} catch (error) {
 		console.error('vNAS controllers unavailable', error);
@@ -182,8 +185,8 @@ export type Routing = {
 	nav: NavIndex;
 	/** Adds the fixes of these names to `nav`, and gives those that couldn't be asked for. */
 	lookUp: (names: string[]) => Promise<ReadonlySet<string>>;
-	/** Indy Center's departure airports, and which approach each goes to. */
-	coverage: Coverage;
+	/** Every airport the CMS serves: what code flights use for it, and which center owns it. */
+	airports: ServedAirport[];
 	/**
 	 * True when the ADRs, the CDRs or the navigation data couldn't be read, and flights are settled
 	 * without them: the page goes on, and the shared record skips its minute.
@@ -191,25 +194,22 @@ export type Routing = {
 	partial?: boolean;
 };
 
-/** Reads it all. Throws when the routes, the classes or the facilities can't be read. */
+/** Reads it all. Throws when the routes, the classes or the airports can't be read. */
 export async function readRouting(
 	fetcher: typeof fetch,
 	env: CmsEnv | undefined
 ): Promise<Routing> {
+	const asked = readAirports(fetcher, env);
 	const routes = routeData(fetcher, env);
-	const [data, tree, nav] = await Promise.all([
+	const [data, airports, nav] = await Promise.all([
 		routes,
-		facilities(fetcher),
+		asked,
 		// A fresh read asks for the fixes the routes name, so it's given this read of them.
-		navigation(fetcher, env, () => routes)
-	]);
-	const coverage = buildCoverage(tree, [
-		...data.adars.map((adar) => adar.departures),
-		...data.adrs.map((adr) => adr.airports)
+		navigation(fetcher, env, asked, () => routes)
 	]);
 	const lookUp = (names: string[]) => lookUpFixes(fetcher, env, nav, names);
 	const partial = data.partial || isUnread(nav);
-	return { data, nav, lookUp, coverage, ...(partial ? { partial } : {}) };
+	return { data, nav, lookUp, airports, ...(partial ? { partial } : {}) };
 }
 
 /** A flight that belongs on one of the lists; null for any other. */
@@ -436,6 +436,8 @@ export type Watcher = {
 	feed: FeedIndex;
 	/** The departure airports their lists are made from. */
 	watched: ReadonlySet<string>;
+	/** The center that owns an airport, null for none. */
+	centerOf: (airport: string) => string | null;
 	/** Its open rows. */
 	open: OpenFlights;
 	/** As the rules alone settle them, flights held back for a far fix included. */
@@ -471,8 +473,10 @@ async function readRecord(
 }
 
 /**
- * IFR departures on the ground at the member's airports: those that need a reroute or a CDR
- * coordinated, and those that need nothing. Throws when the flights or the routes can't be read.
+ * IFR departures on the ground at those of the member's airports where routing is supported
+ * (`routingSupport`): those that need a reroute or a CDR coordinated, and those that need nothing.
+ * Throws when the flights, the routes, the airports or vNAS's record of the member's center can't
+ * be read.
  */
 export async function watch(...args: Parameters<typeof watchAs>): Promise<Watch> {
 	return (await watchAs(...args)).watch;
@@ -494,23 +498,28 @@ export async function watchAs(
 	const instructor = self.role === 'Instructor';
 	// An instructor is never held to looking on: they file a sweatbox's flights.
 	const seat: Seat = { universe, instructor, observer: !!self.isObserver && !instructor };
-	const outside = self.artccId !== ARTCC;
-	if (outside || isRamp(worked.primary)) {
-		const { callsign } = worked.primary;
-		const reason = outside ? 'outside' : 'ramp';
-		return nothing({ kind: 'unused', reason, callsign });
+	if (isRamp(worked.primary)) {
+		return nothing({ kind: 'unused', callsign: worked.primary.callsign });
 	}
-	const [feed, routing, online] = await Promise.all([
+	const [feed, routing, center, online] = await Promise.all([
 		// The one place it's decided: VATSIM's flights are the live network's, and a sweatbox has its own.
 		universe === 'live' ? readFeed(fetcher, feedKey) : sweatboxFeed(env?.DB, universe),
 		readRouting(fetcher, env),
+		readCenter(fetcher, self.artccId, feedKey),
 		othersOnline(fetcher, universe, self, now, feedKey)
 	]);
-	const { coverage } = routing;
+	const coverage = buildCoverage(center, routing.airports);
 	const { level, positions } = worked;
 	const covered = coveredAirports(positions, coverage);
 	const below = staffedBelow(level, online, coverage);
-	const watched = level && covered ? covered : coverage.all;
+	const theirs = [...(level && covered ? covered : coverage.all)];
+	const { centerOf, isSupported } = routingSupport(routing.airports, routing.data);
+	const watched = new Set(theirs.filter(isSupported));
+	const without = theirs.filter((airport) => !isSupported(airport)).map(centerOf);
+	const unloaded = [...new Set(without.filter((center) => center !== null))].sort();
+	if (watched.size === 0) {
+		return nothing({ kind: 'unloaded', centers: unloaded.length ? unloaded : [self.artccId] });
+	}
 	const staffed = [...below].filter((airport) => watched.has(airport)).sort();
 	const { leftover, open } = await readRecord(env?.DB, universe, feed, watched, now);
 	const flights = feed.values();
@@ -524,6 +533,7 @@ export async function watchAs(
 			observer: seat.observer,
 			feed,
 			watched,
+			centerOf,
 			open,
 			ruled: () => settleDepartures(feed.values(), watched, routing, now, leftover)
 		}
@@ -531,9 +541,10 @@ export async function watchAs(
 
 	function scopeOf(): Watch['scope'] {
 		const airports = [...watched].sort();
-		if (!level) return { kind: 'pick', ...seat, airports };
-		if (level === 'center' || !covered) return { kind: 'all', ...seat, staffed };
+		const listing = { ...seat, ...(unloaded.length ? { unloaded } : {}) };
+		if (!level) return { kind: 'pick', ...listing, airports };
+		if (level === 'center' || !covered) return { kind: 'all', ...listing, staffed };
 		const callsigns = positions.map((p) => p.callsign).filter(Boolean);
-		return { kind: 'session', ...seat, level, callsigns, airports, staffed };
+		return { kind: 'session', ...listing, level, callsigns, airports, staffed };
 	}
 }

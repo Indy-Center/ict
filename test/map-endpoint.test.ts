@@ -81,9 +81,7 @@ describe('reading the CMS', () => {
 
 			const reads = () => asked.filter(({ url }) => url.endsWith('/airways'));
 			expect(reads()).toHaveLength(1);
-			expect(log()).toEqual([
-				'Navigation data read: 0 fixes, 0 airways, 0 procedures, 1 airports, 0 ms'
-			]);
+			expect(log()).toEqual(['Navigation data read: 0 fixes, 0 airways, 0 procedures, 0 ms']);
 
 			vi.setSystemTime(now.getTime() + 61 * 60 * 1000);
 			await navigation(fetcher, env);

@@ -1274,13 +1274,43 @@ describe('route page', () => {
 	});
 
 	it('shows a ramp why the tool is empty, with no list or settings', () => {
-		show({ scope: { kind: 'unused', reason: 'ramp', callsign: 'IND_RMP' }, flights: [] });
+		show({ scope: { kind: 'unused', callsign: 'IND_RMP' }, flights: [] });
 		expect(
 			screen.getByRole('heading', { name: "You're not on a position that uses this tool" })
 		).toBeInTheDocument();
 		expect(screen.getByText(/IND_RMP is a ramp position/)).toBeInTheDocument();
 		expect(screen.queryByText(/Needs attention/)).not.toBeInTheDocument();
 		expect(screen.queryByRole('region', { name: 'Settings' })).not.toBeInTheDocument();
+	});
+
+	it.each([
+		[['ZYY'], 'ZYY'],
+		[['ZXX', 'ZYY'], 'ZXX and ZYY'],
+		[['ZWW', 'ZXX', 'ZYY'], 'ZWW, ZXX and ZYY']
+	])('says %j has no routes loaded, with no list or settings', (centers, named) => {
+		show({ scope: { kind: 'unloaded', centers }, flights: [] });
+		expect(
+			screen.getByRole('heading', { name: `No routes loaded for ${named}` })
+		).toBeInTheDocument();
+		expect(
+			screen.getByText(`Routing needs ${named}'s routes in the CMS before it can check departures.`)
+		).toBeInTheDocument();
+		expect(screen.queryByText(/Needs attention/)).not.toBeInTheDocument();
+		expect(screen.queryByRole('region', { name: 'Settings' })).not.toBeInTheDocument();
+	});
+
+	it('names the centers with no routes loaded above the lists of the others', () => {
+		const unloaded = ['ZXX', 'ZYY'];
+		show({ scope: { ...session(['KIND']), unloaded }, flights: [flagged] });
+		const notice = screen.getByText('No routes loaded for ZXX and ZYY.');
+		const list = screen.getByRole('heading', { name: /Needs attention \(1\)/ });
+		expect(notice.compareDocumentPosition(list)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+		expect(screen.getByRole('region', { name: 'Settings' })).toBeInTheDocument();
+	});
+
+	it('says nothing of routes loaded when every center has them', () => {
+		show({ scope: session(['KIND']), flights: [flagged] });
+		expect(screen.queryByText(/No routes loaded/)).not.toBeInTheDocument();
 	});
 
 	describe("an instructor's flights on a sweatbox", () => {
@@ -1339,10 +1369,7 @@ describe('route page', () => {
 					}
 				}
 			}
-			for (const scope of [
-				{ kind: 'offline' },
-				{ kind: 'unused', reason: 'ramp', callsign: 'IND_RMP' }
-			]) {
+			for (const scope of [{ kind: 'offline' }, { kind: 'unused', callsign: 'IND_RMP' }]) {
 				const page = show({ scope, flights: [] });
 				expect(panel()).toBeNull();
 				page.unmount();
@@ -1511,15 +1538,6 @@ describe('route page', () => {
 		});
 	});
 
-	it('says the same to a position outside Indy Center', () => {
-		const scope = { kind: 'unused', reason: 'outside', callsign: 'ZZZ_CTR' };
-		show({ scope, flights: [] });
-		expect(
-			screen.getByRole('heading', { name: "You're not on a position that uses this tool" })
-		).toBeInTheDocument();
-		expect(screen.getByText(/ZZZ_CTR isn't an Indy Center position/)).toBeInTheDocument();
-	});
-
 	it("says so when the member's sign-in can't be checked", () => {
 		render(Page, { props: { data: { signedIn: false, sample: false, watch: null } } } as never);
 		expect(screen.getByText(/couldn't check your sign-in/)).toBeInTheDocument();
@@ -1540,7 +1558,10 @@ describe('route page', () => {
 
 	it('says so when the list cannot load', () => {
 		show(null);
-		expect(screen.getByText(/couldn't load the flights to watch/)).toBeInTheDocument();
+		expect(screen.getByText(/couldn't load the flights to watch/)).toHaveTextContent(
+			"They'll come back when VATSIM, vNAS and the CMS all answer again."
+		);
+		expect(screen.queryByText(/No routes loaded|uses this tool/)).not.toBeInTheDocument();
 	});
 
 	it('keeps the sound in a Settings panel of its own, there even when the list fails', () => {

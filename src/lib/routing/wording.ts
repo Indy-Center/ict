@@ -27,6 +27,10 @@ export function routeName({ source, id, label }: Pick<SettledRoute, 'source' | '
 	return `${SOURCE[source]} ${label ?? id}`;
 }
 
+/** Centers in a sentence: "ZAA", "ZAA and ZBB", "ZAA, ZBB and ZCC". */
+export const centerNames = (centers: string[]) =>
+	[centers.slice(0, -1).join(', '), ...centers.slice(-1)].filter(Boolean).join(' and ');
+
 /**
  * The best navigation the plan allows, by phase where the two differ, in the FAA's words for a
  * flight's capability: "RNAV 1", and "general RNAV", "the ability to fly direct from one navaid

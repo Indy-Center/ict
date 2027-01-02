@@ -9,7 +9,17 @@ import { SAMPLE_ADARS, SAMPLE_ADRS } from '$lib/server/sample-routes';
 import { runScheduled } from '$lib/server/scheduled';
 import { readRouting } from '$lib/server/watch';
 import demoWorker from '../src/demo-worker';
-import { controller, facilities, fakeFetch, pilot, plan, prefile } from './fixtures/feed';
+import {
+	centerRecord,
+	controller,
+	fakeFetch,
+	pilot,
+	plan,
+	prefile,
+	servedAirport,
+	tracon,
+	ZID
+} from './fixtures/feed';
 import { flight, localD1 } from './local-d1';
 
 // Invented flights, routes and controllers; real airport codes only. Routes are the sample ones:
@@ -25,8 +35,6 @@ const minute = (count: number) => new Date(START + count * 60_000);
 /** Every controller here has one CID: none of these tests tells them apart by it. */
 const CID = '1000001';
 
-const FACILITIES = facilities('IND', 'SDF');
-
 type Sky = {
 	pilots?: object[];
 	prefiles?: object[];
@@ -34,7 +42,9 @@ type Sky = {
 	/** What each feed answers instead, when a test needs it to fail. */
 	vatsim?: () => Response;
 	vnas?: () => Response;
-	/** What the CMS answers for an address, where it isn't the facilities. */
+	/** What vNAS answers for a center's record: ZID's unless given. */
+	center?: (url: string) => Response;
+	/** What the CMS answers for an address: an empty list unless given. */
 	cms?: (url: string) => Response | undefined;
 	/** The job from a Worker that has read nothing yet, in place of this file's. */
 	job?: typeof recordDepartures;
@@ -61,7 +71,8 @@ async function run(at: number, { pilots = [], prefiles = [], online = [], ...fai
 			const feed = { updatedAt: now.toISOString(), controllers: online };
 			return failing.vnas?.() ?? Response.json(feed);
 		},
-		cms: (url) => failing.cms?.(url) ?? Response.json(FACILITIES)
+		center: failing.center,
+		cms: (url) => failing.cms?.(url) ?? Response.json([])
 	});
 	// Feeds are kept a while by key, so each run has its own.
 	const feeds = { fetcher, feedKey: `run ${runs++}` };
@@ -85,6 +96,7 @@ describe('what is written', () => {
 			callsign: 'SMP1',
 			departure: 'KIND',
 			arrival: 'KORD',
+			center: 'ZID',
 			origin: 'feed',
 			firstRoute: FILED,
 			lastRoute: FILED,
@@ -133,11 +145,25 @@ describe('what is written', () => {
 
 	it.each([
 		['VFR', { flight_rules: 'V' }, 0],
-		['from outside Indy Center', { departure: 'KORD', arrival: 'KIND' }, 0],
+		['from an airport no center owns', { departure: 'KORD', arrival: 'KIND' }, 0],
+		['from an airport whose center has no routes loaded', { departure: 'KXXA' }, 0],
+		['from an airport the CMS does not hold', { departure: 'KYYZ' }, 0],
 		['first seen already airborne', {}, 300]
 	])('makes no row for a flight %s', async (_, extra, groundspeed) => {
 		await run(0, { pilots: [pilot('SMP1', extra, groundspeed)] });
 		expect(await rows()).toEqual([]);
+	});
+
+	it('records a departure at a supported airport of any center, with the center that owns it', async () => {
+		const from = (callsign: string, departure: string) => pilot(callsign, { departure });
+		// The sample's second center, ZYY: routes depart one of its airports, KYYA.
+		await run(0, { pilots: [from('SMP1', 'KYYB'), from('SMP2', 'KIND'), from('SMP3', 'Y1Y')] });
+
+		expect((await rows()).map((r) => [r.callsign, r.departure, r.center]).sort()).toEqual([
+			['SMP1', 'KYYB', 'ZYY'],
+			['SMP2', 'KIND', 'ZID'],
+			['SMP3', 'Y1Y', 'ZYY']
+		]);
 	});
 
 	it.each([
@@ -333,8 +359,8 @@ describe('how it ended', () => {
 		async function onThePage(extra: object, route: Awaited<ReturnType<typeof assigned>>) {
 			const made = toFlight('SMP1', plan(extra));
 			if ('problem' in made) throw new Error(made.problem);
-			const fetcher = (async () => Response.json(FACILITIES)) as typeof fetch;
-			return hasFiled(made.flight, route, await readRouting(fetcher, env));
+			// The sample routes: nothing is fetched.
+			return hasFiled(made.flight, route, await readRouting(vi.fn(), env));
 		}
 		const departs = async (extra: object) => {
 			await run(1, { pilots: [pilot('SMP1', extra, 140)] });
@@ -461,6 +487,71 @@ describe('how it ended', () => {
 			expect(await coverage({ vnas })).toEqual(['unknown', null]);
 			expect(error).toHaveBeenCalledTimes(1);
 		});
+
+		describe("from the record and the controllers of the flight's own center", () => {
+			// ZYY is invented. Only its own record says that Y1Y is under YYA's approach.
+			const ZYY = centerRecord('ZYY', tracon('YYA', [['YYA', 'Y1Y']]));
+			const inZyy = (callsign: string, facilityId: string) => {
+				const seat = controller(CID, callsign, { artccId: 'ZYY' });
+				seat.positions[0].facilityId = facilityId;
+				return seat;
+			};
+			const online = [
+				controller(CID, 'IND_81_CTR'),
+				inZyy('YYA_APP', 'YYA'),
+				inZyy('ZYY_12_CTR', 'ZYY')
+			];
+			const records = (url: string) => Response.json(url.endsWith('/ZYY') ? ZYY : ZID);
+			const at = (groundspeed: number) => [
+				pilot('SMP1', {}, groundspeed),
+				pilot('SMP2', { departure: 'Y1Y' }, groundspeed),
+				pilot('SMP3', { departure: 'KYYB' }, groundspeed)
+			];
+			const who = async () =>
+				Object.fromEntries(
+					(await rows()).map((r) => [r.callsign, [r.coverage, r.coverageCallsign]])
+				);
+
+			it('sorts each flight by its own, reading each once and only when one departs', async () => {
+				const center = vi.fn(records);
+				await run(0, { pilots: at(0), online, center });
+				expect(center).not.toHaveBeenCalled();
+
+				await run(1, { pilots: at(140), online, center });
+				expect(await who()).toEqual({
+					SMP1: ['center', 'IND_81_CTR'],
+					SMP2: ['tracon', 'YYA_APP'],
+					SMP3: ['center', 'ZYY_12_CTR']
+				});
+				expect(center.mock.calls.map(([url]) => url.split('/').pop()).sort()).toEqual([
+					'ZID',
+					'ZYY'
+				]);
+			});
+
+			it('is unknown for a center whose record cannot be read, and only for its flights', async () => {
+				const center = vi.fn((url: string) =>
+					url.endsWith('/ZYY') ? new Response('down', { status: 503 }) : records(url)
+				);
+				await run(0, { pilots: at(0), online });
+				await run(1, { pilots: at(140), online, center });
+				expect(await who()).toEqual({
+					SMP1: ['center', 'IND_81_CTR'],
+					SMP2: ['unknown', null],
+					SMP3: ['unknown', null]
+				});
+				expect((await rows()).map((r) => r.departedAt)).toEqual([minute(1), minute(1), minute(1)]);
+				// Asked once for both of its flights.
+				expect(error).toHaveBeenCalledTimes(1);
+			});
+
+			it('is unknown for a flight with no center', async () => {
+				await run(0, { pilots: [pilot('SMP1')] });
+				await database(env.DB).update(flights).set({ center: null });
+				await run(1, { pilots: [pilot('SMP1', {}, 140)], online });
+				expect(await who()).toEqual({ SMP1: ['unknown', null] });
+			});
+		});
 	});
 
 	it('is left once a prefile has been gone ten minutes, and not before', async () => {
@@ -518,8 +609,10 @@ describe('a minute that is skipped', () => {
 	it("writes nothing when the routes can't be read, and logs it", async () => {
 		env.ROUTES_SOURCE = 'cms';
 		env.CMS_API_TOKEN = 'smp-invented-token';
-		// The stand-in answers the CMS's addresses with facilities: no ADAR list.
-		await run(0, { pilots: [pilot('SMP1')] });
+		// The stand-in answers the CMS's other addresses with an empty list: no ADARs.
+		const cms = (url: string) =>
+			url.endsWith('/airports') ? Response.json({ airports: [servedAirport('IND')] }) : undefined;
+		await run(0, { pilots: [pilot('SMP1')], cms });
 
 		expect(await rows()).toEqual([]);
 		const logged = error.mock.calls.flat().map(String).join(' ');
@@ -538,7 +631,7 @@ describe('a minute that is skipped', () => {
 				cdrs: { file: { uploadedAt: null }, cdrs: [] },
 				'nav-criteria': { criteria: [] },
 				adrs: { adrs: [] },
-				airports: { airports: [] },
+				airports: { airports: [servedAirport('IND')] },
 				airways: { airways: [] },
 				'departure-procedures': { procedures: [] },
 				'arrival-procedures': { procedures: [] }
@@ -575,14 +668,22 @@ describe('the demo Worker, for trying the job by hand', () => {
 	beforeEach(() => {
 		// As in wrangler.jsonc: the demo uses the sample routes all the same.
 		env.ROUTES_SOURCE = 'cms';
-		vi.stubGlobal('fetch', async () => Response.json(FACILITIES));
+		// Nothing is read from the network.
+		vi.stubGlobal('fetch', async (url: string) => {
+			throw new Error(`Unexpected read: ${url}`);
+		});
 	});
 	afterEach(() => vi.unstubAllGlobals());
 
 	it('records the demo flights once, then how two of them departed', async () => {
 		await demo(0, 'ground');
 		const count = (await rows()).length;
-		expect(count).toBeGreaterThan(2);
+		// Each of the demo's flights but the one from ZXX, which has no routes loaded.
+		const outOf = async (center: string) =>
+			(await rows()).filter((row) => row.center === center).map((row) => row.callsign);
+		expect((await outOf('ZYY')).sort()).toEqual(['DEMO18', 'DEMO19', 'DEMO20']);
+		expect(await outOf('ZID')).toHaveLength(17);
+		expect(count).toBe(20);
 		await demo(1, 'ground');
 		expect(batch).toHaveBeenCalledTimes(1);
 
