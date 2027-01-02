@@ -85,7 +85,7 @@ const flagged = {
 		route: { artcc: 'ZYY', id: 'T', source: 'adar', text: 'SMPAA SMPAB', label: null },
 		note: null
 	},
-	navBasis: { departure: 'unsure', arrival: 'unsure', pointToPoint: 'shown' },
+	assumedCriteria: [{ facility: 'ZYY', id: 'SMPQ 7' }],
 	unchecked: []
 };
 /** The same flight, settled another way. */
@@ -344,28 +344,24 @@ describe('route page', () => {
 		expect(within(row).queryByRole('button', { name: /Copy/ })).not.toBeInTheDocument();
 	});
 
-	it('names the navigation the plan shows, by phase where they differ', () => {
-		const as = (callsign: string, departure: string, arrival: string, pointToPoint: string) => ({
+	it('names by its id each criteria assumed, two of one id too, and has no line for none', () => {
+		const as = (callsign: string, ...assumedCriteria: object[]) => ({
 			...flagged,
 			callsign,
-			navBasis: { departure, arrival, pointToPoint }
+			assumedCriteria
 		});
-		const flights = [
-			flagged,
-			as('TST8', 'shown', 'ruled-out', 'shown'),
-			as('TST7', 'shown', 'shown', 'shown'),
-			as('TST6', 'ruled-out', 'ruled-out', 'shown'),
-			as('TST5', 'ruled-out', 'ruled-out', 'ruled-out')
-		];
+		const shared = { facility: 'ZXX', id: 'SMPQ 7' };
+		const flights = [flagged, as('TST8', ...flagged.assumedCriteria, shared), as('TST7')];
 		show({ scope: { kind: 'all', staffed: [] }, flights });
-		const navigation = (callsign: string) =>
-			screen.getByText(callsign).closest('details')!.querySelector('dl > div:last-child dd');
-		// Neither shown nor ruled out: taken as RNAV 1, and marked.
-		expect(navigation('TST9')).toHaveTextContent(/^RNAV 1 Assumed$/);
-		expect(navigation('TST8')).toHaveTextContent('RNAV 1 on departure, General RNAV on arrival');
-		expect(navigation('TST7')).toHaveTextContent(/^RNAV 1$/);
-		expect(navigation('TST6')).toHaveTextContent(/^General RNAV$/);
-		expect(navigation('TST5')).toHaveTextContent(/^Conventional$/);
+		const navigation = (callsign: string) => {
+			const open = within(screen.getByText(callsign).closest('details')!);
+			const term = open.queryByText('Navigation', { selector: 'dt' });
+			const lines = term?.parentElement!.querySelectorAll('dd') ?? [];
+			return [...lines].map((dd) => dd.textContent?.replace(/\s+/g, ' ').trim());
+		};
+		expect(navigation('TST9')).toEqual(['SMPQ 7 Assumed']);
+		expect(navigation('TST8')).toEqual(['SMPQ 7 Assumed', 'SMPQ 7 Assumed']);
+		expect(navigation('TST7')).toEqual([]);
 	});
 
 	it('keeps an open row open when the list refreshes', async () => {
@@ -627,7 +623,7 @@ describe('route page', () => {
 			altitude: 36000,
 			filedRoute: 'SMPFA SMPFB',
 			status: 'ground',
-			navBasis: { departure: 'shown', arrival: 'shown' },
+			assumedCriteria: [],
 			unchecked: [],
 			settlement: { kind: 'valid', reason, filed, route: null },
 			...extra

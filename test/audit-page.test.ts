@@ -118,7 +118,6 @@ describe('the audit page', () => {
 			'First filed': 'SMPXX1 SMPAA SMPZZ',
 			Assigned: 'ADR SMP21 · line DL999 Needed a reroute SMPAA SMPAB',
 			Matched: 'By a crossing line',
-			Navigation: 'RNAV 1 Assumed',
 			Flight: 'B738 · FL240',
 			Equipment: 'B738/M-SDGR/L',
 			Departed: expect.stringMatching(/1430Z SMPAC SMPAD$/),
@@ -148,7 +147,6 @@ describe('the audit page', () => {
 		expect(facts('DEMO2')).toEqual({
 			'First filed': 'none filed',
 			Assigned: 'Not settled',
-			Navigation: 'Not recorded',
 			Flight: 'B738 · BLOCK',
 			Equipment: 'B738/M-SDGR/L',
 			Departed: 'Not yet',

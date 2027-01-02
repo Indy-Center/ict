@@ -53,7 +53,7 @@ const flight = {
 		route: { id: 'T', source: 'adar', text: GIVEN, label: null },
 		note: null
 	},
-	navBasis: { departure: 'shown', arrival: 'shown', pointToPoint: 'shown' },
+	assumedCriteria: [],
 	unchecked: [],
 	others
 };

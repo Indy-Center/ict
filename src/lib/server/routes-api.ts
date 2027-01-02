@@ -9,7 +9,7 @@ import {
 } from '$lib/routing/path';
 import { isParked } from '$lib/routing/adr';
 import { cdrsByPair, type CdrsByPair } from '$lib/routing/cdr';
-import { DEFAULT_NAV_CRITERIA, type NavCriteria } from '$lib/routing/pbn';
+import type { NavCriteria } from '$lib/routing/pbn';
 import { routeTokens } from '$lib/routing/route-text';
 import type { Adar, Adr, AircraftClass, Cdr } from '$lib/routing/types';
 import { cached } from './cache';
@@ -20,7 +20,8 @@ import {
 	SAMPLE_ADRS,
 	SAMPLE_CDR_FILE,
 	SAMPLE_CDRS,
-	SAMPLE_CLASSES
+	SAMPLE_CLASSES,
+	SAMPLE_NAV_CRITERIA
 } from './sample-routes';
 
 /** The routing data, served only to a caller carrying `CMS_API_TOKEN` (payload 0006). */
@@ -192,7 +193,7 @@ export async function routeData(
 			cdrs: SAMPLE_CDR_DATA.cdrs,
 			cdrsByPair: SAMPLE_CDR_DATA.byPair,
 			cdrFile: SAMPLE_CDR_DATA.file,
-			navCriteria: DEFAULT_NAV_CRITERIA,
+			navCriteria: SAMPLE_NAV_CRITERIA,
 			adrs: SAMPLE_ADRS.filter((adr) => !isParked(adr)),
 			sample: true
 		};

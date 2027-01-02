@@ -36,6 +36,13 @@
       "when": 1798853128133,
       "tag": "0004_flight_center",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1798859907888,
+      "tag": "0005_flight_assigned_criteria",
+      "breakpoints": true
     }
   ]
 }

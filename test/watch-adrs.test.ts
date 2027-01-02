@@ -178,6 +178,23 @@ describe('watch', () => {
 		);
 	});
 
+	it("names no criteria assumed for a silent ADR, which the row doesn't name", async () => {
+		const rnav = { ierrCriteria: [needs('rnav-departure')] };
+		const silent = { routeString: null, silentRouteString: '..SMPHA..SMPHB..' };
+		const gps = { aircraft: 'B738/M-SDGW/LB1', remarks: '/V/', route: 'SMPXX SMPHB SMPYY' };
+		const assumed = async (extra: object) => {
+			const { flights, valid } = await watchAdrs(
+				[servedAdr('SMPADR20', { ...rnav, ...extra })],
+				[gps],
+				'IND_TMU'
+			);
+			return [...flights, ...valid].map((f) => [f.settlement.kind, f.assumedCriteria]);
+		};
+		expect(await assumed(silent)).toEqual([['valid', []]]);
+		const named = [{ facility: 'ZYY', id: 'rnav-departure' }];
+		expect(await assumed({})).toEqual([['issue', named]]);
+	});
+
 	describe('airports with no tower', () => {
 		// vNAS lists KTYQ under IND, and KBMG, which a served ADR departs from too, under nobody.
 		const center = centerRecord('ZID', tracon('IND', [['IND'], ['TYQ']]), tracon('CMH'));

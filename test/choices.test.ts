@@ -201,6 +201,23 @@ describe("controllers' choices, shared", () => {
 			expect(flights[0]).not.toHaveProperty('choice');
 		});
 
+		it('names the criteria assumed for the route assigned, not for the one the rules give', async () => {
+			const gps = (route: string) => {
+				const flight_plan = plan({ route, aircraft: 'B738/M-SDGW/LB1', remarks: '/V/' });
+				sky.pilots = [{ ...sky.pilots[0], flight_plan }];
+			};
+			const assumed = async () => {
+				const { flights, valid } = await sees(ground);
+				return [...flights, ...valid].map((f) => f.assumedCriteria.map(({ id }) => id));
+			};
+			gps(FILED);
+			expect(await assumed()).toEqual([['SMP-IN']]);
+			await act('assign', ground, { ...ADR, ...confirmed });
+			expect(await assumed()).toEqual([['SMP-OUT']]);
+			gps(ADR.route);
+			expect(await assumed()).toEqual([['SMP-OUT']]);
+		});
+
 		it('is not asked to be coordinated again once a coordination CDR is filed', async () => {
 			await act('assign', ground, { ...COORDINATED_CDR, ...confirmed });
 			file(COORDINATED_CDR.route);

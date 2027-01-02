@@ -112,9 +112,10 @@ describe('what is written', () => {
 			assignedId: 'SAMPLE-IND-ORD-1',
 			assignedLabel: null,
 			adrMatch: null,
-			navDeparture: 'shown',
-			navArrival: 'shown',
-			navPointToPoint: 'shown',
+			assignedCriteria: [{ facility: 'SMP', id: 'SMP-IN', state: 'shown' }],
+			navDeparture: null,
+			navArrival: null,
+			navPointToPoint: null,
 			neededReroute: true,
 			choiceKind: null,
 			listedAt: null,
@@ -240,8 +241,49 @@ describe('what is written', () => {
 		expect(await only()).toMatchObject({
 			lastRoute: FILED,
 			assignedId: 'SAMPLE-IND-ORD-2',
-			navArrival: 'ruled-out',
+			// The route given instead names none.
+			assignedCriteria: [],
 			remarks: 'PBN/B2C1'
+		});
+	});
+
+	it('keeps what the plan said of each criteria the assigned route names, none when none is', async () => {
+		const toMiami = { departure: 'KSDF', arrival: 'KMIA' };
+		const gps = { aircraft: 'B738/M-SDGW/LB1', remarks: '/V/' };
+		await run(0, {
+			pilots: [
+				pilot('SMP1', { ...toMiami, ...gps }),
+				pilot('SMP2', { ...toMiami, route: 'SMPDP6 SMPCE SMPCF', remarks: 'PBN/B2C1' })
+			]
+		});
+		const kept = (await rows()).map((row) => [row.callsign, row.assignedCriteria]);
+		expect(kept).toEqual([
+			[
+				'SMP1',
+				[
+					{ facility: 'SMP', id: 'SMP-AREA', state: 'shown' },
+					{ facility: 'SMP', id: 'SMP-OUT', state: 'unsure' }
+				]
+			],
+			// It filed the pair's only route, which the plan rules out.
+			['SMP2', null]
+		]);
+	});
+
+	it('adds the criteria to an open row from before they were kept, and leaves its three states', async () => {
+		await run(0, { pilots: [pilot('SMP1')] });
+		const before = {
+			navDeparture: 'unsure',
+			navArrival: 'shown',
+			navPointToPoint: 'shown'
+		} as const;
+		await database(env.DB)
+			.update(flights)
+			.set({ ...before, assignedCriteria: null });
+		await run(1, { pilots: [pilot('SMP1')] });
+		expect(await only()).toMatchObject({
+			...before,
+			assignedCriteria: [{ facility: 'SMP', id: 'SMP-IN', state: 'shown' }]
 		});
 	});
 

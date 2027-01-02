@@ -5,7 +5,7 @@
  */
 import type { Unchecked } from './candidate';
 import type { OtherRoute } from './others';
-import type { NavState } from './pbn';
+import type { CriteriaId, JudgedCriteria } from './pbn';
 import type { SettledRoute, Settlement } from './settle';
 
 /** The live network and VATSIM's two sweatboxes. Nothing crosses from one to another. */
@@ -33,9 +33,6 @@ export type FinalSettlement =
 	  })
 	| Issue;
 
-/** What the plan shows of each criteria; point-to-point is only ever shown or ruled out. */
-export type NavBasis = { departure: NavState; arrival: NavState; pointToPoint: NavState };
-
 /** What the page shows about any flight, whichever list it's in. */
 export type ListedFlight = {
 	callsign: string;
@@ -47,7 +44,11 @@ export type ListedFlight = {
 	filedRoute: string;
 	/** `prefile` hasn't connected yet; `ground` is connected and not yet moving. */
 	status: 'prefile' | 'ground';
-	navBasis: NavBasis;
+	/**
+	 * Of the criteria the route that applies names, those the plan neither shows nor rules out: it is
+	 * taken to have them (ict 0016). Empty for most flights.
+	 */
+	assumedCriteria: CriteriaId[];
 	/** Other routes the controller could give, best first, for the row's "More routes". */
 	others: OtherRoute[];
 	/** No route fits, so ERAM's departure routes were looked at, with some for this airport. */
@@ -92,10 +93,19 @@ export type ValidFlight = ListedFlight & {
 
 export type Lists = { flights: WatchedFlight[]; valid: ValidFlight[] };
 
+/** What the shared record keeps and the page isn't sent. */
+type ForTheRecord = {
+	/** What the plan says of each criteria the route that applies names; null when none applies. */
+	criteria: JudgedCriteria[] | null;
+};
+
 /** A flight as the rules alone settle it, before any controller's choice. */
-export type RuledFlight =
-	WatchedFlight | (Omit<ValidFlight, 'settlement'> & { settlement: ValidSettlement });
-export type RuledLists = { flights: WatchedFlight[]; valid: Exclude<RuledFlight, WatchedFlight>[] };
+export type RuledFlight = ForTheRecord &
+	(WatchedFlight | (Omit<ValidFlight, 'settlement'> & { settlement: ValidSettlement }));
+export type RuledLists = {
+	flights: Extract<RuledFlight, WatchedFlight>[];
+	valid: Exclude<RuledFlight, WatchedFlight>[];
+};
 
 /**
  * Where the member is on: which universe, and whether they're instructing there. `observer`: they
