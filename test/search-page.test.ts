@@ -51,6 +51,20 @@ describe('the route search page', () => {
 		expect(link('SMPAA SMPAB SMPAR1')).toHaveAttribute('href', sky('KIND SMPAA SMPAB SMPAR1 KMDW'));
 	});
 
+	it('copies the route a silent record gives, but never the word DIRECT', async () => {
+		await show('?demo&arrival=KIND&source=adar');
+		const row = (id: string) => within(screen.getByText(`ADAR ${id}`).closest('tr')!);
+		const given = row('SAMPLE-CMH-IND-1');
+		expect(given.getByRole('link', { name: /^SMPHA SMPHB SMPHC / })).toBeInTheDocument();
+		expect(given.getByRole('button', { name: /^Copy/ })).toBeInTheDocument();
+		const direct = row('SAMPLE-SDF-IND-1');
+		expect(direct.getByRole('link', { name: /^DIRECT / })).toHaveAttribute(
+			'href',
+			`https://skyvector.com/?fpl=${encodeURIComponent('KSDF KIND')}`
+		);
+		expect(direct.queryByRole('button')).not.toBeInTheDocument();
+	});
+
 	it('names the classes of each route, an excluded one as not it', async () => {
 		const data = await show('?demo&arrival=MDW&source=adar');
 		const classesOf = (id: string) =>

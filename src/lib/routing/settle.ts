@@ -93,8 +93,9 @@ export function hasRoute(routes: Able[]): boolean {
 
 /**
  * The second step: of the routes the flight can fly, those of the first tier that has one, with
- * the CDRs that tier allows. A route that hides the rest (a silent ADR, ict 0020) ends the list.
- * `tier` is the tier's place, or one past the last when no tier has a route.
+ * the CDRs that tier allows. A route that hides the rest, a silent record with no clearance text
+ * (ict 0020, 0034), ends the list. `tier` is the tier's place, or one past the last when no tier has
+ * a route.
  */
 function cascade(routes: Able[]): { among: Able[]; tier: number } {
 	const found = TIERS.findIndex((tier) =>
@@ -183,8 +184,8 @@ export function rule(
 	}
 
 	// What was filed may be a route the plan rules out: it is named, and the row says why. Not one
-	// of a tier behind the one that applies, which was never looked at, nor a silent ADR, which
-	// any route files and which counts as if it weren't there (the user, 2026-12-25).
+	// of a tier behind the one that applies, which was never looked at, nor a silent record with no
+	// clearance text, which any route files and which counts as if it weren't there (ict 0034).
 	const refused = ruledOut.find(
 		({ candidate }) =>
 			!candidate.hidesRest &&
