@@ -85,7 +85,8 @@ const flagged = {
 		route: { id: 'T', source: 'adar', text: 'SMPAA SMPAB', label: null },
 		note: null
 	},
-	navBasis: { departure: 'unsure', arrival: 'unsure', pointToPoint: 'shown' }
+	navBasis: { departure: 'unsure', arrival: 'unsure', pointToPoint: 'shown' },
+	unchecked: []
 };
 /** The same flight, settled another way. */
 const settledAs = (extra: object) => ({
@@ -131,6 +132,51 @@ describe('route page', () => {
 		expect(terms('TST9')).toEqual(['Reroute', 'Remarks', 'Filed', 'Flight', 'Navigation']);
 		// The same, without the two that go with a route to give.
 		expect(terms('TST1')).toEqual(['Filed', 'Flight', 'Navigation']);
+	});
+
+	describe("a flight with records ICT can't evaluate", () => {
+		// Two centers' records may share an id, and here a reason too.
+		const lost = {
+			source: 'adar',
+			id: 'SMPR1',
+			label: null,
+			reason: "class ZYY SMPC isn't defined"
+		};
+		const unchecked = [
+			lost,
+			{ source: 'adr', id: 'SMPADR1', label: 'SMPADR1', reason: "criteria ZXX SMPN isn't defined" },
+			lost
+		];
+		const noRoute = { kind: 'valid', reason: 'no-route', filed: null, route: null };
+		const cdr = { id: 'SMPINDO2', source: 'cdr', text: 'SMPFC SMPFD', label: 'SMPINDO2' };
+		const rows: [string, object, 'flights' | 'valid'][] = [
+			['a reroute', flagged, 'flights'],
+			['a CDR to coordinate', settledAs({ issue: 'coordinate', filed: cdr }), 'flights'],
+			['a valid flight', { ...flagged, settlement: noRoute }, 'valid']
+		];
+		const shown = (flight: object, list: 'flights' | 'valid') => {
+			show({ scope: { kind: 'all', staffed: [] }, flights: [], [list]: [flight] });
+			const row = screen.getByText('TST9').closest('details')!;
+			return { row, line: within(row.querySelector('summary')!) };
+		};
+
+		it.each(rows)('marks the closed row of %s, and opens to each last', (_, flight, list) => {
+			const { row, line } = shown({ ...flight, unchecked }, list);
+			expect(line.getByText('Not checked')).toBeInTheDocument();
+			const last = row.querySelector('dl > div:last-child')!;
+			expect(last.querySelector('dt')).toHaveTextContent(/^Not checked$/);
+			expect([...last.querySelectorAll('dd')].map((dd) => dd.textContent?.trim())).toEqual([
+				"ADAR SMPR1: class ZYY SMPC isn't defined",
+				"ADR SMPADR1: criteria ZXX SMPN isn't defined",
+				"ADAR SMPR1: class ZYY SMPC isn't defined"
+			]);
+			expect(last.previousElementSibling!.querySelector('dt')).toHaveTextContent('Navigation');
+		});
+
+		it.each(rows)('says nothing of it on %s without any', (_, flight, list) => {
+			const { row } = shown(flight, list);
+			expect(within(row).queryByText('Not checked')).not.toBeInTheDocument();
+		});
 	});
 
 	it('gives a route that needs RNAV 1 the plan only lets us assume, unmarked on the line, and asks nothing', () => {
@@ -582,6 +628,7 @@ describe('route page', () => {
 			filedRoute: 'SMPFA SMPFB',
 			status: 'ground',
 			navBasis: { departure: 'shown', arrival: 'shown' },
+			unchecked: [],
 			settlement: { kind: 'valid', reason, filed, route: null },
 			...extra
 		});

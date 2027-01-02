@@ -54,6 +54,7 @@ const flight = {
 		note: null
 	},
 	navBasis: { departure: 'shown', arrival: 'shown', pointToPoint: 'shown' },
+	unchecked: [],
 	others
 };
 /** A flight with nothing to give: it goes in the Valid list. */
