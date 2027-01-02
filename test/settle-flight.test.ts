@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { routeCandidates } from '../src/lib/routing/candidate';
 import { cdrCandidates, cdrsByPair } from '../src/lib/routing/cdr';
 import { navIndex } from '../src/lib/routing/path';
-import { DEFAULT_NAV_CRITERIA } from '../src/lib/routing/pbn';
 import { needsCoordination } from '../src/lib/routing/settle';
 import {
 	coordinationOf,
@@ -21,6 +20,7 @@ import {
 	fixAt,
 	fixRef,
 	flight,
+	NAV_CRITERIA,
 	needs,
 	plan,
 	transitionFix
@@ -34,7 +34,7 @@ const known = ({ cdrs = [], ...held }: Partial<Known> & { cdrs?: Cdr[] } = {}): 
 	cdrsByPair: cdrsByPair(cdrs),
 	adrs: [],
 	classes: [],
-	navCriteria: DEFAULT_NAV_CRITERIA,
+	navCriteria: NAV_CRITERIA,
 	...held
 });
 
@@ -45,7 +45,7 @@ const departure = adr('D1', {
 	routeString: '.SMPD1.SMPYY..',
 	transitionFixes: [transitionFix('SMPYY')]
 });
-const rnavDeparture = { ierrCriteria: [needs('rnav-departure')] };
+const rnavDeparture = { ierrCriteria: [needs('SMP-UP')] };
 /** `R` in Item 10 with `PBN/` codes none of which is RNAV 1: the plan rules RNAV 1 out. */
 const noRnav1 = { remarks: 'PBN/B2 /V/' };
 
@@ -193,7 +193,7 @@ describe("the records ICT can't evaluate for a flight", () => {
 		const settled = settleFlight(filed, known({ adars: [needy, adar('A', { order: 2 })] }), now);
 		expect(settled.ruled).toMatchObject({ route: { id: 'A' } });
 		expect(settled.unchecked).toMatchObject([
-			{ id: 'N', reason: "criteria ICT smp-unheard-of isn't defined" }
+			{ id: 'N', reason: "criteria ZYY smp-unheard-of isn't defined" }
 		]);
 	});
 

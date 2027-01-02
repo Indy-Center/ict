@@ -13,14 +13,7 @@
 	import { remark } from '$lib/routing/remark';
 	import { shownRoute } from '$lib/routing/route-text';
 	import type { SettledRoute } from '$lib/routing/settle';
-	import {
-		COPIED_ON_LEFT,
-		navigationAssumed,
-		navigationName,
-		NEW_TAB,
-		routeName,
-		skyVectorUrl
-	} from '$lib/routing/wording';
+	import { COPIED_ON_LEFT, NEW_TAB, routeName, skyVectorUrl } from '$lib/routing/wording';
 	import type { WatchedFlight } from '$lib/routing/listed';
 	import Choice from './Choice.svelte';
 	import RouteMap from './RouteMap.svelte';
@@ -53,7 +46,7 @@
 			| 'altitude'
 			| 'filedRoute'
 			| 'status'
-			| 'navBasis'
+			| 'assumedCriteria'
 			| 'unchecked'
 		> &
 			Partial<Pick<WatchedFlight, 'others' | 'choice'>>;
@@ -281,15 +274,18 @@
 						· {flight.status === 'prefile' ? 'Prefiled' : 'On the ground'}
 					</dd>
 				</div>
-				<div>
-					<dt>Navigation</dt>
-					<dd class="flex flex-wrap items-center gap-2">
-						{navigationName(flight.navBasis)}
-						{#if navigationAssumed(flight.navBasis)}<Badge variant="gray" size="sm" pill>
-								Assumed
-							</Badge>{/if}
-					</dd>
-				</div>
+				{#if flight.assumedCriteria.length > 0}
+					<div>
+						<dt>Navigation</dt>
+						<!-- No key: two facilities' criteria can share an id. -->
+						{#each flight.assumedCriteria as { id }}
+							<dd class="flex flex-wrap items-center gap-2">
+								{id}
+								<Badge variant="gray" size="sm" pill>Assumed</Badge>
+							</dd>
+						{/each}
+					</div>
+				{/if}
 				{#if flight.unchecked.length > 0}
 					<div>
 						<dt>Not checked</dt>

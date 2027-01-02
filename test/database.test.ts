@@ -74,13 +74,35 @@ describe('the flights table', () => {
 		await migrateFrom(d1, '0004');
 
 		const { results: after } = await d1.prepare('SELECT * FROM flights').all();
-		expect(after).toEqual(before.map((row) => ({ ...row, center: 'ZID' })));
+		// The migrations after it run too: what they add is empty.
+		expect(after).toEqual(
+			before.map((row) => ({ ...row, center: 'ZID', assigned_criteria: null }))
+		);
 		// One made after it has the center it is given, or none.
 		await database(d1)
 			.insert(flights)
 			.values(flight({ callsign: 'DEMO4' }));
 		const [made] = (await database(d1).select().from(flights)).slice(-1);
 		expect(made).toMatchObject({ callsign: 'DEMO4', center: null });
+	});
+
+	it('adds the assigned criteria empty, and changes nothing else of a flight recorded before', async () => {
+		const d1 = localD1({ before: '0005' });
+		await d1
+			.prepare(
+				`INSERT INTO flights (universe, callsign, departure, arrival, center, origin, first_route, last_route, aircraft, aircraft_faa, aircraft_short, altitude, remarks, nav_departure, nav_arrival, nav_point_to_point, first_seen_at, last_seen_at) VALUES ('live', 'DEMO1', 'KIND', 'KCVG', 'ZID', 'feed', '', '', '', '', '', '', '', 'unsure', 'ruled-out', 'shown', 1, 2)`
+			)
+			.run();
+		const { results: before } = await d1.prepare('SELECT * FROM flights').all();
+		expect(before).toHaveLength(1);
+		expect(before[0]).not.toHaveProperty('assigned_criteria');
+
+		await migrateFrom(d1, '0005');
+
+		const { results: after } = await d1.prepare('SELECT * FROM flights').all();
+		expect(after).toEqual(before.map((row) => ({ ...row, assigned_criteria: null })));
+		const [row] = await database(d1).select().from(flights);
+		expect(row).toMatchObject({ navDeparture: 'unsure', assignedCriteria: null });
 	});
 });
 

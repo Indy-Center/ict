@@ -41,9 +41,7 @@ const SHOWN = {
 	assignedId: flights.assignedId,
 	assignedLabel: flights.assignedLabel,
 	adrMatch: flights.adrMatch,
-	navDeparture: flights.navDeparture,
-	navArrival: flights.navArrival,
-	navPointToPoint: flights.navPointToPoint,
+	assignedCriteria: flights.assignedCriteria,
 	neededReroute: flights.neededReroute,
 	choiceKind: flights.choiceKind,
 	choiceRoute: flights.choiceRoute,
@@ -185,8 +183,9 @@ const COLUMNS = Object.entries(getTableColumns(flights)) as [keyof FlightRow, { 
 function cell(value: FlightRow[keyof FlightRow]): string {
 	if (value === null) return '';
 	if (value instanceof Date) return value.toISOString();
-	if (typeof value !== 'string') return String(value);
-	const text = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+	// The criteria of the assigned route, the one list the table holds.
+	const plain = Array.isArray(value) ? JSON.stringify(value) : String(value);
+	const text = typeof value === 'string' && /^[=+\-@\t\r]/.test(plain) ? `'${plain}` : plain;
 	return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 

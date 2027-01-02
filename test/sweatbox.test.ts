@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { judge } from '../src/lib/routing/pbn';
 import { database } from '../src/lib/server/db';
 import { flights as flightRows, type NewFlight } from '../src/lib/server/db/schema';
 import { controller, plan } from './fixtures/feed';
+import { criterion } from './fixtures/routes';
 import {
 	ADR,
 	CDR,
@@ -331,22 +333,22 @@ describe('flights on a sweatbox', () => {
 		});
 
 		it.each([
-			['RNAV 1', ['shown', 'shown', 'shown'], 'RNAV 1', false],
-			['RNAV 1 (assumed)', ['unsure', 'unsure', 'shown'], 'RNAV 1', true],
-			['General RNAV', ['ruled-out', 'ruled-out', 'shown'], 'General RNAV', false],
-			['Conventional', ['ruled-out', 'ruled-out', 'ruled-out'], 'Conventional', false]
-		])('files %s, which the row reads back', async (navigation, states, words, assumed) => {
-			const { navigationAssumed, navigationName } = await import('../src/lib/routing/wording');
+			['RNAV 1', ['shown', 'shown', 'shown'], []],
+			['RNAV 1 (assumed)', ['unsure', 'unsure', 'shown'], [{ facility: 'SMP', id: 'SMP-IN' }]],
+			['General RNAV', ['ruled-out', 'ruled-out', 'shown'], []],
+			['Conventional', ['ruled-out', 'ruled-out', 'ruled-out'], []]
+		])('files %s as a plan that says so', async (navigation, states, assumed) => {
 			const teacher = instructor('sweatbox1', '1000021', 'IND_TWR');
 			// Remarks sent by anything but the form, which has none, are dropped.
 			await fileAs(teacher, { navigation, remarks: 'PBN/D1 STUDENT TRAINING' });
+			const [{ aircraft, aircraftFaa: aircraft_faa, remarks }] = await rows();
+			// RNAV 1 on departure and on arrival, and any area navigation.
+			const asked = ['SMP-UP', 'SMP-DOWN', 'SMP-ANY'].map(criterion);
+			const filed = { aircraft, aircraft_faa, remarks };
+			expect(asked.map((criteria) => judge(filed, criteria).state)).toEqual(states);
+			expect(remarks).not.toMatch(/STUDENT/);
 			const { flights, valid } = await sees(teacher);
-			const [{ navBasis }] = [...flights, ...valid];
-			const [departure, arrival, pointToPoint] = states;
-			expect(navBasis).toEqual({ departure, arrival, pointToPoint });
-			expect(navigationName(navBasis)).toBe(words);
-			expect(navigationAssumed(navBasis)).toBe(assumed);
-			expect((await rows())[0].remarks).not.toMatch(/STUDENT/);
+			expect([...flights, ...valid][0].assumedCriteria).toEqual(assumed);
 		});
 
 		it.each([

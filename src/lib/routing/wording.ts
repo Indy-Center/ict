@@ -1,8 +1,7 @@
 /**
- * How the watch list and the routing audit name a route, a flight's navigation, a map link and a
- * sweatbox.
+ * How the watch list and the routing audit name a route, a map link and a sweatbox, and the
+ * navigation an instructor files.
  */
-import type { NavBasis } from './listed';
 import type { SettledRoute } from './settle';
 
 /** Each universe's name on the page: none for the live network. */
@@ -32,27 +31,10 @@ export const centerNames = (centers: string[]) =>
 	[centers.slice(0, -1).join(', '), ...centers.slice(-1)].filter(Boolean).join(' and ');
 
 /**
- * The best navigation the plan allows, by phase where the two differ, in the FAA's words for a
- * flight's capability: "RNAV 1", and "general RNAV", "the ability to fly direct from one navaid
- * or waypoint to another" (FAA En Route Automation Flight Planning Interface Guide 3.2, 4.2.3),
- * which is what a point-to-point route needs. "Conventional" is ICT's own word for neither.
+ * What an instructor can file a flight with: what its plan says it can do, in the FAA's words where
+ * it has them. "General RNAV" is "the ability to fly direct from one navaid or waypoint to another"
+ * (FAA En Route Automation Flight Planning Interface Guide 3.2, 4.2.3). "Conventional" is ICT's own.
  */
-export function navigationName({ departure, arrival, pointToPoint }: NavBasis): string {
-	const spec = {
-		shown: 'RNAV 1',
-		// Neither shown nor ruled out: taken as RNAV 1, and marked (the user, 2026-12-26).
-		unsure: 'RNAV 1',
-		'ruled-out': pointToPoint === 'shown' ? 'General RNAV' : 'Conventional'
-	};
-	if (spec[departure] === spec[arrival]) return spec[departure];
-	return `${spec[departure]} on departure, ${spec[arrival]} on arrival`;
-}
-
-/** Whether RNAV 1 is assumed: the plan neither shows it nor rules it out. */
-export const navigationAssumed = ({ departure, arrival }: NavBasis) =>
-	departure === 'unsure' || arrival === 'unsure';
-
-/** What an instructor can file a flight with, in the words its Navigation row will have. */
 export const NAVIGATIONS = ['RNAV 1', 'RNAV 1 (assumed)', 'General RNAV', 'Conventional'] as const;
 export type Navigation = (typeof NAVIGATIONS)[number];
 

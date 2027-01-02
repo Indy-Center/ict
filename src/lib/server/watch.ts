@@ -13,7 +13,6 @@ import { flightId, rowKey } from '$lib/routing/identity';
 import type {
 	ListedFlight,
 	Lists,
-	NavBasis,
 	RuledLists,
 	Seat,
 	Universe,
@@ -23,9 +22,15 @@ import type {
 } from '$lib/routing/listed';
 import { otherRoutes } from '$lib/routing/others';
 import { namesToLookUp, type NavIndex } from '$lib/routing/path';
-import { DEFAULT_NAV_CRITERIA, judge, type NavFlightPlan, type NavState } from '$lib/routing/pbn';
 import { routeTokens } from '$lib/routing/route-text';
-import { coordinationOf, ifrFlight, settleFlight, triesAdrs } from '$lib/routing/settle-flight';
+import { applyingRoute, criteriaOf } from '$lib/routing/settle';
+import {
+	coordinationOf,
+	gather,
+	ifrFlight,
+	settleFlight,
+	triesAdrs
+} from '$lib/routing/settle-flight';
 import { applyChoice, hasFiled, openFlights, type OpenFlights } from './choices';
 import { database } from './db';
 import { leftoverPrefiles } from './leftover';
@@ -161,19 +166,6 @@ async function othersOnline(
 		console.error('vNAS controllers unavailable', error);
 		return [];
 	}
-}
-
-/** By ICT's own criteria, not a center's. */
-function navBasis(plan: NavFlightPlan): NavBasis {
-	const stateOf = (id: string): NavState => {
-		const found = DEFAULT_NAV_CRITERIA.find((known) => known.id === id);
-		return found ? judge(plan, found).state : 'unsure';
-	};
-	return {
-		departure: stateOf('rnav-departure'),
-		arrival: stateOf('rnav-arrival'),
-		pointToPoint: stateOf('point-to-point')
-	};
 }
 
 /** What flights are settled from. */
@@ -360,8 +352,7 @@ export function settleDepartures(
 			arrival,
 			aircraftType: plan.aircraft_short?.toUpperCase() ?? '',
 			filedRoute: plan.route.trim(),
-			status: entry.groundspeed === null ? ('prefile' as const) : ('ground' as const),
-			navBasis: navBasis(plan)
+			status: entry.groundspeed === null ? ('prefile' as const) : ('ground' as const)
 		};
 
 		const settled = settleFlight(flight, known, now);
@@ -378,10 +369,24 @@ export function settleDepartures(
 		const shown = given.flatMap((route) => route?.text ?? []);
 		const filed = settlement.filed ? [settlement.filed.text] : [];
 		const all = otherRoutes(flight, known, now, filed, coordinate);
+		const applying = applyingRoute(settlement);
+		// A controller can assign any route the row offers, not only those it was settled among.
+		const among =
+			choice?.kind === 'assigned'
+				? gather(flight, known, now, { anyAltitude: true, everyAdr: true }).candidates
+				: settled.candidates;
+		const criteria = applying && criteriaOf(flight, applying, among);
+		// The row says nothing of a silent ADR (the user, 2026-12-27), so nor of what one names.
+		const silent =
+			settlement.kind === 'valid' && settlement.reason === 'accepted' && applying?.source === 'adr';
+		const assumed = silent ? [] : (criteria ?? []).filter(({ state }) => state === 'unsure');
 		const listed = {
 			...base,
 			aircraftType: flight.aircraftType,
 			altitude: flight.altitude,
+			assumedCriteria: assumed.map(({ facility, id }) => ({ facility, id })),
+			// For the shared record, which settles without `open`; the page isn't sent it.
+			...(open ? {} : { criteria }),
 			others: all.filter(({ text }) => !shown.includes(text)),
 			adrTried: adrsTried && data.adrs.some((adr) => adr.airports.includes(departure)),
 			unchecked,

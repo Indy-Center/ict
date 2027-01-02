@@ -1,6 +1,7 @@
 import type { Candidate } from './candidate';
 import type { Flight } from './flight';
-import { judge, type NavState } from './pbn';
+import type { FinalSettlement } from './listed';
+import { judge, type JudgedCriteria, type NavState } from './pbn';
 import { routeTokens } from './route-text';
 
 export type SettledRoute = {
@@ -252,6 +253,43 @@ export function compareRanks(a: number[], b: number[]): number {
 	return a.length - b.length;
 }
 
+/**
+ * The route that applies to a flight: on a reroute the one to give, otherwise the one it filed.
+ * Null when no route fits, though the pilot filed one the plan rules out.
+ */
+export function applyingRoute(settlement: FinalSettlement): SettledRoute | null {
+	if (settlement.kind === 'issue') {
+		return settlement.issue === 'reroute' ? settlement.route : settlement.filed;
+	}
+	return settlement.reason === 'no-route' ? null : settlement.filed;
+}
+
+/**
+ * What the plan says of each criteria a settled route names, in the record's order; null when none
+ * of these candidates is that route. A saved choice's route keeps no center, so of two with its id
+ * the one with its text is meant.
+ */
+export function criteriaOf(
+	flight: Flight,
+	{ artcc, id, source, text }: SettledRoute,
+	candidates: Candidate[]
+): JudgedCriteria[] | null {
+	const path = routeTokens(flight.filedRoute, flight.departure, flight.arrival);
+	const named = candidates.filter(
+		(candidate) =>
+			candidate.source === source &&
+			candidate.id === id &&
+			(artcc === null || candidate.artcc === artcc)
+	);
+	const found = named.find((candidate) => candidate.amendTo(path) === text) ?? named.at(0);
+	if (!found) return null;
+	return found.requirements.map((criteria) => ({
+		facility: criteria.facility,
+		id: criteria.id,
+		state: judge(flight.plan, criteria).state
+	}));
+}
+
 /** The worst of what the plan says about each requirement; none means shown. */
 function judgeCandidate(flight: Flight, candidate: Candidate): Judged {
 	let state: NavState = 'shown';
@@ -269,10 +307,9 @@ function judgeCandidate(flight: Flight, candidate: Candidate): Judged {
 }
 
 function ruledOutNote({ candidate, ruledOut }: Judged): string {
-	// In whatever case the file writes the id.
-	const needing = ruledOut.some(({ id }) => id.toLowerCase() !== 'point-to-point')
-		? 'RNAV 1'
-		: 'RNAV';
-	const reasons = [...new Set(ruledOut.map(({ reason }) => reason))].join(' and ');
+	const each = (words: string[]) => [...new Set(words)].join(' and ');
+	// By id alone, as its record writes it (ict 0034).
+	const needing = each(ruledOut.map(({ id }) => id));
+	const reasons = each(ruledOut.map(({ reason }) => reason));
 	return `Filed ${candidate.label ?? 'a route'} needing ${needing}, but the plan shows ${reasons}.`;
 }

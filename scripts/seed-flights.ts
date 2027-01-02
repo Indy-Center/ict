@@ -68,6 +68,17 @@ const AMENDED: Partial<NewFlight> = {
 };
 const OPEN = { departedAt: null, departedRoute: null, coverage: null, result: null };
 
+/**
+ * As flights are recorded now: what the plan said of each criteria the assigned route names. The
+ * rest here are as they were before that, with three states by ICT's own criteria.
+ */
+const judged = (...criteria: [id: string, state: 'shown' | 'unsure'][]): Partial<NewFlight> => ({
+	assignedCriteria: criteria.map(([id, state]) => ({ facility: 'SMP', id, state })),
+	navDeparture: null,
+	navArrival: null,
+	navPointToPoint: null
+});
+
 const covered = (coverage: 'cab' | 'tracon' | 'center', coverageCallsign: string) => ({
 	coverage,
 	coverageCallsign
@@ -86,10 +97,15 @@ const chosen = (seen: Date, choicePosition: string, changes: Partial<NewFlight>)
 
 /** One flight for each state, the newest of them all, a minute apart in this order. */
 const STATES: ((seen: Date) => Partial<NewFlight>)[] = [
-	// SEED1: not ended, needs a reroute, on a list.
-	(seen) => ({ ...REROUTE, ...OPEN, ...listed(seen, 'IND_GND') }),
-	// SEED2: a prefile, not ended, with nothing asked of it.
-	() => ({ ...OPEN, lastConnectedAt: null }),
+	// SEED1: not ended, needs a reroute, on a list. Its route names two criteria, one assumed.
+	(seen) => ({
+		...REROUTE,
+		...OPEN,
+		...listed(seen, 'IND_GND'),
+		...judged(['SMP-AREA', 'shown'], ['SMP-IN', 'unsure'])
+	}),
+	// SEED2: a prefile, not ended, with nothing asked of it. Its route's one criteria is shown.
+	() => ({ ...OPEN, lastConnectedAt: null, ...judged(['SMP-IN', 'shown']) }),
 	// SEED3: left without departing.
 	(seen) => ({
 		...REROUTE,

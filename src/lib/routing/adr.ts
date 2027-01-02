@@ -86,7 +86,7 @@ export function adrCandidates(
 			return found ? [{ adr, criteria: verdict.criteria, found }] : [];
 		})
 		// How a record matched changes no rank.
-		.sort((a, b) => compareAdrs(a.adr, b.adr))
+		.sort(compareAdrs)
 		.map(({ adr, criteria, found }, place) => ({
 			silent: isSilent(adr),
 			candidate: toCandidate(adr, criteria, found, place, nav, draw)
@@ -236,7 +236,7 @@ function toCandidate(
 			return [...start, ...(rest[0] === start.at(-1) ? rest.slice(1) : rest)].join(' ');
 		},
 		// Records alike in all but the last number differ only in their route.
-		rank: [ADR_TIER, withoutRnav(adr), priority(adr), adr.order, place],
+		rank: [ADR_TIER, withoutRnav(requirements), priority(adr), adr.order, place],
 		// The page names the line a record matched by (the user, 2026-12-26).
 		label: line ? `${adr.id} · line ${line.id}` : adr.id,
 		...(line ? { byLine: true } : {}),
@@ -283,21 +283,25 @@ export function isParked({ lowerAltitude, upperAltitude }: Adr): boolean {
  * put it there). Then, by assumption (ict 0019), the best priority, then the best order; then id,
  * to settle a tie.
  */
-function compareAdrs(a: Adr, b: Adr): number {
+function compareAdrs(a: Needing, b: Needing): number {
 	return (
-		withoutRnav(a) - withoutRnav(b) ||
-		priority(a) - priority(b) ||
-		a.order - b.order ||
-		(a.id < b.id ? -1 : 1)
+		withoutRnav(a.criteria) - withoutRnav(b.criteria) ||
+		priority(a.adr) - priority(b.adr) ||
+		a.adr.order - b.adr.order ||
+		(a.adr.id < b.adr.id ? -1 : 1)
 	);
 }
 
+/** A record and the criteria it names. */
+type Needing = { adr: Adr; criteria: NavCriteria[] };
+
 /**
- * 0 when the record needs an RNAV procedure, 1 when it doesn't: point-to-point isn't one. By the
- * criteria's id, in whatever case the file writes it.
+ * 0 when a record with these criteria needs an RNAV procedure, 1 when it doesn't: when one asks for
+ * a level on departure (`D`) or arrival (`A`), whatever its id (ict 0034).
  */
-function withoutRnav(adr: Adr): number {
-	return Number(!adr.ierrCriteria.some(({ id }) => id.toLowerCase().startsWith('rnav-')));
+function withoutRnav(criteria: NavCriteria[]): number {
+	const asked = criteria.flatMap(({ navQualification }) => navQualification?.data ?? []);
+	return Number(!asked.some(({ routeNavPhase }) => ['D', 'A'].includes(routeNavPhase)));
 }
 
 function priority(adr: Adr): number {

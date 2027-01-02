@@ -179,7 +179,7 @@
 		</Field>
 		<Field
 			label="Navigation"
-			hint="What the flight's Navigation row will say."
+			hint="What the flight's plan says it can do."
 			error={errors.navigation}
 			required
 		>

@@ -1,11 +1,10 @@
 /**
  * What a flight plan's equipment says about the navigation a route needs.
  *
- * A route names its needs as criteria; all must be met, and none means anyone can fly it:
- *   - `rnav-departure`: starts with an RNAV SID, needs RNAV 1.
- *   - `rnav-arrival`: ends with an RNAV STAR, needs RNAV 1.
- *   - `point-to-point`: goes direct between waypoints, needs any area navigation, which the FAA
- *     calls general RNAV: "the ability to fly direct from one navaid or waypoint to another".
+ * A route names its needs as criteria; all must be met, and none means anyone can fly it. What one
+ * asks is its record's to say, never its id's (ict 0034): equipment letters, a level in a phase
+ * such as RNAV 1 on departure, or both. Letters alone can ask for any area navigation, which the
+ * FAA calls general RNAV: "the ability to fly direct from one navaid or waypoint to another".
  *
  * The FAA's own account of how ERAM reads a plan is its En Route Automation Flight Planning
  * Interface Guide, version 3.2 of 2025-08-20, cited here as "the FAA guide". Section 4.2.3:
@@ -36,9 +35,9 @@
  *     necessary for FAA processing" (Appendix C.3).
  *
  * Two places ICT differs from ERAM on purpose. A plan with `R` or `G` and no PBN/ code has no
- * RNAV 1 eligibility in ERAM; ICT assumes it (ict 0025). And `point-to-point` is met here by
- * the Item 10 letters ZID's adaptation names; the FAA guide says only that any PBN/ code is
- * sufficient for general RNAV.
+ * RNAV 1 eligibility in ERAM; ICT assumes it (ict 0025). And a criteria of letters alone is met
+ * here by those Item 10 letters; the FAA guide says only that any PBN/ code is sufficient for
+ * general RNAV.
  */
 
 /**
@@ -73,34 +72,6 @@ export type NavCriteria = {
 	/** Served, but not judged: treated as met. */
 	advancedNavCapabilityList: string[];
 };
-
-/** One of ICT's own, for RNAV 1 in a phase or, with none, for any area navigation. */
-const builtIn = (id: string, icaoCommNavList: string[], routeNavPhase?: string): NavCriteria => ({
-	facility: 'ICT',
-	id,
-	defined: true,
-	group: null,
-	icaoCommNavList,
-	corequisiteIcaoCommNavList: [],
-	icaoSurvList: null,
-	navQualification: routeNavPhase
-		? {
-				conjunction: 'AND',
-				data: [{ routeNavMethod: '', routeNavClass: 'RNV', routeNavPhase, routeNavLevel: 1 }]
-			}
-		: null,
-	advancedNavCapabilityList: []
-});
-
-/**
- * ICT's own criteria, for what a row says of a plan's navigation (`navBasis`) and for the sample
- * routes. No route from the CMS is judged by them.
- */
-export const DEFAULT_NAV_CRITERIA: NavCriteria[] = [
-	builtIn('rnav-departure', ['R'], 'D'),
-	builtIn('rnav-arrival', ['R'], 'A'),
-	builtIn('point-to-point', ['G', 'I', 'R', 'X'])
-];
 
 /** The parts of a VATSIM `flight_plan` this module reads. */
 export type NavFlightPlan = {
@@ -195,6 +166,11 @@ function statedLevels(remarks: string | null | undefined): Map<string, number> {
 export type NavState = 'shown' | 'ruled-out' | 'unsure';
 
 export type Judgement = { state: NavState; reason: string | null };
+
+/** Which criteria: its facility and id together, never the id alone. */
+export type CriteriaId = Pick<NavCriteria, 'facility' | 'id'>;
+/** A criteria a route names, and what a plan says about it. */
+export type JudgedCriteria = CriteriaId & { state: NavState };
 
 /** The only place a plan's equipment is read. */
 export function judge(

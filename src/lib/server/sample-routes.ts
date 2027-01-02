@@ -1,4 +1,5 @@
 import type { NavData } from '$lib/routing/path';
+import type { NavCriteria } from '$lib/routing/pbn';
 import type {
 	Adar,
 	Adr,
@@ -23,12 +24,40 @@ const classed = (id: string, isExcluded = false): ClassCriterion => ({
 	isExcluded
 });
 
-/** A criteria a sample route needs: one of ICT's own, `DEFAULT_NAV_CRITERIA`. */
+/** One of `SAMPLE_NAV_CRITERIA`, as a sample route names it. */
 const needs = (id: string, routePriority = 1): IerrCriterion => ({
-	facility: 'ICT',
+	facility: 'SMP',
 	id,
 	routePriority
 });
+
+/** A criteria of SMP's, an invented facility: these letters and, with a phase, RNAV 1 in it. */
+const sampleCriteria = (
+	id: string,
+	icaoCommNavList: string[],
+	routeNavPhase?: 'D' | 'A'
+): NavCriteria => ({
+	facility: 'SMP',
+	id,
+	defined: true,
+	group: null,
+	icaoCommNavList,
+	corequisiteIcaoCommNavList: [],
+	icaoSurvList: null,
+	navQualification: routeNavPhase
+		? {
+				conjunction: 'AND',
+				data: [{ routeNavMethod: '', routeNavClass: 'RNV', routeNavPhase, routeNavLevel: 1 }]
+			}
+		: null,
+	advancedNavCapabilityList: []
+});
+
+export const SAMPLE_NAV_CRITERIA: NavCriteria[] = [
+	sampleCriteria('SMP-OUT', ['R'], 'D'),
+	sampleCriteria('SMP-IN', ['R'], 'A'),
+	sampleCriteria('SMP-AREA', ['G', 'I', 'R', 'X'])
+];
 
 export const SAMPLE_CDR_FILE = { uploadedAt: '2026-01-01T00:00:00Z' };
 
@@ -117,7 +146,7 @@ export const SAMPLE_ADRS: Adr[] = [
 	sampleAdr('SMPADR1', 1, 'SMPGA', {
 		routeString: '.SMPDP7.SMPGA..',
 		procedure: 'SMPDP7',
-		ierrCriteria: [needs('rnav-departure')]
+		ierrCriteria: [needs('SMP-OUT')]
 	}),
 	sampleAdr('SMPADR2', 2, 'SMPGA', { routeString: '..SMPGB..SMPGA..' }),
 	// The transition fix goes after the route string.
@@ -139,7 +168,7 @@ export const SAMPLE_ADRS: Adr[] = [
 	sampleAdr('SMPADR8', 7, 'SMPGK', {
 		routeString: '.SMPDP4.SMPGK..',
 		procedure: 'SMPDP4',
-		ierrCriteria: [needs('rnav-departure')]
+		ierrCriteria: [needs('SMP-OUT')]
 	}),
 	// Matched by its crossing line: no sample flight files its fix, and one crosses the line.
 	sampleAdr('SMPADR9', 8, 'SMPGM', {
@@ -225,7 +254,7 @@ const COLUMBUS = ['KCMH', 'KLCK'];
 export const SAMPLE_ADARS: Adar[] = [
 	sampleAdar('SAMPLE-IND-ORD-1', '..SMPAA..SMPAB.SMPAR1.', ['KIND'], CHICAGO, {
 		classCriteria: [classed('SMPJET')],
-		ierrCriteria: [needs('rnav-arrival')]
+		ierrCriteria: [needs('SMP-IN')]
 	}),
 	sampleAdar('SAMPLE-IND-ORD-2', '..SMPAA..SMPAC..SMPAD.SMPAC2.', ['KIND'], CHICAGO, {
 		order: 2
@@ -240,7 +269,7 @@ export const SAMPLE_ADARS: Adar[] = [
 		classCriteria: [classed('SMPPROP', true)]
 	}),
 	sampleAdar('SAMPLE-CMH-JFK-1', '.SMPDP3.SMPBA..SMPBB..SMPBC.SMPBR4.', COLUMBUS, ['KJFK'], {
-		ierrCriteria: [needs('rnav-departure'), needs('rnav-arrival')]
+		ierrCriteria: [needs('SMP-OUT'), needs('SMP-IN')]
 	}),
 	sampleAdar('SAMPLE-CMH-JFK-2', '..SMPBD..SMPBE..SMPBC..', COLUMBUS, ['KJFK'], {
 		classCriteria: [classed('SMPAIR')],
@@ -255,14 +284,15 @@ export const SAMPLE_ADARS: Adar[] = [
 	}),
 	sampleAdar('SAMPLE-SDF-ATL-HIGH', '..SMPCA.SMPCB..SMPCR5.', ['KSDF'], ['KATL'], {
 		lowerAltitude: 24000,
-		ierrCriteria: [needs('point-to-point', 2)]
+		ierrCriteria: [needs('SMP-AREA', 2)]
 	}),
 	sampleAdar('SAMPLE-SDF-ATL-LOW', '..SMPCC..SMPCD..', ['KSDF'], ['KATL'], {
 		upperAltitude: 23000
 	}),
-	// The pair's only route, and it needs RNAV 1.
+	// The pair's only route, and it needs RNAV 1. It names two criteria: a plan with G and no R shows
+	// the first and leaves the second to be assumed.
 	sampleAdar('SAMPLE-SDF-MIA-1', '.SMPDP6.SMPCE..SMPCF..', ['KSDF'], ['KMIA'], {
-		ierrCriteria: [needs('rnav-departure')]
+		ierrCriteria: [needs('SMP-AREA', 2), needs('SMP-OUT')]
 	}),
 	// Two no flight is ever given, one for a class that isn't defined and one silent, and the route
 	// every flight of the pair is settled from instead.

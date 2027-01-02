@@ -1,0 +1,1 @@
+ALTER TABLE `flights` ADD `assigned_criteria` text;

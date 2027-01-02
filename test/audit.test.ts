@@ -292,9 +292,7 @@ describe('the list', () => {
 			assignedId: 'SMP21',
 			assignedLabel: 'SMP21 · line DL999',
 			adrMatch: 'line',
-			navDeparture: 'unsure',
-			navArrival: 'shown',
-			navPointToPoint: 'shown',
+			assignedCriteria: [{ facility: 'ZYY', id: 'SMPQ 7', state: 'unsure' }],
 			departedRoute: 'SMPAA SMPAB',
 			choiceKind: 'assigned',
 			choiceRoute: 'SMPAC SMPAD',
@@ -315,9 +313,7 @@ describe('the list', () => {
 			assignedId: 'SMP21',
 			assignedLabel: 'SMP21 · line DL999',
 			adrMatch: 'line',
-			navDeparture: 'unsure',
-			navArrival: 'shown',
-			navPointToPoint: 'shown',
+			assignedCriteria: [{ facility: 'ZYY', id: 'SMPQ 7', state: 'unsure' }],
 			aircraft: 'B738/M-SDGR/L',
 			altitude: 'FL240',
 			departedRoute: 'SMPAA SMPAB',
@@ -406,6 +402,12 @@ describe('the CSV', () => {
 		const text = await (await csv('/csv', [typed])).text();
 		expect(text).toContain('"SAYS ""HI"", TWICE"');
 		expect(text).toContain(",'=SMPAA+SMPAB,");
+	});
+
+	it('gives the criteria of the assigned route as the JSON stored', async () => {
+		const named = flight({ assignedCriteria: [{ facility: 'ZYY', id: 'SMPN', state: 'shown' }] });
+		const text = await (await csv('/csv', [named])).text();
+		expect(text).toContain('"[{""facility"":""ZYY"",""id"":""SMPN"",""state"":""shown""}]"');
 	});
 
 	it('has every flight, however many, newest first', async () => {

@@ -17,7 +17,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { formatAltitude } from '$lib/routing/flight';
-	import { NAVIGATIONS, SOURCES, type FoundRoute, type Navigation } from '$lib/routing/search';
+	import { SOURCES, type FoundRoute } from '$lib/routing/search';
 	import { COPIED_ON_LEFT, NEW_TAB, routeName, skyVectorUrl } from '$lib/routing/wording';
 	import { APP } from '$lib/tools';
 
@@ -37,11 +37,6 @@
 		rmt: 'RMT',
 		cdr: 'CDR',
 		adr: 'ADR'
-	};
-	const NAVIGATION: Record<Navigation, string> = {
-		rnav: 'RNAV',
-		'point-to-point': 'General RNAV',
-		conventional: 'Conventional'
 	};
 
 	/** The dev demo's `?demo`, kept in every link so it isn't lost. */
@@ -89,6 +84,10 @@
 			classes.filter(({ isExcluded }) => isExcluded === excluded).map(({ id }) => id);
 		return [ids(false).join(' ') || 'Any', ...ids(true).map((id) => `not ${id}`)].join(', ');
 	}
+
+	/** Its criteria by id (ict 0034), or a CDR's FAA number. Commas: an id can have a space in it. */
+	const navigation = ({ criteria, navEquipment }: FoundRoute) =>
+		criteria.join(', ') || (navEquipment ?? 'None');
 </script>
 
 <svelte:head>
@@ -145,16 +144,6 @@
 						{#each SOURCES as source (source)}<option value={source}>
 								{SOURCE[source]}
 							</option>{/each}
-					</Select>
-				{/snippet}
-			</Field>
-			<Field label="Navigation">
-				{#snippet children(control)}
-					<Select {...control} name="navigation" value={data.filters.navigation ?? ''}>
-						<option value="">Any navigation</option>
-						{#each NAVIGATIONS as navigation (navigation)}
-							<option value={navigation}>{NAVIGATION[navigation]}</option>
-						{/each}
 					</Select>
 				{/snippet}
 			</Field>
@@ -252,7 +241,7 @@
 							</td>
 							<td class="whitespace-nowrap">{altitudes(route)}</td>
 							<td class="font-mono">{classes(route)}</td>
-							<td class="whitespace-nowrap">{NAVIGATION[route.navigation]}</td>
+							<td class="font-mono">{navigation(route)}</td>
 						</tr>
 					{/each}
 				</tbody>

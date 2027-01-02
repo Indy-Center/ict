@@ -155,7 +155,7 @@ describe('routeData', () => {
 	});
 
 	it('uses the served criteria as they are, and no others', async () => {
-		const departure = criteriaNamed('rnav-departure', { icaoCommNavList: ['Z'] });
+		const departure = criteriaNamed('SMP-UP', { icaoCommNavList: ['Z'] });
 		const other = criteriaNamed('smp-rule', { icaoSurvList: 'SMPSMP' });
 		criteriaAnswer = () => Response.json({ release: {}, criteria: [departure, other] });
 		const data = await freshRead((url) =>

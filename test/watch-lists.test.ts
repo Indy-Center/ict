@@ -54,7 +54,7 @@ describe('watch', () => {
 				altitude: 24000,
 				filedRoute: 'SMPFA SMPFB',
 				status: 'ground',
-				navBasis: { departure: 'shown', arrival: 'shown', pointToPoint: 'shown' },
+				assumedCriteria: [],
 				// Everything else known for the pair, the route to go back to included.
 				others: [
 					{
@@ -114,7 +114,7 @@ describe('watch', () => {
 		]);
 	});
 
-	it('carries how the flight was settled, and what its plan shows of RNAV 1', async () => {
+	it('carries how the flight was settled, and the criteria assumed of its plan', async () => {
 		const gps = { aircraft: 'B738/M-SDGW/LB1', remarks: '/V/' };
 		expect(await listed('unsure', { ...gps, route: 'SMPXX' })).toMatchObject({
 			settlement: {
@@ -122,13 +122,28 @@ describe('watch', () => {
 				route: { id: 'SAMPLE-IND-ORD-1', text: 'SMPAA SMPAB SMPAR1', assumed: true },
 				note: null
 			},
-			navBasis: { departure: 'unsure', arrival: 'unsure' }
+			assumedCriteria: [{ facility: 'SMP', id: 'SMP-IN' }]
 		});
 		const declined = { route: 'SMPAA SMPAB SMPAR1', remarks: 'PBN/D1 NAV/RNVD1A0' };
 		expect(await listed('phases', declined)).toMatchObject({
 			settlement: { route: { id: 'SAMPLE-IND-ORD-2' }, note: expect.any(String) },
-			navBasis: { departure: 'shown', arrival: 'ruled-out' }
+			assumedCriteria: []
 		});
+	});
+
+	it('names of a route with two criteria only the one assumed, and none when both are shown', async () => {
+		const toMiami = { departure: 'KSDF', arrival: 'KMIA', route: 'SMPXX' };
+		const gps = { aircraft: 'B738/M-SDGW/LB1', remarks: '/V/' };
+		const assumed = async (key: string, extra: object) =>
+			(await listed(key, { ...toMiami, ...extra }))?.assumedCriteria;
+		expect(await assumed('one-assumed', gps)).toEqual([{ facility: 'SMP', id: 'SMP-OUT' }]);
+		expect(await assumed('none-assumed', {})).toEqual([]);
+		// The same of a valid flight, on the route it filed; and none where no route applies.
+		const named = async (key: string, extra: object) =>
+			(await watchOne(key, { ...gps, ...extra })).valid.map((f) => f.assumedCriteria);
+		const filed = { ...toMiami, route: 'SMPDP6 SMPCE SMPCF' };
+		expect(await named('assumed-filed', filed)).toEqual([[{ facility: 'SMP', id: 'SMP-OUT' }]]);
+		expect(await named('assumed-none', { arrival: 'KMEM' })).toEqual([[]]);
 	});
 
 	it('asks nothing to be coordinated for the route the flight would be given at another altitude', async () => {
@@ -244,7 +259,7 @@ describe('watch', () => {
 				order: null
 			});
 		const routes = [
-			route('SMP-RNAV', '..SMPRA..', [{ facility: 'ZYY', id: 'rnav-arrival', routePriority: 1 }]),
+			route('SMP-RNAV', '..SMPRA..', [{ facility: 'ZYY', id: 'SMP-DOWN', routePriority: 1 }]),
 			route('SMP-PLAIN', '..SMPCA..', [])
 		];
 		const pilots = [{ callsign: 'TST1', flight_plan: plan(extra), groundspeed: 0 }];
@@ -264,12 +279,12 @@ describe('watch', () => {
 		return (await fresh.watch(cms, CMS_ENV, session, now, 'criteria')).flights[0] ?? null;
 	}
 
-	/** Level 2 and another letter, where ICT's own asks for level 1 and `R`. */
+	/** Level 2, and a letter of its own. */
 	const servedArrival = () =>
 		Response.json({
 			release: {},
 			criteria: [
-				criteriaNamed('rnav-arrival', {
+				criteriaNamed('SMP-DOWN', {
 					icaoCommNavList: ['Z'],
 					navQualification: {
 						conjunction: 'AND',
@@ -281,11 +296,15 @@ describe('watch', () => {
 			]
 		});
 
-	it("judges a route by the served criteria, and the RNAV basis by ICT's own", async () => {
+	it('judges a route by the served criteria, and names the one assumed as served', async () => {
 		const level2 = { route: 'SMPCA', aircraft: 'B738/M-SDZ/LB1', remarks: 'PBN/C2' };
 		expect(await judgedBy(servedArrival, level2)).toMatchObject({
 			settlement: { issue: 'reroute', route: { id: 'SMP-RNAV' } },
-			navBasis: { departure: 'ruled-out', arrival: 'ruled-out' }
+			assumedCriteria: []
+		});
+		expect(await judgedBy(servedArrival, { ...level2, remarks: '' })).toMatchObject({
+			settlement: { route: { id: 'SMP-RNAV', assumed: true } },
+			assumedCriteria: [{ facility: 'ZYY', id: 'SMP-DOWN' }]
 		});
 	});
 
@@ -334,6 +353,15 @@ describe('watch', () => {
 			DEMO4: { route: true, assumed: false, note: false },
 			DEMO6: { route: true, assumed: false, note: true }
 		});
+		// Of DEMO3's two criteria one is assumed; DEMO1's are all shown.
+		const assuming = [...flights, ...valid]
+			.filter((f) => f.assumedCriteria.length > 0)
+			.map((f) => [f.callsign, f.assumedCriteria.map(({ id }) => id)]);
+		expect(assuming).toEqual([
+			['DEMO2', ['SMP-IN']],
+			['DEMO3', ['SMP-OUT']],
+			['DEMO7', ['SMP-IN']]
+		]);
 		// The ADRs: one to give, a pair to pick from, one by its crossing line, a silent one, and
 		// none that matched.
 		const onAdr = flights.filter((f) => f.settlement.route?.source === 'adr');

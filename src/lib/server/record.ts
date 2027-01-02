@@ -5,7 +5,7 @@ import type { VatsimFlightPlan } from '$lib/routing/flight';
 import { flightId } from '$lib/routing/identity';
 import type { RuledFlight } from '$lib/routing/listed';
 import { isOnRoute, isSamePath, routeTokens } from '$lib/routing/route-text';
-import type { SettledRoute } from '$lib/routing/settle';
+import { applyingRoute, type SettledRoute } from '$lib/routing/settle';
 import { ifrFlight, settleFlight } from '$lib/routing/settle-flight';
 import { database } from './db';
 import {
@@ -318,23 +318,19 @@ function planOf(plan: VatsimFlightPlan) {
 }
 
 /** What the rules said, before any controller's choice. */
-function assignmentOf({ settlement, navBasis }: RuledFlight) {
-	const reason = settlement.kind === 'issue' ? settlement.issue : settlement.reason;
+function assignmentOf({ settlement, criteria }: RuledFlight) {
 	// The route the flight's chip names, but nothing for one the plan rules out with none to give.
-	const assigned =
-		reason === 'reroute' ? settlement.route : reason === 'no-route' ? null : settlement.filed;
+	const assigned = applyingRoute(settlement);
 	return {
 		settlementKind: settlement.kind,
-		settlementReason: reason,
+		settlementReason: settlement.kind === 'issue' ? settlement.issue : settlement.reason,
 		assignedRoute: assigned?.text ?? null,
 		assignedSource: assigned?.source ?? null,
 		assignedId: assigned?.id ?? null,
 		assignedLabel: assigned?.label ?? null,
 		adrMatch:
 			assigned?.source === 'adr' ? (assigned.byLine ? ('line' as const) : ('fix' as const)) : null,
-		navDeparture: navBasis.departure,
-		navArrival: navBasis.arrival,
-		navPointToPoint: navBasis.pointToPoint
+		assignedCriteria: criteria
 	};
 }
 
@@ -343,8 +339,9 @@ const needsReroute = ({ settlement }: RuledFlight) =>
 
 /** Those of `seen` the row doesn't have already. */
 function differences(row: FlightRow, seen: Changes): Changes {
+	// As JSON, since a list read back is never the same array.
 	const changed = Object.entries(seen).filter(([name, value]) => {
-		return row[name as keyof FlightRow] !== value;
+		return JSON.stringify(row[name as keyof FlightRow]) !== JSON.stringify(value);
 	});
 	return Object.fromEntries(changed);
 }

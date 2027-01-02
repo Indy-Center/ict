@@ -2,13 +2,7 @@
 	import { Badge, Chip, DescriptionList, Link, Time } from '@indy-center/centerline-svelte';
 	import { formatAltitude, parseAltitude } from '$lib/routing/flight';
 	import { shownRoute } from '$lib/routing/route-text';
-	import {
-		navigationAssumed,
-		navigationName,
-		NEW_TAB,
-		routeName,
-		skyVectorUrl
-	} from '$lib/routing/wording';
+	import { NEW_TAB, routeName, skyVectorUrl } from '$lib/routing/wording';
 	import type { AuditFlight } from '$lib/server/audit';
 
 	/* Everything the audit shows of one flight, for its open row (ict 0015). */
@@ -25,12 +19,6 @@
 	const altitude = $derived.by(() => {
 		const feet = parseAltitude(flight.altitude);
 		return feet === null ? flight.altitude || 'no altitude' : formatAltitude(feet);
-	});
-	/** Null until the flight is settled. */
-	const navigation = $derived.by(() => {
-		const { navDeparture, navArrival, navPointToPoint } = flight;
-		if (!navDeparture || !navArrival || !navPointToPoint) return null;
-		return { departure: navDeparture, arrival: navArrival, pointToPoint: navPointToPoint };
 	});
 	const coveredBy = $derived.by(() => {
 		const { coverage, coverageCallsign, leftAt } = flight;
@@ -100,19 +88,19 @@
 			<dd>{flight.adrMatch === 'line' ? 'By a crossing line' : 'By a transition fix'}</dd>
 		</div>
 	{/if}
-	<div>
-		<dt>Navigation</dt>
-		<dd class="flex flex-wrap items-center gap-2">
-			{#if navigation}
-				{navigationName(navigation)}
-				{#if navigationAssumed(navigation)}
-					<Badge variant="gray" size="sm" pill>Assumed</Badge>
-				{/if}
-			{:else}
-				Not recorded
-			{/if}
-		</dd>
-	</div>
+	<!-- Every criteria the assigned route names (ict 0034). None recorded on an older flight. -->
+	{#if flight.assignedCriteria?.length}
+		<div>
+			<dt>Navigation</dt>
+			<!-- No key: two facilities' criteria can share an id. -->
+			{#each flight.assignedCriteria as { id, state }}
+				<dd class="flex flex-wrap items-center gap-2">
+					{id}
+					{#if state === 'unsure'}<Badge variant="gray" size="sm" pill>Assumed</Badge>{/if}
+				</dd>
+			{/each}
+		</div>
+	{/if}
 	<div>
 		<dt>Flight</dt>
 		<dd><span class="font-mono">{flight.aircraftShort || 'no type'}</span> · {altitude}</dd>
