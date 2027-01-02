@@ -343,7 +343,7 @@ describe('flights on a sweatbox', () => {
 			await fileAs(teacher, { navigation, remarks: 'PBN/D1 STUDENT TRAINING' });
 			const [{ aircraft, aircraftFaa: aircraft_faa, remarks }] = await rows();
 			// RNAV 1 on departure and on arrival, and any area navigation.
-			const asked = ['rnav-departure', 'rnav-arrival', 'point-to-point'].map(criterion);
+			const asked = ['SMP-UP', 'SMP-DOWN', 'SMP-ANY'].map(criterion);
 			const filed = { aircraft, aircraft_faa, remarks };
 			expect(asked.map((criteria) => judge(filed, criteria).state)).toEqual(states);
 			expect(remarks).not.toMatch(/STUDENT/);

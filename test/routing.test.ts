@@ -55,7 +55,7 @@ describe('reading the flight', () => {
 
 const on = { name: 'On', start: '2026-06-01T10:00:00Z', end: '2026-06-01T14:00:00Z' };
 const over = { name: 'Over', start: '2026-05-01T10:00:00Z', end: '2026-05-01T14:00:00Z' };
-const rnavArrival = { ierrCriteria: [needs('rnav-arrival')] };
+const rnavArrival = { ierrCriteria: [needs('SMP-DOWN')] };
 
 describe('routeCandidates', () => {
 	const candidates = (routes: Adar[], f = flight()) => candidatesOf(f, routes);
@@ -76,7 +76,7 @@ describe('routeCandidates', () => {
 		expect(made).toMatchObject({
 			id: 'A',
 			source: 'adar',
-			requirements: [criterion('rnav-arrival')],
+			requirements: [criterion('SMP-DOWN')],
 			assignable: true,
 			needsCoordination: false,
 			label: null
@@ -234,7 +234,7 @@ describe('settle', () => {
 		};
 	}
 	const isFiled = { filedBy: (filed: string[]) => filed.includes('FILED') };
-	const rnav = { requirements: [criterion('rnav-departure')] };
+	const rnav = { requirements: [criterion('SMP-UP')] };
 	const cdr = { source: 'cdr', assignable: false, label: 'SMPCODE1' } as const;
 	const as = (id: string, extra = {}) => ({
 		artcc: 'ZYY',
@@ -335,7 +335,7 @@ describe('settle', () => {
 				issue: 'reroute',
 				filed: as('A'),
 				route: as('B'),
-				note: "Filed a route needing rnav-departure, but the plan shows PBN/ codes don't include RNAV 1."
+				note: "Filed a route needing SMP-UP, but the plan shows PBN/ codes don't include RNAV 1."
 			});
 		});
 
@@ -343,7 +343,7 @@ describe('settle', () => {
 			const filed = candidate('X', 9, { ...cdr, ...isFiled, ...rnav, needsCoordination: true });
 			expect(settled(ruledOut, filed, candidate('B', 2))).toMatchObject({
 				issue: 'reroute',
-				note: "Filed SMPCODE1 needing rnav-departure, but the plan shows PBN/ codes don't include RNAV 1."
+				note: "Filed SMPCODE1 needing SMP-UP, but the plan shows PBN/ codes don't include RNAV 1."
 			});
 		});
 
@@ -395,11 +395,11 @@ describe('settle', () => {
 				aircraft: 'B738/M-SDGW/C',
 				remarks: 'NAV/RNVA0'
 			});
-			const filed = candidate('A', 1, { ...isFiled, requirements: [criterion('rnav-arrival')] });
+			const filed = candidate('A', 1, { ...isFiled, requirements: [criterion('SMP-DOWN')] });
 			expect(settled(declined, filed, candidate('B', 2, rnav), candidate('C', 3))).toMatchObject({
 				issue: 'reroute',
 				route: { id: 'B', assumed: true },
-				note: 'Filed a route needing rnav-arrival, but the plan shows declined RNAV in NAV/RNV.'
+				note: 'Filed a route needing SMP-DOWN, but the plan shows declined RNAV in NAV/RNV.'
 			});
 		});
 	});
@@ -495,7 +495,7 @@ describe('settle', () => {
 	});
 
 	it('takes the worst of several requirements', () => {
-		const both = { requirements: ['point-to-point', 'rnav-departure'].map(criterion) };
+		const both = { requirements: ['SMP-ANY', 'SMP-UP'].map(criterion) };
 		expect(settled(unsure, candidate('A', 1, both))).toMatchObject({
 			route: { id: 'A', assumed: true }
 		});
@@ -503,8 +503,8 @@ describe('settle', () => {
 	});
 
 	it('judges a candidate by the criteria it carries, whatever another of that id asks', () => {
-		// Another letter and level 2, where the other `rnav-departure` asks for `R` and 1.
-		const served = criteriaNamed('rnav-departure', {
+		// Another letter and level 2, where the other `SMP-UP` asks for `R` and 1.
+		const served = criteriaNamed('SMP-UP', {
 			icaoCommNavList: ['Z'],
 			navQualification: {
 				conjunction: 'AND',
@@ -543,7 +543,7 @@ describe("a flight against the CMS's routes", () => {
 		expect(outcome({ route: 'SMPAA SMPAB', remarks: 'PBN/B2 /V/' })).toMatchObject({
 			issue: 'reroute',
 			route: { id: 'B', text: 'SMPBA SMPBB' },
-			note: "Filed a route needing rnav-arrival, but the plan shows PBN/ codes don't include RNAV 1."
+			note: "Filed a route needing SMP-DOWN, but the plan shows PBN/ codes don't include RNAV 1."
 		});
 	});
 

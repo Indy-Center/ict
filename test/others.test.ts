@@ -166,7 +166,7 @@ describe('the other routes for a flight', () => {
 
 		it('is yes for the conventional route when the RNAV one is given', () => {
 			const rnav = route('A2', '..SMPAB.', {
-				ierrCriteria: [needs('rnav-departure')]
+				ierrCriteria: [needs('SMP-UP')]
 			});
 			expect(flags({ adars: [given, rnav] })).toEqual({ A1: true, A2: false });
 		});
@@ -223,7 +223,7 @@ describe('the other routes for a flight', () => {
 
 	describe('by what the plan shows', () => {
 		const routes = [
-			route('RNAV', '.SMPD1.SMPAA.', { ierrCriteria: [needs('rnav-departure')] }),
+			route('RNAV', '.SMPD1.SMPAA.', { ierrCriteria: [needs('SMP-UP')] }),
 			route('CONV', '..SMPBA.')
 		];
 

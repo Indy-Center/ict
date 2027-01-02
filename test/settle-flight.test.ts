@@ -45,7 +45,7 @@ const departure = adr('D1', {
 	routeString: '.SMPD1.SMPYY..',
 	transitionFixes: [transitionFix('SMPYY')]
 });
-const rnavDeparture = { ierrCriteria: [needs('rnav-departure')] };
+const rnavDeparture = { ierrCriteria: [needs('SMP-UP')] };
 /** `R` in Item 10 with `PBN/` codes none of which is RNAV 1: the plan rules RNAV 1 out. */
 const noRnav1 = { remarks: 'PBN/B2 /V/' };
 

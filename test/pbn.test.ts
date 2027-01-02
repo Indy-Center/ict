@@ -39,11 +39,7 @@ describe('parseEquipment', () => {
 });
 
 describe('judge', () => {
-	const [departure, arrival, pointToPoint] = [
-		'rnav-departure',
-		'rnav-arrival',
-		'point-to-point'
-	].map(criterion);
+	const [departure, arrival, lettersAlone] = ['SMP-UP', 'SMP-DOWN', 'SMP-ANY'].map(criterion);
 	/** A plan with these Item 10 letters and remarks, and no FAA suffix. */
 	const filed = (equipment: string, remarks = '') => plan(`B738/M-${equipment}/LB1`, '', remarks);
 
@@ -110,13 +106,13 @@ describe('judge', () => {
 		expect(judge(plan('B738', '', ''), departure)).toEqual(NO_RNAV);
 	});
 
-	it.each(['G', 'I', 'R', 'X'])('shows point-to-point on %s alone', (letter) => {
-		expect(judge(filed(letter), pointToPoint)).toEqual(SHOWN);
+	it.each(['G', 'I', 'R', 'X'])('shows a criteria of letters alone on %s', (letter) => {
+		expect(judge(filed(letter), lettersAlone)).toEqual(SHOWN);
 	});
 
-	it('is never unsure of point-to-point', () => {
-		expect(judge(filed('SDW'), pointToPoint)).toEqual(NO_AREA_NAV);
-		expect(judge(plan('B738/M-SDW/C', 'B738/G', ''), pointToPoint)).toEqual(NO_AREA_NAV);
+	it('is never unsure of a criteria of letters alone', () => {
+		expect(judge(filed('SDW'), lettersAlone)).toEqual(NO_AREA_NAV);
+		expect(judge(plan('B738/M-SDW/C', 'B738/G', ''), lettersAlone)).toEqual(NO_AREA_NAV);
 	});
 
 	it('leaves PBN/D3 out unless told to accept it', () => {

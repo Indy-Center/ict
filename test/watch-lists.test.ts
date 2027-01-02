@@ -259,7 +259,7 @@ describe('watch', () => {
 				order: null
 			});
 		const routes = [
-			route('SMP-RNAV', '..SMPRA..', [{ facility: 'ZYY', id: 'rnav-arrival', routePriority: 1 }]),
+			route('SMP-RNAV', '..SMPRA..', [{ facility: 'ZYY', id: 'SMP-DOWN', routePriority: 1 }]),
 			route('SMP-PLAIN', '..SMPCA..', [])
 		];
 		const pilots = [{ callsign: 'TST1', flight_plan: plan(extra), groundspeed: 0 }];
@@ -284,7 +284,7 @@ describe('watch', () => {
 		Response.json({
 			release: {},
 			criteria: [
-				criteriaNamed('rnav-arrival', {
+				criteriaNamed('SMP-DOWN', {
 					icaoCommNavList: ['Z'],
 					navQualification: {
 						conjunction: 'AND',
@@ -304,7 +304,7 @@ describe('watch', () => {
 		});
 		expect(await judgedBy(servedArrival, { ...level2, remarks: '' })).toMatchObject({
 			settlement: { route: { id: 'SMP-RNAV', assumed: true } },
-			assumedCriteria: [{ facility: 'ZYY', id: 'rnav-arrival' }]
+			assumedCriteria: [{ facility: 'ZYY', id: 'SMP-DOWN' }]
 		});
 	});
 

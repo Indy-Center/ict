@@ -41,7 +41,7 @@ const silent = (id: string, silentRouteString: string, extra: Partial<Adr> = {})
 	adr(id, { routeString: null, silentRouteString, ...extra });
 
 const rnav = (priority: number | null) => ({
-	ierrCriteria: [needs('rnav-departure', priority)]
+	ierrCriteria: [needs('SMP-UP', priority)]
 });
 
 /** This file's flight: a B738 that shows RNAV 1, whose route names TSTB between two other fixes. */
@@ -223,7 +223,7 @@ describe('an ADR as a candidate', () => {
 			id: 'TST01',
 			source: 'adr',
 			label: 'TST01',
-			requirements: [criterion('rnav-departure')],
+			requirements: [criterion('SMP-UP')],
 			assignable: true,
 			needsCoordination: false
 		});
@@ -248,11 +248,11 @@ describe('an ADR as a candidate', () => {
 	});
 
 	it('ranks a record that needs an RNAV procedure first, whatever its priority and order', () => {
-		const pointToPoint = { ierrCriteria: [needs('point-to-point')] };
+		const lettersAlone = { ierrCriteria: [needs('SMP-ANY')] };
 		expect(
 			ranked([
 				adr('TST03', { order: 1 }),
-				adr('TST02', { order: 2, ...pointToPoint }),
+				adr('TST02', { order: 2, ...lettersAlone }),
 				adr('TST01', { order: 9, ...rnav(100) })
 			])
 		).toEqual(['TST01', 'TST02', 'TST03']);
@@ -287,7 +287,7 @@ describe('an ADR as a candidate', () => {
 
 	it('goes by the lowest of several priorities', () => {
 		const both = adr('TST09', {
-			ierrCriteria: [needs('rnav-departure', 100), needs('point-to-point', 1)]
+			ierrCriteria: [needs('SMP-UP', 100), needs('SMP-ANY', 1)]
 		});
 		expect(ranked([adr('TST01', rnav(50)), both])).toEqual(['TST09', 'TST01']);
 	});

@@ -157,7 +157,7 @@ describe('watch', () => {
 	});
 
 	it('tells ADRs the plan rules out, every one, from none that matched', async () => {
-		const rnav = { ierrCriteria: [needs('rnav-departure')] };
+		const rnav = { ierrCriteria: [needs('SMP-UP')] };
 		const silent = { routeString: null, silentRouteString: '..SMPHA..SMPHB..' };
 		const declined = { remarks: 'NAV/RNVD0 /V/' };
 		const { valid } = await watchAdrs(
@@ -179,7 +179,7 @@ describe('watch', () => {
 	});
 
 	it("names no criteria assumed for a silent ADR, which the row doesn't name", async () => {
-		const rnav = { ierrCriteria: [needs('rnav-departure')] };
+		const rnav = { ierrCriteria: [needs('SMP-UP')] };
 		const silent = { routeString: null, silentRouteString: '..SMPHA..SMPHB..' };
 		const gps = { aircraft: 'B738/M-SDGW/LB1', remarks: '/V/', route: 'SMPXX SMPHB SMPYY' };
 		const assumed = async (extra: object) => {
@@ -191,7 +191,7 @@ describe('watch', () => {
 			return [...flights, ...valid].map((f) => [f.settlement.kind, f.assumedCriteria]);
 		};
 		expect(await assumed(silent)).toEqual([['valid', []]]);
-		const named = [{ facility: 'ZYY', id: 'rnav-departure' }];
+		const named = [{ facility: 'ZYY', id: 'SMP-UP' }];
 		expect(await assumed({})).toEqual([['issue', named]]);
 	});
 

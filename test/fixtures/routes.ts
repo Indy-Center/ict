@@ -70,9 +70,9 @@ const navCriteria = (
 
 /** The criteria the records here name. */
 export const NAV_CRITERIA: NavCriteria[] = [
-	navCriteria('rnav-departure', ['R'], 'D'),
-	navCriteria('rnav-arrival', ['R'], 'A'),
-	navCriteria('point-to-point', ['G', 'I', 'R', 'X'])
+	navCriteria('SMP-UP', ['R'], 'D'),
+	navCriteria('SMP-DOWN', ['R'], 'A'),
+	navCriteria('SMP-ANY', ['G', 'I', 'R', 'X'])
 ];
 
 /** A record's need of one of `NAV_CRITERIA`. */
