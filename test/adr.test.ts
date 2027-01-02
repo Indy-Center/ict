@@ -4,9 +4,8 @@ import type { Candidate } from '../src/lib/routing/candidate';
 import { cdrCandidates, cdrsByPair } from '../src/lib/routing/cdr';
 import type { Flight, VatsimFlightPlan } from '../src/lib/routing/flight';
 import { navIndex } from '../src/lib/routing/path';
-import { DEFAULT_NAV_CRITERIA } from '../src/lib/routing/pbn';
 import { routeTokens } from '../src/lib/routing/route-text';
-import { settle } from '../src/lib/routing/settle';
+import { compareRanks, settle } from '../src/lib/routing/settle';
 import type { Adr, AircraftClass } from '../src/lib/routing/types';
 import {
 	adr as anAdr,
@@ -19,9 +18,11 @@ import {
 	fixAt,
 	fixRef as ref,
 	flight as aFlight,
+	NAV_CRITERIA,
 	needs,
 	transitionFix as fix
 } from './fixtures/routes';
+import { criteriaNamed } from './fixtures/cms';
 
 /** The candidates when the criteria served are `needs`'s. */
 const adrCandidates = (
@@ -29,7 +30,7 @@ const adrCandidates = (
 	adrs: Adr[],
 	classes: AircraftClass[],
 	options?: AdrOptions
-): Candidate[] => fromRecords(of, adrs, classes, DEFAULT_NAV_CRITERIA, options).candidates;
+): Candidate[] => fromRecords(of, adrs, classes, NAV_CRITERIA, options).candidates;
 
 // All invented: fixes start TST, procedures end in a digit, ADR ids and class ids are made up.
 /** This file's record: it gives `TSTA TSTB`, by the fix TSTB, to a flight of any altitude. */
@@ -111,8 +112,7 @@ describe('which ADRs fit a flight', () => {
 
 	it("says which it can't evaluate, of those that otherwise fit, matched by a fix or not", () => {
 		const unchecked = (extra: Partial<Adr>, options?: AdrOptions) =>
-			fromRecords(flight(), [adr('TST01', extra)], classes, DEFAULT_NAV_CRITERIA, options)
-				.unchecked;
+			fromRecords(flight(), [adr('TST01', extra)], classes, NAV_CRITERIA, options).unchecked;
 		const lost = { classCriteria: classed('TSTLOST') };
 		const why = (reason: string) => [{ source: 'adr', id: 'TST01', label: 'TST01', reason }];
 		const noClass = why("class ZYY TSTLOST isn't defined");
@@ -120,7 +120,7 @@ describe('which ADRs fit a flight', () => {
 		expect(unchecked(lost)).toEqual(noClass);
 		expect(unchecked({ ...lost, transitionFixes: [fix('TSTQ')] })).toEqual(noClass);
 		expect(unchecked({ ierrCriteria: [needs('smp-unheard-of')] })).toEqual(
-			why("criteria ICT smp-unheard-of isn't defined")
+			why("criteria ZYY smp-unheard-of isn't defined")
 		);
 
 		expect(unchecked({})).toEqual([]);
@@ -258,14 +258,31 @@ describe('an ADR as a candidate', () => {
 		).toEqual(['TST01', 'TST02', 'TST03']);
 	});
 
-	it('reads which criteria is an RNAV procedure in whatever case the file writes its id', () => {
-		const upper = { ...criterion('rnav-departure'), facility: 'ZYY', id: 'RNAV-SMP' };
+	it.each([
+		// By the phase its record asks for, in an invented second facility's, whatever its id.
+		['a departure', 'SMPQ 7', 'D', ['TST02', 'TST01']],
+		['an arrival', 'SMPQ 7', 'A', ['TST02', 'TST01']],
+		['only en route', 'RNAV-SMP', 'E', ['TST01', 'TST02']],
+		['no phase', 'RNAV-SMP', null, ['TST01', 'TST02']]
+	])('takes a criteria that asks for %s as its record says', (_, id, phase, expected) => {
+		const asked = (routeNavPhase: string) => ({
+			routeNavMethod: '',
+			routeNavClass: 'RNV',
+			routeNavPhase,
+			routeNavLevel: 1
+		});
+		const served = criteriaNamed(id, {
+			facility: 'ZXX',
+			icaoCommNavList: ['R'],
+			navQualification: phase ? { conjunction: 'OR', data: [asked('E'), asked(phase)] } : null
+		});
 		const needing = adr('TST02', {
 			order: 9,
-			ierrCriteria: [{ facility: 'ZYY', id: 'RNAV-SMP', routePriority: null }]
+			ierrCriteria: [{ facility: 'ZXX', id, routePriority: null }]
 		});
-		const made = fromRecords(flight(), [adr('TST01', { order: 1 }), needing], classes, [upper]);
-		expect(ids(made.candidates)).toEqual(['TST02', 'TST01']);
+		const made = fromRecords(flight(), [adr('TST01', { order: 1 }), needing], classes, [served]);
+		const byRank = made.candidates.sort((a, b) => compareRanks(a.rank, b.rank));
+		expect(ids(byRank)).toEqual(expected);
 	});
 
 	it('goes by the lowest of several priorities', () => {
@@ -694,7 +711,7 @@ describe('a crossing line the filed route crosses', () => {
 
 	it("matches no line whose classes can't be evaluated, and the record isn't unchecked for it", () => {
 		const made = record([line('DL1', { classCriteria: classed('TSTLOST') })]);
-		const sorted = fromRecords(flight(DIRECT), [made], classes, DEFAULT_NAV_CRITERIA, { nav });
+		const sorted = fromRecords(flight(DIRECT), [made], classes, NAV_CRITERIA, { nav });
 		expect(sorted).toEqual({ candidates: [], unchecked: [] });
 		expect(found(made, 'TSTA TSTL TSTY')).toMatchObject({ label: 'TST01' });
 	});

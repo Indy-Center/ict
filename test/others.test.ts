@@ -2,11 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { cdrsByPair } from '../src/lib/routing/cdr';
 import type { Flight } from '../src/lib/routing/flight';
 import { otherRoutes } from '../src/lib/routing/others';
-import { DEFAULT_NAV_CRITERIA } from '../src/lib/routing/pbn';
 import { needsCoordination, type Settlement } from '../src/lib/routing/settle';
 import { settleFlight } from '../src/lib/routing/settle-flight';
 import type { Adar, Adr, Cdr } from '../src/lib/routing/types';
-import { adar, adr, aircraftClass, cdr as aCdr, classed, flight, needs } from './fixtures/routes';
+import {
+	adar,
+	adr,
+	aircraftClass,
+	cdr as aCdr,
+	classed,
+	flight,
+	NAV_CRITERIA,
+	needs
+} from './fixtures/routes';
 
 // Invented airports, fixes, routes and classes.
 const now = new Date('2026-01-01T00:00:00Z');
@@ -43,7 +51,7 @@ function others(
 		cdrsByPair: cdrsByPair(cdrs),
 		adrs: [],
 		classes,
-		navCriteria: DEFAULT_NAV_CRITERIA,
+		navCriteria: NAV_CRITERIA,
 		...rest
 	};
 	// Settled as the watch list settles a flight.

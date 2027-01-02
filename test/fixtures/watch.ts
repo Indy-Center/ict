@@ -1,7 +1,6 @@
 // What the tests of the watch lists share: invented flights at real ZID airports, against the
 // sample routes (KIND to KORD), and a CMS that serves invented ADRs.
 import { vi } from 'vitest';
-import { DEFAULT_NAV_CRITERIA } from '$lib/routing/pbn';
 import type { Adr } from '$lib/routing/types';
 import { watch } from '$lib/server/watch';
 import {
@@ -14,6 +13,7 @@ import {
 	servedAirport,
 	ZID
 } from './feed';
+import { NAV_CRITERIA } from './routes';
 
 /** The sample RNAV route for the pair: a flight that files it is valid. */
 const RNAV = 'SMPAA SMPAB SMPAR1';
@@ -116,7 +116,7 @@ export function adrCms(
 		vnas: () => vnasFeed(others),
 		center: () => Response.json(center),
 		cms: (url) => {
-			if (url.endsWith('/nav-criteria')) return Response.json({ criteria: DEFAULT_NAV_CRITERIA });
+			if (url.endsWith('/nav-criteria')) return Response.json({ criteria: NAV_CRITERIA });
 			if (url.endsWith('/aircraft-classes')) return Response.json({ classes: [] });
 			if (url.endsWith('/adrs')) return Response.json({ release: {}, adrs });
 			if (url.endsWith('/adars')) return Response.json({ adars: [] });

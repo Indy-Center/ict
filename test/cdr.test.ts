@@ -142,7 +142,7 @@ describe('settling a flight with CDRs', () => {
 		expect(outcome([cdr('SMPAAAA1', { navEquipment: 3 })], declined)).toMatchObject({
 			issue: 'reroute',
 			route: { id: 'A' },
-			note: 'Filed SMPAAAA1 needing RNAV 1, but the plan shows declined RNAV in NAV/RNV.'
+			note: 'Filed SMPAAAA1 needing rnav-departure, but the plan shows declined RNAV in NAV/RNV.'
 		});
 	});
 

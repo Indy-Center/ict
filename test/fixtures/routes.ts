@@ -5,7 +5,7 @@
  */
 import { toFlight, type Flight, type VatsimFlightPlan } from '../../src/lib/routing/flight';
 import type { Fix } from '../../src/lib/routing/path';
-import { DEFAULT_NAV_CRITERIA, type NavCriteria } from '../../src/lib/routing/pbn';
+import type { NavCriteria } from '../../src/lib/routing/pbn';
 import type {
 	Adar,
 	Adr,
@@ -46,16 +46,45 @@ export const classed = (...ids: string[]): ClassCriterion[] =>
 export const excluding = (...ids: string[]): ClassCriterion[] =>
 	classed(...ids).map((named) => ({ ...named, isExcluded: true }));
 
-/** A record's need of one of `DEFAULT_NAV_CRITERIA`. */
+/** A criteria of ZYY's: RNAV 1 in a phase or, with none, any area navigation. */
+const navCriteria = (
+	id: string,
+	icaoCommNavList: string[],
+	routeNavPhase?: string
+): NavCriteria => ({
+	facility: 'ZYY',
+	id,
+	defined: true,
+	group: null,
+	icaoCommNavList,
+	corequisiteIcaoCommNavList: [],
+	icaoSurvList: null,
+	navQualification: routeNavPhase
+		? {
+				conjunction: 'AND',
+				data: [{ routeNavMethod: '', routeNavClass: 'RNV', routeNavPhase, routeNavLevel: 1 }]
+			}
+		: null,
+	advancedNavCapabilityList: []
+});
+
+/** The criteria the records here name. */
+export const NAV_CRITERIA: NavCriteria[] = [
+	navCriteria('rnav-departure', ['R'], 'D'),
+	navCriteria('rnav-arrival', ['R'], 'A'),
+	navCriteria('point-to-point', ['G', 'I', 'R', 'X'])
+];
+
+/** A record's need of one of `NAV_CRITERIA`. */
 export const needs = (id: string, routePriority: number | null = 1): IerrCriterion => ({
-	facility: 'ICT',
+	facility: 'ZYY',
 	id,
 	routePriority
 });
 
 /** That criteria itself, as a candidate carries it. */
 export function criterion(id: string): NavCriteria {
-	const found = DEFAULT_NAV_CRITERIA.find((known) => known.id === id);
+	const found = NAV_CRITERIA.find((known) => known.id === id);
 	if (!found) throw new Error(`No criteria ${id}`);
 	return found;
 }

@@ -6,7 +6,6 @@ import {
 	type VatsimFlightPlan
 } from '../src/lib/routing/flight';
 import { routeCandidates, type Candidate } from '../src/lib/routing/candidate';
-import { DEFAULT_NAV_CRITERIA } from '../src/lib/routing/pbn';
 import { formatRoute } from '../src/lib/routing/route-text';
 import { settle } from '../src/lib/routing/settle';
 import type { Adar } from '../src/lib/routing/types';
@@ -18,6 +17,7 @@ import {
 	criterion,
 	excluding,
 	flight,
+	NAV_CRITERIA,
 	needs,
 	plan
 } from './fixtures/routes';
@@ -30,7 +30,7 @@ const classes = [
 	aircraftClass('AIR', { carrierIds: ['SMP'] })
 ];
 const candidatesOf = (f: ReturnType<typeof flight>, routes: Adar[]) =>
-	routeCandidates(f, routes, classes, DEFAULT_NAV_CRITERIA, now).candidates;
+	routeCandidates(f, routes, classes, NAV_CRITERIA, now).candidates;
 
 describe('reading the flight', () => {
 	it('takes the airline from a callsign with digits after three letters', () => {
@@ -145,7 +145,7 @@ describe('routeCandidates', () => {
 
 	it("says which it can't evaluate, of those that otherwise fit", () => {
 		const unchecked = (extra: Partial<Adar>) =>
-			routeCandidates(flight(), [route('A', extra)], classes, DEFAULT_NAV_CRITERIA, now).unchecked;
+			routeCandidates(flight(), [route('A', extra)], classes, NAV_CRITERIA, now).unchecked;
 		const lost = { classCriteria: classed('NONE') };
 		const why = (reason: string, source = 'adar') => [{ source, id: 'A', label: null, reason }];
 		const noClass = "class ZYY NONE isn't defined";
@@ -335,7 +335,7 @@ describe('settle', () => {
 				issue: 'reroute',
 				filed: as('A'),
 				route: as('B'),
-				note: "Filed a route needing RNAV 1, but the plan shows PBN/ codes don't include RNAV 1."
+				note: "Filed a route needing rnav-departure, but the plan shows PBN/ codes don't include RNAV 1."
 			});
 		});
 
@@ -343,20 +343,30 @@ describe('settle', () => {
 			const filed = candidate('X', 9, { ...cdr, ...isFiled, ...rnav, needsCoordination: true });
 			expect(settled(ruledOut, filed, candidate('B', 2))).toMatchObject({
 				issue: 'reroute',
-				note: "Filed SMPCODE1 needing RNAV 1, but the plan shows PBN/ codes don't include RNAV 1."
+				note: "Filed SMPCODE1 needing rnav-departure, but the plan shows PBN/ codes don't include RNAV 1."
 			});
 		});
 
-		it('words point-to-point as RNAV', () => {
-			const none = flight({ route: 'FILED', aircraft: 'B738/M-V/C', remarks: '' });
-			const filed = candidate('A', 1, { ...isFiled, requirements: [criterion('point-to-point')] });
-			const note =
-				'Filed a route needing RNAV, but the plan shows no area navigation equipment filed.';
-			expect(settled(none, filed, candidate('B', 2))).toMatchObject({ note });
-			// In whatever case the file writes its id.
-			const upper = { ...criterion('point-to-point'), id: 'POINT-TO-POINT' };
-			const needing = { ...filed, requirements: [upper] };
-			expect(settled(none, needing, candidate('B', 2))).toMatchObject({ note });
+		it('names each criteria ruled out by its id as adapted, once, and none the plan shows', () => {
+			const asking = (facility: string, id: string, letter: string) =>
+				criteriaNamed(id, { facility, icaoCommNavList: [letter] });
+			const needing = (...requirements: Candidate['requirements']) =>
+				settled(
+					flight({ route: 'FILED', aircraft: 'B738/M-V/C', remarks: '' }),
+					candidate('A', 1, { ...isFiled, requirements }),
+					candidate('B', 2)
+				);
+			const why = 'but the plan shows no area navigation equipment filed.';
+			expect(needing(asking('ZXX', 'SMPQ 7', 'Z'), asking('ZXX', 'SMPV', 'V'))).toMatchObject({
+				note: `Filed a route needing SMPQ 7, ${why}`
+			});
+			expect(
+				needing(
+					asking('ZXX', 'SMPQ 7', 'Z'),
+					asking('ZYY', 'SMPQ 7', 'Z'),
+					asking('ZXX', 'SMPK', 'K')
+				)
+			).toMatchObject({ note: `Filed a route needing SMPQ 7 and SMPK, ${why}` });
 		});
 
 		it('stands when what was filed also fits a route the plan allows', () => {
@@ -389,7 +399,7 @@ describe('settle', () => {
 			expect(settled(declined, filed, candidate('B', 2, rnav), candidate('C', 3))).toMatchObject({
 				issue: 'reroute',
 				route: { id: 'B', assumed: true },
-				note: 'Filed a route needing RNAV 1, but the plan shows declined RNAV in NAV/RNV.'
+				note: 'Filed a route needing rnav-arrival, but the plan shows declined RNAV in NAV/RNV.'
 			});
 		});
 	});
@@ -492,8 +502,8 @@ describe('settle', () => {
 		expect(settled(ruledOut, candidate('A', 1, both))).toMatchObject({ reason: 'no-route' });
 	});
 
-	it('judges a candidate by the criteria it carries, not the built-in one of that id', () => {
-		// Another letter and level 2, where the built-in `rnav-departure` asks for `R` and 1.
+	it('judges a candidate by the criteria it carries, whatever another of that id asks', () => {
+		// Another letter and level 2, where the other `rnav-departure` asks for `R` and 1.
 		const served = criteriaNamed('rnav-departure', {
 			icaoCommNavList: ['Z'],
 			navQualification: {
@@ -533,7 +543,7 @@ describe("a flight against the CMS's routes", () => {
 		expect(outcome({ route: 'SMPAA SMPAB', remarks: 'PBN/B2 /V/' })).toMatchObject({
 			issue: 'reroute',
 			route: { id: 'B', text: 'SMPBA SMPBB' },
-			note: "Filed a route needing RNAV 1, but the plan shows PBN/ codes don't include RNAV 1."
+			note: "Filed a route needing rnav-arrival, but the plan shows PBN/ codes don't include RNAV 1."
 		});
 	});
 

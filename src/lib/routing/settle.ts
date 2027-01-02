@@ -269,10 +269,9 @@ function judgeCandidate(flight: Flight, candidate: Candidate): Judged {
 }
 
 function ruledOutNote({ candidate, ruledOut }: Judged): string {
-	// In whatever case the file writes the id.
-	const needing = ruledOut.some(({ id }) => id.toLowerCase() !== 'point-to-point')
-		? 'RNAV 1'
-		: 'RNAV';
-	const reasons = [...new Set(ruledOut.map(({ reason }) => reason))].join(' and ');
+	const each = (words: string[]) => [...new Set(words)].join(' and ');
+	// By id alone, as its record writes it (ict 0034).
+	const needing = each(ruledOut.map(({ id }) => id));
+	const reasons = each(ruledOut.map(({ reason }) => reason));
 	return `Filed ${candidate.label ?? 'a route'} needing ${needing}, but the plan shows ${reasons}.`;
 }
