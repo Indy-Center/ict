@@ -82,6 +82,13 @@
 		if (lower <= 0) return `${formatAltitude(upper)} and below`;
 		return `${formatAltitude(lower)} to ${formatAltitude(upper)}`;
 	}
+
+	/** The classes it is for, then those it excludes (ict 0034): "Any, not SMPPROP". */
+	function classes({ classes }: FoundRoute): string {
+		const ids = (excluded: boolean) =>
+			classes.filter(({ isExcluded }) => isExcluded === excluded).map(({ id }) => id);
+		return [ids(false).join(' ') || 'Any', ...ids(true).map((id) => `not ${id}`)].join(', ');
+	}
 </script>
 
 <svelte:head>
@@ -204,7 +211,8 @@
 					</tr>
 				</thead>
 				<tbody>
-					{#each data.routes as route (route.source + route.id + route.route + route.departures)}
+					<!-- By its center too: an id is unique only within one (ict 0034). -->
+					{#each data.routes as route (`${route.source} ${route.artcc} ${route.id} ${route.route} ${route.departures}`)}
 						{@const name = routeName(route)}
 						<tr>
 							<Th scope="row"><Chip>{name}</Chip></Th>
@@ -243,13 +251,7 @@
 								{/each}
 							</td>
 							<td class="whitespace-nowrap">{altitudes(route)}</td>
-							<!-- Waiting on the cell's own wording: an excluded class isn't shown yet. -->
-							<td class="font-mono">
-								{route.classes
-									.filter(({ isExcluded }) => !isExcluded)
-									.map(({ id }) => id)
-									.join(' ') || 'Any'}
-							</td>
+							<td class="font-mono">{classes(route)}</td>
 							<td class="whitespace-nowrap">{NAVIGATION[route.navigation]}</td>
 						</tr>
 					{/each}

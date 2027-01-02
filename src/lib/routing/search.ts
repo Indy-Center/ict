@@ -20,6 +20,8 @@ export type Navigation = (typeof NAVIGATIONS)[number];
 
 /** One route as the search lists it, whatever its source. */
 export type FoundRoute = Pick<SettledRoute, 'source' | 'id' | 'label'> & {
+	/** The center whose record it is, within which `id` is unique; null on a CDR, the FAA's. */
+	artcc: string | null;
 	departures: string[];
 	/** None on an ADR: it is the start of a route, whatever the destination. */
 	arrivals: string[];
@@ -27,7 +29,7 @@ export type FoundRoute = Pick<SettledRoute, 'source' | 'id' | 'label'> & {
 	route: string;
 	/** Feet, inclusive; null where the source gives none (a CDR). */
 	altitudes: { lower: number; upper: number } | null;
-	/** The classes it names. Empty means any aircraft. */
+	/** The classes it names. With none included, any aircraft but the excluded. */
 	classes: ClassCriterion[];
 	navigation: Navigation;
 	/** What else the source says: an event's name and window, coordination, a silent record. */
@@ -84,6 +86,7 @@ function fromAdar(adar: Adar): FoundRoute[] {
 	if (adar.routeString === null) return [];
 	const found: FoundRoute = {
 		source: event ? 'event' : adar.source,
+		artcc: adar.artcc,
 		id: adar.id,
 		label: null,
 		departures: adar.departures,
@@ -100,6 +103,7 @@ function fromAdar(adar: Adar): FoundRoute[] {
 function fromCdr(cdr: Cdr): FoundRoute {
 	return {
 		source: 'cdr',
+		artcc: null,
 		id: cdr.code,
 		label: cdr.code,
 		departures: [cdr.departure],
@@ -118,6 +122,7 @@ function fromAdr(adr: Adr): FoundRoute {
 	const lines = adr.crossingLines.map(({ id }) => id);
 	return {
 		source: 'adr',
+		artcc: adr.artcc,
 		id: adr.id,
 		label: null,
 		departures: adr.airports,
@@ -141,13 +146,12 @@ function fromAdr(adr: Adr): FoundRoute {
 /**
  * Every route the filters fit, in the order the sources are preferred, then by airports and id.
  * A filter the source says nothing about leaves the route in: a CDR has no altitudes or classes,
- * an ADR no arrival.
+ * an ADR no arrival. So does a class list that can't be evaluated for the aircraft type.
  */
 export function searchRoutes(lists: RouteLists, filters: Filters): FoundRoute[] {
 	const classes = byFacilityAndId(lists.classes);
-	// By type alone. A list that can't be evaluated says nothing about the type.
-	const takes = (route: FoundRoute, aircraftType: string) =>
-		judgeClasses(route.classes, { aircraftType, airline: null }, classes).state !== 'not-for';
+	// By type alone.
+	const typed = filters.aircraft && { aircraftType: filters.aircraft, airline: null };
 	const altitude = parseAltitude(filters.altitude);
 	const words = (filters.text ?? '').toUpperCase().split(/\s+/).filter(Boolean);
 	// Converting a CDR costs more than asking its airports, and most are for other airports.
@@ -158,12 +162,12 @@ export function searchRoutes(lists: RouteLists, filters: Filters): FoundRoute[] 
 	);
 	const all = [...lists.adars.flatMap(fromAdar), ...cdrs.map(fromCdr), ...lists.adrs.map(fromAdr)];
 	const found = all.filter((route) => {
-		const { departure, arrival, source, aircraft, navigation } = filters;
+		const { departure, arrival, source, navigation } = filters;
 		if (departure && !route.departures.includes(departure)) return false;
 		if (arrival && route.arrivals.length > 0 && !route.arrivals.includes(arrival)) return false;
 		if (source && route.source !== source) return false;
 		if (navigation && route.navigation !== navigation) return false;
-		if (aircraft && !takes(route, aircraft)) return false;
+		if (typed && judgeClasses(route.classes, typed, classes).state === 'not-for') return false;
 		if (altitude !== null && route.altitudes) {
 			if (altitude < route.altitudes.lower || altitude > route.altitudes.upper) return false;
 		}

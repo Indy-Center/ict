@@ -74,6 +74,7 @@ describe('route search', () => {
 		const byId = Object.fromEntries(found.map((one) => [one.id, one]));
 		expect(byId.A1).toMatchObject({
 			source: 'adar',
+			artcc: 'ZYY',
 			route: 'SMPAA SMPAB SMPST1',
 			altitudes: { lower: 24000, upper: 99900 },
 			classes: classed('JETS'),
@@ -86,6 +87,7 @@ describe('route search', () => {
 		// A CDR without its airports, and with no altitudes or classes of its own.
 		expect(byId.SMASMB2B).toMatchObject({
 			source: 'cdr',
+			artcc: null,
 			label: 'SMASMB2B',
 			route: 'SMPCC Q900 SMPCD',
 			altitudes: null,
@@ -94,6 +96,7 @@ describe('route search', () => {
 		});
 		expect(byId.D1).toMatchObject({
 			source: 'adr',
+			artcc: 'ZYY',
 			arrivals: [],
 			route: 'SMPDP1 SMPTF',
 			notes: ['Transition fix SMPTF']
