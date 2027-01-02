@@ -546,9 +546,29 @@ describe('reading the CMS', () => {
 			]);
 		});
 
-		it('says nothing can be drawn when the navigation read gives nothing', async () => {
-			const response = await ask('from=KSMC&to=KSMD&route=SMPAA', cms(served).fetcher);
+		it('says nothing can be drawn when the navigation read fails', async () => {
+			logged();
+			const { fetcher } = cms((name) =>
+				name === 'airways' ? new Response('', { status: 500 }) : served(name)
+			);
+			const response = await ask('from=KSMC&to=KSMD&route=SMPAA', fetcher);
 			expect(await response.json()).toMatchObject({ available: false });
+		});
+
+		it('draws the routes that name no fix while every fix lookup fails', async () => {
+			logged();
+			const airports = [airport, { ...airport, code: 'KSMD', longitude: -60 }];
+			const { fetcher } = cms((name) => {
+				if (name.startsWith('fixes?')) return new Response('', { status: 500 });
+				return name === 'airports' ? Response.json({ airports }) : served(name);
+			});
+			const response = await ask('from=KSMC&to=KSMD&route=DCT&route=', fetcher);
+			const { available, routes } = (await response.json()) as RouteMapData;
+			expect(available).toBe(true);
+			expect(routes.map(({ points }) => points.map(({ name }) => name))).toEqual([
+				['KSMC', 'KSMD'],
+				['KSMC', 'KSMD']
+			]);
 		});
 	});
 });

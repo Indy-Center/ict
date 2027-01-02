@@ -87,7 +87,7 @@ export type MapRoute = { points: MapPoint[]; missed: string[] };
 
 /** What `GET /routing/map` answers: each route asked for, and the departure's ADR crossing lines. */
 export type RouteMapData = {
-	/** False while the CMS has no fixes: nothing can be drawn. */
+	/** False while the CMS's navigation data can't be read: nothing can be drawn. */
 	available: boolean;
 	/** One for each `route` asked for, in order. */
 	routes: MapRoute[];
