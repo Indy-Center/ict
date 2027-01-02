@@ -122,10 +122,101 @@ describe('routeCandidates', () => {
 		expect(settle(prop, candidates([first, next], prop))).toMatchObject({ route: { id: 'A' } });
 	});
 
-	it("leaves out a silent route, and one naming a criteria that isn't defined", () => {
-		const silent = route('S', { routeString: null, silentRouteString: '..SMPAA..' });
+	it("leaves out a route naming a criteria that isn't defined", () => {
 		const lost = route('L', { ierrCriteria: [needs('smp-unheard-of')] });
-		expect(ids([silent, lost, route('A')])).toEqual(['A']);
+		expect(ids([lost, route('A')])).toEqual(['A']);
+	});
+
+	describe('with a silent route', () => {
+		const silent = (silentRouteString: string, extra: Partial<Adar> = {}) =>
+			route('S', { routeString: null, silentRouteString, ...extra });
+		const settled = (filed: string, routes: Adar[], extra = {}) => {
+			const f = flight({ route: filed, ...extra });
+			return settle(f, candidates(routes, f));
+		};
+
+		describe('that has clearance text', () => {
+			const worded = silent('..SMPQQ..KSMB..', {
+				clearanceSupportAlphas: 'SMPQA V900 SMPQQ DIRECT'
+			});
+			const direct = silent('..KSMB..', { clearanceSupportAlphas: 'DIRECT' });
+
+			it('gives the text without DIRECT to a flight that filed something else', () => {
+				expect(candidates([worded])).toMatchObject([{ id: 'S', source: 'adar', assignable: true }]);
+				expect(settled('SMPXX SMPYY', [worded])).toMatchObject({
+					issue: 'reroute',
+					filed: null,
+					route: { id: 'S', text: 'SMPQA V900 SMPQQ' }
+				});
+			});
+
+			it('is filed by a flight on its silent route', () => {
+				expect(settled('SMPXX SMPQQ', [worded])).toMatchObject({
+					kind: 'valid',
+					reason: 'as-filed',
+					filed: { id: 'S' }
+				});
+			});
+
+			it('is filed direct alone when its silent route is the arrival airport', () => {
+				for (const filed of ['', 'DCT', 'KSMA DCT KSMB']) {
+					expect(settled(filed, [direct])).toMatchObject({
+						reason: 'as-filed',
+						filed: { id: 'S' }
+					});
+				}
+				expect(settled('SMPXX', [direct])).toMatchObject({
+					issue: 'reroute',
+					route: { id: 'S', text: '' }
+				});
+			});
+
+			it('ranks by its order, hiding nothing behind it', () => {
+				const before = route('A', { order: 0 });
+				const after = route('B', { order: 2 });
+				expect(settled('SMPXX', [worded, before])).toMatchObject({ route: { id: 'A' } });
+				expect(settled('SMPB', [worded, after])).toMatchObject({
+					issue: 'reroute',
+					filed: { id: 'B' },
+					route: { id: 'S' }
+				});
+			});
+		});
+
+		describe('that has none', () => {
+			const quiet = silent('..SMPQQ..');
+
+			it('accepts any filed route, and is never given', () => {
+				expect(settled('SMPXX', [quiet, route('B', { order: 2 })])).toMatchObject({
+					kind: 'valid',
+					reason: 'accepted',
+					filed: { id: 'S', source: 'adar' },
+					route: null
+				});
+			});
+
+			it('is ignored behind another route', () => {
+				expect(settled('SMPXX', [quiet, route('A', { order: 0 })])).toMatchObject({
+					issue: 'reroute',
+					filed: null,
+					route: { id: 'A' }
+				});
+			});
+
+			it("counts behind an event's route only when the plan rules that out", () => {
+				const event = route('E', { order: null, event: on, ...rnavArrival });
+				expect(settled('SMPXX', [quiet, event])).toMatchObject({ route: { id: 'E' } });
+				expect(settled('SMPXX', [quiet, event], { remarks: 'PBN/B2' })).toMatchObject({
+					reason: 'accepted',
+					filed: { id: 'S' }
+				});
+			});
+
+			it('is left out for a flight it is not for', () => {
+				expect(ids([{ ...quiet, upperAltitude: 17000 }])).toEqual([]);
+				expect(ids([{ ...quiet, classCriteria: excluding('JET') }])).toEqual([]);
+			});
+		});
 	});
 
 	it('asks the filed route for one of its content criteria, at each end it has any for', () => {
@@ -152,9 +243,11 @@ describe('routeCandidates', () => {
 
 		expect(unchecked(lost)).toEqual(why(noClass));
 		expect(unchecked({ ...lost, source: 'manual', event: on })).toEqual(why(noClass, 'event'));
+		// Being silent is no reason, with clearance text or without.
 		const silent = { routeString: null, silentRouteString: '..SMPAA..' };
-		expect(unchecked(silent)).toEqual(why('silent ADAR'));
-		expect(unchecked({ ...silent, ...lost })).toEqual(why('silent ADAR'));
+		expect(unchecked(silent)).toEqual([]);
+		expect(unchecked({ ...silent, clearanceSupportAlphas: 'DIRECT' })).toEqual([]);
+		expect(unchecked({ ...silent, ...lost })).toEqual(why(noClass));
 
 		expect(unchecked({})).toEqual([]);
 		expect(unchecked({ ...lost, departures: ['KCMH'] })).toEqual([]);

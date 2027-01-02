@@ -2,6 +2,7 @@ import { byFacilityAndId, judgeRecord, meetsContent } from './applies';
 import type { Flight } from './flight';
 import type { NavCriteria } from './pbn';
 import { follows, formatRoute, routeTokens } from './route-text';
+import { silentRules, withoutOutranked } from './silent';
 import type { Adar, AircraftClass } from './types';
 
 /**
@@ -16,7 +17,7 @@ export type Candidate = {
 	source: 'event' | 'adar' | 'manual' | 'rmt' | 'cdr' | 'adr';
 	/** The criteria it names, found when the candidate is built; all are needed. */
 	requirements: NavCriteria[];
-	/** False for a route ICT accepts when filed and never gives (a CDR, a silent ADR). */
+	/** False for a route ICT accepts when filed and never gives: a CDR, a silent record (`silent.ts`). */
 	assignable: boolean;
 	/** True when a controller must coordinate before it is used. */
 	needsCoordination: boolean;
@@ -30,7 +31,7 @@ export type Candidate = {
 	label: string | null;
 	/** An ADR that matched by a crossing line; one without it matched by a transition fix. */
 	byLine?: true;
-	/** True for a route that hides every one ranked behind it (a silent ADR, ict 0020). */
+	/** True for a route that hides every one ranked behind it: a silent record never given (ict 0020). */
 	hidesRest?: boolean;
 	/** The requested altitudes it applies to, in feet. Absent for a route with no range (a CDR). */
 	altitudes?: { lower: number; upper: number };
@@ -103,10 +104,9 @@ export function routeCandidates(
 				unchecked.push({ source: sourceOf(route), id: route.id, label: null, reason });
 				return [];
 			};
-			// ict 0034: ICT has no rule for a silent ADAR, whatever else it names.
-			if (route.routeString === null) return leave('silent ADAR');
 			if (verdict.state === 'unknown') return leave(verdict.reason);
-			return [{ route, text: formatRoute(route.routeString), criteria: verdict.criteria }];
+			const text = formatRoute(route.routeString ?? route.silentRouteString ?? '');
+			return [{ route, text, criteria: verdict.criteria }];
 		});
 
 	const candidates = fitting
@@ -127,8 +127,9 @@ export function routeCandidates(
 				// An RNAV route before a conventional one, then the lowest order, none last.
 				rank: [tier(route), Number(conventional), route.order ?? Infinity, place],
 				label: null,
-				altitudes: { lower: route.lowerAltitude, upper: route.upperAltitude }
+				altitudes: { lower: route.lowerAltitude, upper: route.upperAltitude },
+				...silentRules(route, flight)
 			};
 		});
-	return { candidates, unchecked };
+	return { candidates: withoutOutranked(candidates), unchecked };
 }

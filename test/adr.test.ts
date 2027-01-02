@@ -447,6 +447,43 @@ describe('settling a flight with ADRs', () => {
 		});
 	});
 
+	describe('with a silent record that has clearance text', () => {
+		const worded = silent('TST00', '..TSTM..TSTN..', {
+			order: 11,
+			clearanceSupportAlphas: 'TSTP5.TSTM DIRECT'
+		});
+
+		it('gives that text without DIRECT, whatever was filed after the fix', () => {
+			expect(outcome([worded])).toMatchObject({
+				issue: 'reroute',
+				filed: null,
+				route: { id: 'TST00', source: 'adr', text: 'TSTP5 TSTM', label: 'TST00' }
+			});
+		});
+
+		it('is filed by a flight on its silent route', () => {
+			expect(outcome([worded], 'TSTB TSTM TSTN')).toMatchObject({
+				kind: 'valid',
+				reason: 'as-filed',
+				filed: { id: 'TST00' }
+			});
+		});
+
+		it('ranks by its order, and hides nothing behind it', () => {
+			expect(outcome([worded, adr('TST02')])).toMatchObject({ route: { id: 'TST02' } });
+			expect(outcome([worded, adr('TST02', { order: 12 })], 'TSTA TSTB')).toMatchObject({
+				issue: 'reroute',
+				filed: { id: 'TST02' },
+				route: { id: 'TST00' }
+			});
+		});
+
+		it('has one without text ignored behind it, as behind any record', () => {
+			const quiet = silent('TST09', '..TSTB010020..TSTB..', { order: 99 });
+			expect(outcome([quiet, worded])).toMatchObject({ issue: 'reroute', route: { id: 'TST00' } });
+		});
+	});
+
 	it("ignores a silent record that doesn't match, however it ranks", () => {
 		const elsewhere = silent('TST00', '..TSTQ..', { order: 1, transitionFixes: [fix('TSTQ')] });
 		expect(outcome([elsewhere, adr('TST02')])).toMatchObject({
